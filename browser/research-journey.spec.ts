@@ -269,6 +269,7 @@ test("research_human_correction_never_rewrites_evidence", async ({ page }) => {
   await expect(history(page)).toContainText("Supersedes #1");
   await expect(review(page)).toBeEnabled();
   await review(page).click();
+  await expect(history(page)).toContainText("#4 · Local operator");
   await expect(review(page)).toBeDisabled();
   await page.reload();
   await page.getByRole("button", { name: "Review evidence" }).click();
