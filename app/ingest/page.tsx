@@ -478,9 +478,11 @@ export default function DataIngestion() {
           ) : mode === "graph" || mode === "goal" ? (
             <>
               <small>
-                {config.brief.planner === "local-model-v1"
-                  ? "Eve · local model"
-                  : "Local rules · no model"}
+                {config.brief.planner === "managed-agent-v1"
+                  ? "Eve · " + (config.brief.plannerModel || "managed model")
+                  : config.brief.planner === "local-model-v1"
+                    ? "Legacy local model"
+                    : "Local rules · no model"}
               </small>
               <button
                 className="push"
