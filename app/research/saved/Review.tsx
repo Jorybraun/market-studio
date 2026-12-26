@@ -152,7 +152,10 @@ export default function Review({ run, site }: { run: number; site: string }) {
             )}
           </p>
         ) : (
-          packet?.canCheck && (
+          packet?.canCheck &&
+          (packet.oversized.includes(quote.id) ? (
+            <p>Too long for a local check. Review this passage manually.</p>
+          ) : (
             <button
               type="button"
               className={styles.check}
@@ -164,7 +167,7 @@ export default function Review({ run, site }: { run: number; site: string }) {
                 ? "Checking locally…"
                 : "Check workflow step"}
             </button>
-          )
+          ))
         )}
         {checkError === quote.id && (
           <p role="alert">Check unavailable. Retry or reload the latest run.</p>

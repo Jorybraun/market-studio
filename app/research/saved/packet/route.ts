@@ -8,7 +8,9 @@ import { resolveCompanies } from "../../../../lib/registry/identity";
 import {
   checksConfigured,
   checkWorkflowStep,
+  fitsWorkflowCheck,
 } from "../../../../lib/research/local";
+import { passageWindow } from "../../../../lib/research/readers";
 import { sha256 } from "../../../../lib/research/passages";
 import {
   factValues,
@@ -93,6 +95,22 @@ function packet(input: z.infer<typeof request>) {
   if (!pages.length) throw Error();
   const checked = pages.map((page) => checkedPage(store.s, run, page));
   const evidence = workflowEvidence(checked);
+  const oversized = checked.flatMap((page) => {
+    const quotes = evidence.filter((q) => q.document === page.id);
+    if (!quotes.length) return [];
+    const points = Array.from(page.text);
+    return quotes
+      .filter(
+        (q) =>
+          !fitsWorkflowCheck(
+            site,
+            page.publisher,
+            passageWindow(points, q).text,
+            q.excerpt,
+          ),
+      )
+      .map((q) => q.id);
+  });
   const pageIds = new Set(pages.map((p) => p.id));
   const identities = resolveCompanies(
     store
@@ -198,6 +216,7 @@ function packet(input: z.infer<typeof request>) {
       ? "Local model checks cover only the cited wording, not company identity or actual practice."
       : "Saved bytes and text checked. No independent claim verification.",
     checks,
+    oversized,
     canCheck:
       checksConfigured() && ["complete", "partial"].includes(snapshot.status),
     evalDestination: "Local review only",
@@ -223,7 +242,8 @@ async function check(input: z.infer<typeof checkRequest>) {
   const current = read();
   if (current.checks.some((c) => c.citation === citation)) return current;
   const quote = current.evidence.find((q) => q.id === citation);
-  if (!quote || !current.canCheck) throw Error("Unavailable");
+  if (!quote || !current.canCheck || current.oversized.includes(citation))
+    throw Error("Unavailable");
   const document = store.detail(quote.document);
   const events = store.events(run, 0);
   const start = events.find((e) => e.label === "Run started");

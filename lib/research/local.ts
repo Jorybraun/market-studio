@@ -4,7 +4,7 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { agentVersion, type ResearchModel } from "./model";
+import { agentVersion, instructions, type ResearchModel } from "./model";
 import { passageSchema, type Passage } from "./facts";
 import { sha256 } from "./passages";
 import { readFact, verifyFact, type ResearchInput } from "./readers";
@@ -125,6 +125,48 @@ async function digest(file: string) {
   return digest;
 }
 
+const maxPromptBytes = 3400;
+function localPrompt(
+  role: keyof typeof formats,
+  accountName: string,
+  publisher: string,
+  context: string,
+  quote: string,
+  claim?: { actor: string; action: string },
+) {
+  const prompt = instructions[role] + "\n" + formats[role].prompt;
+  const data = JSON.stringify({
+    accountName,
+    publisher,
+    context,
+    quote,
+    ...(claim && { actor: claim.actor, action: claim.action }),
+  });
+  return {
+    prompt,
+    data,
+    fits: Buffer.byteLength(prompt + data) <= maxPromptBytes,
+  };
+}
+
+export function fitsWorkflowCheck(
+  accountName: string,
+  publisher: string,
+  context: string,
+  quote: string,
+) {
+  // An accepted actor and action reconstruct the sentence minus one space.
+  // Any split at a space gives the same serialized byte count.
+  const sentence = quote.trim().replace(/[.!]$/, "");
+  return (
+    localPrompt("reader", accountName, publisher, context, quote).fits &&
+    localPrompt("verifier", accountName, publisher, context, quote, {
+      actor: "",
+      action: sentence.replace(" ", ""),
+    }).fits
+  );
+}
+
 function adapter(
   role: keyof typeof formats,
   exe: string,
@@ -139,22 +181,19 @@ function adapter(
   );
   return {
     version,
-    async complete({ system, input, signal }) {
+    async complete({ input, signal }) {
       const { document, claim, accountName } = JSON.parse(input);
       const focus = passageSchema.parse(document.focus);
-      const prompt = system + "\n" + format.prompt;
-      const data = JSON.stringify({
+      const { prompt, data, fits } = localPrompt(
+        role,
         accountName,
-        publisher: document.publisher,
-        context: document.text,
-        quote: focus.excerpt,
-        ...(claim && { actor: claim.value.actor, action: claim.value.action }),
-      });
+        document.publisher,
+        document.text,
+        focus.excerpt,
+        claim?.value,
+      );
       // Byte fallback bounds tokens conservatively, reserving room for the template.
-      if (
-        Buffer.byteLength(prompt + data) > 3400 ||
-        (await digest(file)) !== modelHash
-      )
+      if (!fits || (await digest(file)) !== modelHash)
         throw Error("Model input or version changed");
       const { stdout } = await promisify(execFile)(
         exe,

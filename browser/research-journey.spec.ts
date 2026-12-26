@@ -29,7 +29,12 @@ test("saved passage checks stay separate from human review and replay without se
           url,
           markdown: {
             success: true,
-            data: "Our team checks customs declarations. We also provide automated clearance.",
+            data:
+              "Our team checks customs declarations. We also provide automated clearance. " +
+              "Our logistics partners handle inbound cargo. ".repeat(5) +
+              "Freight manifest " +
+              "貨".repeat(225) +
+              ".",
           },
         }),
       );
@@ -53,7 +58,7 @@ test("saved passage checks stay separate from human review and replay without se
     expect(config.sources[0].kind).toBe("search");
     config.name = "Passage checks " + crypto.randomUUID();
     config.brief.clues = ["checks customs declarations"];
-    config.brief.against = ["automated clearance"];
+    config.brief.against = ["automated clearance", "freight manifest"];
     const version = await (
       await post({ op: "save", config, expected: 0 })
     ).json();
@@ -78,6 +83,13 @@ test("saved passage checks stay separate from human review and replay without se
       (q: { stance: string }) => q.stance === "for",
     ).id;
     const check = { op: "check", run, site, epoch: packet.epoch, citation };
+    const long = packet.evidence.find((q: { excerpt: string }) =>
+      q.excerpt.startsWith("Freight manifest"),
+    );
+    expect(packet.oversized).toEqual([long.id]);
+    expect((await post({ ...check, citation: long.id }, path)).status()).toBe(
+      409,
+    );
     expect(
       (await post({ ...check, epoch: check.epoch + 1 }, path)).status(),
     ).toBe(409);
@@ -101,6 +113,10 @@ test("saved passage checks stay separate from human review and replay without se
       await expect(action).toHaveCount(0);
       expect((await post(check, path)).status()).toBe(409);
     } else {
+      await expect(page.getByText(/Too long for a local check/)).toBeVisible();
+      await expect(
+        page.locator('[aria-describedby="passage-' + long.id + '"]'),
+      ).toHaveCount(0);
       await action.click();
       const support = page.getByText(/Second model: supported by the passage/);
       await expect(support).toBeVisible({ timeout: 45000 });
