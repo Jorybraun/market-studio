@@ -17,6 +17,7 @@ import { api } from "../client";
 import { summarizeCoverage } from "../../lib/ingest/market";
 import {
   connectors,
+  hasRetryBudget,
   newSource,
   plan,
   searchQueries,
@@ -138,12 +139,18 @@ export default function DataIngestion() {
     }),
     retryable =
       run && safeControl && ["partial", "failed"].includes(run.status)
-        ? run.branches.filter(
-            ({ state }) =>
+        ? run.branches.filter((branch) => {
+            const { state } = branch;
+            const source = config.sources.find((s) => s.id === branch.source);
+            return (
+              source &&
+              keyless(source) &&
+              hasRetryBudget(config, source, branch) &&
               !state.remote?.submitted &&
               (["failed", "disconnected"].includes(state.status) ||
-                missedCount(state)),
-          )
+                missedCount(state))
+            );
+          })
         : [];
 
   const previewPanel = useRef<HTMLElement>(null);
@@ -638,7 +645,11 @@ export default function DataIngestion() {
             <div className={run ? "ingestion results-view" : "ingestion"}>
               <section key={run?.id ?? "plan"} className="ingestion-stage">
                 {run ? (
-                  <RunReport run={run} config={config} />
+                  <RunReport
+                    run={run}
+                    config={config}
+                    retryable={retryable.map((b) => b.source)}
+                  />
                 ) : (
                   <>
                     <h2>Source permissions</h2>
@@ -1034,9 +1045,23 @@ function SourceEditor({
   return null;
 }
 
-function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
+function RunReport({
+  run,
+  config,
+  retryable,
+}: {
+  run: IngestRun;
+  config: Plan;
+  retryable: string[];
+}) {
   const [audit, setAudit] = useState(false);
-  const showAudit = audit || active(run) || !run.documents;
+  const throttled = ["partial", "failed"].includes(run.status)
+    ? run.branches.filter((b) =>
+        b.state.missedSearch?.some((miss) => miss.reason?.includes("HTTP 429")),
+      )
+    : [];
+  const canToggle = !active(run) && (run.documents > 0 || throttled.length > 0);
+  const showAudit = audit || !canToggle;
   const [events, setEvents] = useState<IngestEvent[]>([]);
   const after = useRef(0);
   const [snapshot, setSnapshot] = useState<{
@@ -1111,13 +1136,28 @@ function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
     <>
       <div className="line wrap">
         <h2>{showAudit ? "Search details" : "Search results"}</h2>
-        {!active(run) && run.documents > 0 && (
+        {canToggle && (
           <button className="push" onClick={() => setAudit(!audit)}>
             {audit ? "Back to findings" : "Search details"}
           </button>
         )}
       </div>
       <p className="market-question">{config.brief.question}</p>
+      {!showAudit &&
+        throttled.map((branch) => {
+          const source = config.sources.find((s) => s.id === branch.source);
+          if (!source) return null;
+          return (
+            <p key={source.id} role="note">
+              <b>Web search hit a rate limit ({source.id}).</b>{" "}
+              {retryable.includes(source.id)
+                ? "Wait for the limit to reset before retrying. Retry sends new requests for missed work."
+                : !hasRetryBudget(config, source, branch)
+                  ? "No requests left for this source. After the limit resets, choose Use this plan and approve a new run."
+                  : "Review source permissions in Search details before starting a new run."}
+            </p>
+          );
+        })}
       {gaps > 0 ? (
         <p className="coverage-note">
           {gaps} of {coverage.length} sources incomplete. Missing evidence
@@ -1168,7 +1208,7 @@ function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
                     {status === "limited" && (
                       <p>Only part of this scope was checked.</p>
                     )}
-                    {status === "failed" && (
+                    {status === "failed" && retryable.includes(source.id) && (
                       <p>Review the source and its limits before retrying.</p>
                     )}
                     {state.remote?.submitted && !state.remote.runId && (
@@ -1248,6 +1288,7 @@ function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
         </section>
       )}
       {!showAudit &&
+        run.documents > 0 &&
         (data ? (
           <SavedEvidence
             key={run.epoch}
