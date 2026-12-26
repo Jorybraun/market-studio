@@ -110,12 +110,7 @@ function fail(state: State, issue: string) {
 
 type Site = Extract<Source, { kind: "website" }>;
 function scope(s: Site) {
-  const hosts = new Set(
-    s.seeds.flatMap((v) => {
-      const host = new URL(v).host;
-      return [host, host.startsWith("www.") ? host.slice(4) : "www." + host];
-    }),
-  );
+  const hosts = new Set(s.seeds.map((seed) => new URL(seed).host));
   const path = s.path.replace(/\/+$/, "");
   return (u: URL) =>
     /^https?:$/.test(u.protocol) &&
