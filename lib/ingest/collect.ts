@@ -56,7 +56,7 @@ export const requestLimit = (p: Plan, s: Source) =>
     : s.kind === "search"
       ? (searchQueries(p, s).length + s.read) * 2
       : s.kind === "registry"
-        ? (Math.ceil(s.records / 100) + s.sic.length) * 3
+        ? Math.ceil(s.records / 100) * s.sic.length * p.limits.attempts
         : 150;
 export function open(s: Source): State {
   return {
@@ -551,7 +551,6 @@ async function registry(
   };
   const sic = s.sic[state.sector];
   const size = Math.min(100, s.records - state.cursor);
-  c.reserve();
   let page: Awaited<ReturnType<typeof registrySearch>> | undefined;
   let reason = "";
   try {
@@ -562,10 +561,15 @@ async function registry(
       size,
       c.plan.limits.attempts,
       true,
-      () => !c.signal.aborted,
+      () => {
+        if (c.signal.aborted) return false;
+        c.reserve();
+        return true;
+      },
     );
   } catch (e) {
     c.signal.throwIfAborted();
+    if (e instanceof Budget) throw e;
     reason =
       e instanceof Error && e.message.startsWith("Registry unavailable")
         ? e.message
