@@ -70,7 +70,7 @@ export function captureDocuments(
     );
     if (!subjects.length)
       subjects.push({
-        name: publisher || title,
+        name: source.kind === "registry" ? title : publisher || title,
         number: "",
         status: "",
         sic: "",

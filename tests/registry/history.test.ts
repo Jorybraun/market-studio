@@ -32,6 +32,36 @@ it("registry_retry_padded_number", () => {
   }
 });
 
+it("allows review by company name when the register omits its number", () => {
+  const { run, document, registry } = fixture();
+  document("01234567", "Alder Search 01234567");
+  document("SC123456", "Birch Search SC123456", "registry1", run, {
+    name: "Birch Search",
+  });
+  document(null, "Alder Search");
+  const { accounts, reviews } = registry.capture(run);
+  const [review] = reviews;
+  expect(review.reason).toBe("fuzzy");
+  const link = (account: (typeof accounts)[number]) =>
+    registry.decide({
+      run,
+      requestKey: "link-by-name",
+      operator: "Reviewer",
+      reason: "Corroborated name",
+      observationId: review.id,
+      action: "link",
+      expectedRevision: review.revision,
+      accountId: account.id,
+      registerObservationId: account.observations[0].id,
+    });
+  expect(() => link(accounts[1])).toThrow(/Missing corroboration/);
+  link(accounts[0]);
+  expect(registry.asOf(run, start).accounts[0].observations[1]).toMatchObject({
+    disposition: "linked",
+    company: { name: "Alder Search", number: "" },
+  });
+});
+
 it("review_stale_retry", () => {
   const { run, document, registry, changes } = fixture();
   document("01234567", "Alder Search 01234567");

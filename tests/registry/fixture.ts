@@ -68,13 +68,13 @@ export function fixture(path = ":memory:", sic = ["64191"]) {
     patch: Partial<Omit<Company, "document" | "url" | "observed">> = {},
   ) {
     const record = source === "registry1";
-    const name = "Alder Search";
+    const name = patch.name ?? "Alder Search";
     const url = "https://shared.example/" + ++sequence;
     ingest.document(runId, source, {
       kind: record ? "record" : "page",
       url,
       title: name,
-      publisher: name,
+      publisher: record ? "Companies House" : name,
       dated: "2025-12-01",
       dateBasis: "publication",
       text,
