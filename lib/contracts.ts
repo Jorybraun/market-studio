@@ -239,6 +239,7 @@ export function classify(
   raw: Row,
   d: Definition,
   lookup: (key: string) => { prior?: string; seen?: string },
+  cutoff = Date.now(),
 ): Result {
   const row = Object.fromEntries(
     Object.entries(raw).map(([k, v]) => [k, v.trim()]),
@@ -272,14 +273,18 @@ export function classify(
           row.jurisdiction?.toUpperCase() !== "GB" ||
           !row.company_name
         )
-          return hold("Check GB jurisdiction, name and registration number");
+          return hold(
+            !number
+              ? "Cannot match company: missing registration number"
+              : "Check GB jurisdiction, name and registration number",
+          );
         break;
       case "evidence.check": {
         if (
           !row.source_ref ||
           !z.iso.datetime({ offset: true }).safeParse(row.observed_at)
             .success ||
-          Date.parse(row.observed_at) > Date.now()
+          Date.parse(row.observed_at) > cutoff
         )
           return hold("Missing source or invalid observation time");
         if (

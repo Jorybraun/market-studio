@@ -66,7 +66,7 @@ test("market to saved evidence, nested rule, replay and frozen input comparison"
   await btn("Which need review?").click();
   await page.locator(".bar").click();
   await btn("Fictional Hold").click();
-  await expect(page.getByText(/Check GB jurisdiction/)).toBeVisible();
+  await expect(page.getByText(/missing registration number/)).toBeVisible();
   await page.getByLabel(/Review note/).fill("Missing number");
   await btn("Record hold").click();
   await expect(page.getByText(/Held.*Missing number/)).toBeVisible();

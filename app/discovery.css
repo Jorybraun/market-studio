@@ -1652,3 +1652,41 @@ td button {
     flex-wrap: wrap;
   }
 }
+.inspection {
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.inspection article {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  display: grid;
+  gap: 3px;
+}
+.inspection button[aria-pressed="true"] {
+  color: var(--paper);
+  background: var(--ink);
+}
+dialog.rule-test {
+  width: min(640px, 96vw);
+}
+.rule-test .inspection {
+  max-height: 40dvh;
+  overflow: auto;
+  margin-bottom: 16px;
+}
+.rule-test select {
+  width: 100%;
+  min-width: 0;
+}
+.rule-test h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.receipt-count {
+  border-block-end: 1px solid var(--line);
+  padding: 6px 0;
+}
+footer input[type="range"] {
+  min-width: 70px;
+}
