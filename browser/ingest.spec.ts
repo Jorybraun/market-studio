@@ -120,7 +120,7 @@ test("coverage_truth · incomplete history keeps gaps and paid sources disabled"
     return route.abort();
   });
   await page.goto("/ingest");
-  await expect(page.getByText(/3 of 4 sources incomplete/)).toBeVisible();
+  await expect(page.getByText(/4 of 4 sources incomplete/)).toBeVisible();
   await expect(page.getByText("Source unavailable")).toBeVisible();
   await expect(
     page.getByText(/Missing evidence remains unknown/),
@@ -133,6 +133,19 @@ test("coverage_truth · incomplete history keeps gaps and paid sources disabled"
   run.branches = run.branches.slice(0, 1);
   config.sources = config.sources.slice(0, 1);
   run.status = "complete";
+  await page.reload();
+  await expect(page.getByLabel("search1 coverage")).toContainText(
+    "Query exhaustion unverified",
+  );
+  await expect(page.getByText(/No documents observed/)).toHaveCount(0);
+  config.sources = [newSource("registry", [])];
+  run.branches[0].source = config.sources[0].id;
+  run.branches[0].state = {
+    ...open(config.sources[0]),
+    status: "complete",
+    sector: 1,
+    total: 0,
+  };
   await page.reload();
   await expect(
     page.getByText(/No documents observed within these queries/),
@@ -206,6 +219,7 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await newSearch(page, "Keyless workflow");
     await expect(page.getByText("Local fixture mode")).toBeVisible();
     await page.getByLabel(/Search queries/).fill("UK buy-side");
+    await page.getByLabel("Results per query").fill(String(documents.length));
     await button(page, "Add search").click();
     await page
       .getByLabel(/Search queries/)
@@ -230,7 +244,7 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
       "not allowed",
     );
     await expect(page.getByLabel("search1 coverage")).toContainText("3 saved");
-    await expect(page.getByText(/2 of 3 sources incomplete/)).toBeVisible();
+    await expect(page.getByText(/3 of 3 sources incomplete/)).toBeVisible();
     const firm = page.getByRole("article", {
       name: "juniper.example",
       exact: true,
@@ -288,8 +302,10 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     expect(calls).toEqual(before);
     failing = false;
     await button(page, "Retry search2").click();
-    await expect(page.getByLabel("search2 coverage")).toContainText("complete");
-    await expect(page.getByText(/1 of 3 sources incomplete/)).toBeVisible();
+    await expect(page.getByLabel("search2 coverage")).toContainText(
+      "Query exhaustion unverified",
+    );
+    await expect(page.getByText(/3 of 3 sources incomplete/)).toBeVisible();
     await expect(firm).toContainText("01234567");
     expect(calls).toEqual([...before, "UK jobs"]);
 
@@ -300,7 +316,12 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await button(page, "Save plan").click();
     await allow.check();
     await button(page, "Run").click();
-    await expect(page.getByText(/0 of 1 sources incomplete/)).toBeVisible();
+    const capped = page.getByLabel("search1 coverage");
+    await expect(capped).toContainText("3 saved");
+    await expect(capped).toContainText("0 queued");
+    await expect(capped).toContainText("partial");
+    await expect(capped).toContainText("Query exhaustion unverified");
+    await expect(page.getByText(/1 of 1 sources incomplete/)).toBeVisible();
     await expect(firm).toContainText("01234567");
     expect(calls.slice(before.length + 1)).toEqual([
       "UK buy-side",
