@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useEffectEvent, useRef } from "react";
 import {
   Plus,
   Layers,
@@ -121,20 +121,33 @@ export default function Studio() {
     if (seq === token.current) setIndex(data);
     return data;
   }
-  useEffect(() => {
+  const initialize = useEffectEvent((data: Index) => {
     theme(localStorage.getItem("studio-theme") === "dark");
-    action(async () => {
-      const data = await refresh(),
-        latest = data.runs.find(open) ?? data.runs[0];
-      const v =
-        data.versions.find((v) => v.id === latest?.version && open(latest)) ??
-        data.versions[0];
-      load(v, data.runs.find((r) => r.version === v?.id)?.id);
-      setReady(true);
-    });
-  }, []);
+    setIndex(data);
+    const latest = data.runs.find(open) ?? data.runs[0];
+    const v =
+      data.versions.find((v) => v.id === latest?.version && open(latest)) ??
+      data.versions[0];
+    load(v, data.runs.find((r) => r.version === v?.id)?.id);
+    setReady(true);
+  });
   useEffect(() => {
-    if (!r) return;
+    let cancelled = false;
+    api<Index>("index")
+      .then((data) => {
+        if (!cancelled) initialize(data);
+      })
+      .catch((e) => {
+        if (!cancelled) fail(e.message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const running = live(r);
+  const status = r?.status;
+  useEffect(() => {
+    if (!status) return;
     let cancelled = false,
       last = 0,
       timer: ReturnType<typeof setTimeout>;
@@ -147,7 +160,7 @@ export default function Studio() {
           last = chunk.at(-1)!.id;
           setEvents((prev) => (first ? chunk : [...prev, ...chunk]));
         }
-        if (live(r)) {
+        if (running) {
           const data = await refresh();
           if (!cancelled && live(data.runs.find((j) => j.id === runId)))
             timer = setTimeout(poll, 400);
@@ -164,14 +177,13 @@ export default function Studio() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [runId, r?.status]);
+  }, [runId, status, running]);
   useEffect(() => {
-    if (!playing) return;
-    if (seek === null || seek >= events.length - 1) {
-      play(false);
-      return;
-    }
-    const t = setTimeout(() => setSeek(seek + 1), 700);
+    if (!playing || seek === null) return;
+    const t = setTimeout(() => {
+      if (seek < events.length - 1) setSeek(seek + 1);
+      if (seek + 1 >= events.length - 1) play(false);
+    }, 700);
     return () => clearTimeout(t);
   }, [playing, seek, events.length]);
   async function save() {
@@ -832,6 +844,7 @@ export default function Studio() {
       </footer>
       {sheet && r && (
         <Sheet
+          key={r.id}
           run={r}
           runs={index.runs}
           close={() => showSheet(false)}

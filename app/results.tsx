@@ -34,7 +34,7 @@ export function Sheet({
     [note, setNote] = useState("");
   const [bars, setBars] = useState<Bar[]>(),
     [bar, drill] = useState<Bar>(),
-    [busy, load] = useState(false);
+    [busy, load] = useState(true);
   const [views, saveViews] = useState<Filter[]>(() =>
     JSON.parse(localStorage.getItem("views:" + run.dest) ?? "[]"),
   );
@@ -46,9 +46,6 @@ export function Sheet({
   }, []);
   useEffect(() => {
     let active = true;
-    setRecords([]);
-    setPrevious([]);
-    load(true);
     Promise.all([
       api<Evidence[]>("records", { run: run.id, list }),
       compare
@@ -71,6 +68,11 @@ export function Sheet({
       active = false;
     };
   }, [run.id, list, compare]);
+  function beginLoad() {
+    setRecords([]);
+    setPrevious([]);
+    load(true);
+  }
   function reset() {
     sequence.current++;
     setPage(0);
@@ -172,6 +174,7 @@ export function Sheet({
               }
               onClick={() => {
                 reset();
+                if ((v === "Saved list") !== list) beginLoad();
                 modeSet(v);
               }}
             >
@@ -188,6 +191,7 @@ export function Sheet({
               value={compare}
               onChange={(e) => {
                 reset();
+                beginLoad();
                 compareSet(+e.target.value);
               }}
             >

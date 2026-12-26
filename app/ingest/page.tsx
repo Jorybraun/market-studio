@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import Link from "next/link";
 import {
   Globe2,
   Layers,
@@ -168,22 +169,37 @@ export default function DataIngestion() {
     setVersion(next?.id ?? 0);
     setRunId(id);
   }
+  const initialize = useEffectEvent((next: Index) => {
+    setIndex(next);
+    const current =
+      next.runs.find(open) ??
+      next.runs.find((r) => r.version === next.versions[0]?.id);
+    load(
+      next.versions.find((v) => v.id === current?.version) ?? next.versions[0],
+      current?.id,
+    );
+    setBusy(false);
+  });
   useEffect(() => {
-    action(async () => {
-      const next = await refresh(),
-        current =
-          next.runs.find(open) ??
-          next.runs.find((r) => r.version === next.versions[0]?.id);
-      load(
-        next.versions.find((v) => v.id === current?.version) ??
-          next.versions[0],
-        current?.id,
-      );
-    });
+    let cancelled = false;
+    call<Index>("index")
+      .then((next) => {
+        if (!cancelled) initialize(next);
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          setError(e.message);
+          setBusy(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
+  const polling = active(run);
   useEffect(() => {
-    if (!active(run) || busy) return;
+    if (!polling || busy) return;
     let stopped = false,
       timer: ReturnType<typeof setTimeout>;
     async function poll() {
@@ -204,7 +220,7 @@ export default function DataIngestion() {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [runId, run?.status, busy]);
+  }, [runId, polling, busy]);
 
   async function save() {
     const draft = validated(config);
@@ -245,9 +261,9 @@ export default function DataIngestion() {
   return (
     <main className="acquisition">
       <header className="line mast wrap">
-        <a className="brand" href="/" aria-label="Back to Market Studio">
+        <Link className="brand" href="/" aria-label="Back to Market Studio">
           <Layers size={17} />
-        </a>
+        </Link>
         <strong>Market Studio</strong>
         <span className="slash">/</span>Data ingestion
         {index.fixture && <span className="pill">Local fixture mode</span>}
@@ -723,7 +739,14 @@ function SourceEditor({
 function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
   const [events, setEvents] = useState<IngestEvent[]>([]);
   const after = useRef(0);
-  const [data, setData] = useState<Evidence>();
+  const [snapshot, setSnapshot] = useState<{
+    epoch: number;
+    evidence: Evidence;
+  }>();
+  const data =
+    snapshot?.epoch === run.epoch && !active(run)
+      ? snapshot.evidence
+      : undefined;
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   // The parent refreshes the run while it is active. Request only new events.
@@ -745,12 +768,10 @@ function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
 
   useEffect(() => {
     let cancelled = false;
-    setError("");
-    setData(undefined);
     if (active(run)) return;
     call<Evidence>("evidence", { run: run.id })
       .then((result) => {
-        if (!cancelled) setData(result);
+        if (!cancelled) setSnapshot({ epoch: run.epoch, evidence: result });
       })
       .catch(() => {
         if (!cancelled) setError("Could not load saved evidence.");
@@ -758,7 +779,7 @@ function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
     return () => {
       cancelled = true;
     };
-  }, [run.id, run.epoch, run.status, reload]);
+  }, [run, reload]);
 
   const branches = run.branches.filter((b) => b.run === run.id);
   const summary = summarizeCoverage({ ...run, branches });
@@ -871,7 +892,13 @@ function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
       {error && (
         <div role="alert">
           {error}
-          <button onClick={() => setReload(reload + 1)}>
+          <button
+            onClick={() => {
+              setError("");
+              setSnapshot(undefined);
+              setReload(reload + 1);
+            }}
+          >
             Reload saved data
           </button>
         </div>

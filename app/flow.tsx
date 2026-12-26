@@ -7,7 +7,7 @@ import {
   MarkerType,
   type Viewport,
 } from "@xyflow/react";
-import { useState, useRef } from "react";
+import { useState } from "react";
 import { Building2, GitBranch, Workflow, ShieldCheck } from "lucide-react";
 import {
   titles,
@@ -95,7 +95,7 @@ export function Flow({
   const [positions, move] = useState<Record<string, { x: number; y: number }>>(
     {},
   );
-  const views = useRef<Record<string, Viewport>>({});
+  const [views, setViews] = useState<Record<string, Viewport>>({});
   const view = child ? "child" + d.card.nodes.length : "parent";
   const c = d.card,
     chain = ordered(c);
@@ -182,11 +182,11 @@ export function Flow({
         edges={edges}
         nodesConnectable={false}
         deleteKeyCode={null}
-        fitView={!views.current[view]}
-        defaultViewport={views.current[view]}
+        fitView={!views[view]}
+        defaultViewport={views[view]}
         fitViewOptions={{ maxZoom: 1.1, padding: 0.18 }}
         minZoom={0.18}
-        onMoveEnd={(_, v) => (views.current[view] = v)}
+        onMoveEnd={(_, v) => setViews((prev) => ({ ...prev, [view]: v }))}
         onNodeClick={(_, n) => select(n.id)}
         onNodeDrag={(_, n) => move((p) => ({ ...p, [n.id]: n.position }))}
       >

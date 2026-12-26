@@ -437,3 +437,59 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test("stepping keeps history and source scope open for the same run", async ({
+  page,
+}) => {
+  const config = initialPlan();
+  const run: IngestRun = {
+    id: 7,
+    version: 1,
+    name: config.name,
+    revision: 1,
+    status: "paused",
+    epoch: 1,
+    created: "2026-01-01T00:00:00Z",
+    documents: 0,
+    branches: config.sources.map((source) => ({
+      run: 7,
+      source: source.id,
+      requests: 0,
+      state: open(source),
+    })),
+  };
+  await page.route("**/api/ingest", (route) => {
+    const { op, after } = route.request().postDataJSON();
+    if (op === "index")
+      return route.fulfill({
+        json: {
+          versions: [{ id: 1, name: config.name, revision: 1, config }],
+          runs: [run],
+          fixture: true,
+        },
+      });
+    if (op === "events")
+      return route.fulfill({
+        json:
+          after === run.epoch
+            ? []
+            : [
+                {
+                  id: run.epoch,
+                  label: "Checkpoint " + run.epoch,
+                  at: run.created,
+                },
+              ],
+      });
+    if (op === "control") run.epoch++;
+    return route.fulfill({ json: { firms: [], companies: [], documents: [] } });
+  });
+  await page.goto("/ingest");
+  await page.getByText(/Run history ·/).click();
+  const scope = page.locator("details").filter({ hasText: "Scope ·" }).first();
+  await scope.locator("summary").click();
+  await button(page, "Step").click();
+  await expect(page.getByText("Checkpoint 2", { exact: false })).toBeVisible();
+  await expect(page.getByText("Checkpoint 1", { exact: false })).toBeVisible();
+  await expect(scope).toHaveAttribute("open", "");
+});
