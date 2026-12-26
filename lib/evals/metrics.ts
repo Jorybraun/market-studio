@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  connectedGroups,
   digest,
   equal,
   expected,
@@ -51,7 +52,12 @@ const ratio = (n: number, d: number) => (d ? n / d : null);
 function negative(value: Result | null) {
   return value?.state === "contradicted" || value?.state === "not_observed";
 }
-function score(agent: AgentVersion, examples: EvalExample[], run: Execution) {
+function score(
+  agent: AgentVersion,
+  examples: EvalExample[],
+  run: Execution,
+  sourceGroups: string[],
+) {
   const grades = new Map(run.grades.map((g) => [g.exampleId, g]));
   if (
     run.versionId !== agent.id ||
@@ -78,7 +84,7 @@ function score(agent: AgentVersion, examples: EvalExample[], run: Execution) {
   const failures = [];
   const matches = [];
   const safety = new Set<string>();
-  for (const row of examples) {
+  for (const [index, row] of examples.entries()) {
     const g = grades.get(row.id);
     if (!g || g.inputHash !== row.inputHash || g.checks.role !== agent.role)
       throw Error("Grade does not match frozen example or role");
@@ -100,7 +106,7 @@ function score(agent: AgentVersion, examples: EvalExample[], run: Execution) {
       accepted++;
       if (match) {
         correct++;
-        useful.add(row.sourceId);
+        useful.add(sourceGroups[index]);
       }
     }
     if (p?.state === "supported" || negative(p)) answered++;
@@ -198,8 +204,20 @@ export function compare(
   )
     throw Error("Need distinct versions of the suite role");
   const examples = suite.examples.filter((e) => e.split === split);
-  const a = score(current, examples, baseline);
-  const b = score(candidate, examples, challenger);
+  // Freeze the same unit for both planners. A source and its syndicated
+  // copies share credit even if the two versions retrieve different copies.
+  const sourceGroups =
+    suite.role === "source-planner"
+      ? connectedGroups(
+          examples.map((row) =>
+            expected(row).state === "supported"
+              ? ["source:" + row.sourceId, "publisher:" + row.publisherId]
+              : ["source:" + row.sourceId],
+          ),
+        )
+      : examples.map((row) => row.sourceId);
+  const a = score(current, examples, baseline, sourceGroups);
+  const b = score(candidate, examples, challenger, sourceGroups);
   const { gate } = suite;
   const before = a.metrics[gate.primary],
     after = b.metrics[gate.primary];

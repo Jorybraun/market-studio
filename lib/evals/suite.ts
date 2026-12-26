@@ -149,22 +149,26 @@ export function freeze<T>(value: T): T {
   return value;
 }
 
-// Allocate entire connected components, including indirect A-X, B-X, B-Y
-// links and mirrored documents. Aim for 60/20/20 by independent group.
-export function splitExamples(
-  rows: Omit<EvalExample, "split">[],
-  seed: string,
-): EvalExample[] {
+// Include indirect A-X, B-X, B-Y links, independent of row order.
+export function connectedGroups(rows: string[][]) {
   const parent = new Map<string, string>();
   function root(key: string) {
     while (parent.has(key)) key = parent.get(key)!;
     return key;
   }
   for (const row of rows) {
-    const roots = keys(row).map(root).sort();
+    const roots = row.map(root).sort();
     for (const r of roots) if (r !== roots[0]) parent.set(r, roots[0]);
   }
-  const groups = rows.map((row) => root(keys(row)[0]));
+  return rows.map((row) => root(row[0]));
+}
+
+// Keep mirrored documents together. Aim for 60/20/20 by independent group.
+export function splitExamples(
+  rows: Omit<EvalExample, "split">[],
+  seed: string,
+): EvalExample[] {
+  const groups = connectedGroups(rows.map(keys));
   const ordered = Array.from(new Set(groups)).sort((a, b) =>
     digest([seed, a]).localeCompare(digest([seed, b])),
   );
