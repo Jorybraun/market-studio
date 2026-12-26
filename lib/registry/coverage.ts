@@ -1,4 +1,5 @@
-import type { Plan, SourceStatus, State } from "../ingest/plan";
+import { summarizeCoverage } from "../ingest/market";
+import type { Branch, IngestRun, Plan, SourceStatus } from "../ingest/plan";
 import type { Store } from "../store";
 import { append, entries } from "./history";
 import { connectorRevisions } from "./capture";
@@ -20,30 +21,36 @@ function latest(store: Store, run: number, cutoff: string) {
 // at capture time. Never backdate a successful retry to the document date.
 export function captureCoverage(store: Store, run: number, at: string) {
   const prior = latest(store, run, at);
-  const branches = store.many<{
-    source: string;
-    state: string;
-    requests: number;
-  }>(
-    "select source,state,requests from ingest_sources where run=? order by source",
+  const checkpoint = store.one<Omit<IngestRun, "branches">>(
+    `select r.id,r.version,r.status,r.epoch,r.created,v.name,v.revision,
+      (select count(*) from ingest_documents where run=r.id) documents
+    from ingest_runs r join ingest_versions v on v.id=r.version where r.id=?`,
     run,
   );
-  for (const { source, state, requests } of branches) {
-    const branch: State = JSON.parse(state);
-    let status = branch.status;
-    if (
-      status === "complete" &&
-      (branch.queue?.length ||
-        branch.missed?.length ||
-        branch.issue ||
-        branch.results)
+  if (!checkpoint) throw Error("Unknown run");
+  const branches = store
+    .many<{
+      source: string;
+      state: string;
+      requests: number;
+    }>(
+      "select source,state,requests from ingest_sources where run=? order by source",
+      run,
     )
-      status = "limited";
+    .map<Branch>(({ source, state, requests }) => ({
+      run,
+      source,
+      requests,
+      state: { queue: [], missed: [], skipped: {}, ...JSON.parse(state) },
+    }));
+  const { sources } = summarizeCoverage({ ...checkpoint, branches });
+  for (const summary of sources) {
+    const { source, reportedStatus, reason } = summary;
     const value: Receipt = {
       source,
-      status,
-      requests,
-      issue: branch.issue ?? null,
+      status: summary.coverage === "partial" ? "limited" : reportedStatus,
+      requests: summary.requests,
+      issue: reason === reportedStatus ? null : reason,
     };
     const last = prior.get(source);
     if (last && JSON.stringify(last.value) === JSON.stringify(value)) continue;
