@@ -4,7 +4,7 @@ import type { Run, Evidence, Filter } from "../lib/store";
 import { api, download } from "./client";
 import { industries, matches } from "../lib/contracts";
 
-type Bar = { label: string; ids: number[] };
+type Bar = { label: string; ids: number[]; pending?: boolean };
 type Mode = "Accounts" | "Source rows" | "Saved list" | "Compare";
 const included = (r: Evidence) =>
   ["new", "updated", "unchanged"].includes(r.decision);
@@ -130,7 +130,7 @@ export function Sheet({
         filter,
       });
       if (seq === sequence.current) {
-        setBars(result);
+        setBars(result.map((b) => ({ ...b, pending: question === "review" })));
         drill(undefined);
         setPage(0);
         fail("");
@@ -379,6 +379,14 @@ export function Sheet({
                       await api("review", { id: selected.id, note });
                       const next = { ...selected, review: note };
                       select(next);
+                      sequence.current++;
+                      const removeHeld = (b: Bar) =>
+                        b.pending
+                          ? { ...b, ids: b.ids.filter((id) => id !== next.id) }
+                          : b;
+                      drill((b) => b && removeHeld(b));
+                      setBars((bars) => bars?.map(removeHeld));
+                      setPage(0);
                       setRecords((prev) =>
                         prev.map((r) => (r.id === next.id ? next : r)),
                       );
