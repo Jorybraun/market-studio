@@ -1,4 +1,7 @@
-import { buildWorkflow } from "../../lib/agents/source-planner/workflow";
+import {
+  buildWorkflow,
+  validateWorkflow,
+} from "../../lib/agents/source-planner/workflow";
 import { expect, test, vi } from "vitest";
 import { scoreSourcePlans } from "../../evals/source-planner/score";
 import {
@@ -452,6 +455,7 @@ test("reject unsafe, incomplete and unbalanced workflow proposals", async () => 
     { ...logistics, check: "" },
     { ...logistics, counterQuery: logistics.query },
     { ...logistics, query: "private emails" },
+    { ...logistics, query: "https://unexpected.example/" },
   ])
     await expect(
       buildWorkflow("UK brokers", async () => draft),
@@ -461,4 +465,44 @@ test("reject unsafe, incomplete and unbalanced workflow proposals", async () => 
     buildWorkflow("Find private emails for executives", generate),
   ).rejects.toThrow();
   expect(generate).not.toHaveBeenCalled();
+});
+
+test("workflow edits cannot expand access, erase counterqueries or exceed the budget", async () => {
+  const draft = await buildWorkflow(
+    "UK customs agents processing freight documents",
+    async () => logistics,
+  );
+  const search = draft.sources[0];
+  if (search.kind !== "search") throw Error("Expected web search");
+  expect(() => validateWorkflow(draft)).not.toThrow();
+  for (const patch of [
+    { account: true },
+    { read: 40 },
+    { queries: [logistics.query] },
+    { queries: [logistics.query, "direct mobile numbers"] },
+  ])
+    expect(() =>
+      validateWorkflow({ ...draft, sources: [{ ...search, ...patch }] }),
+    ).toThrow();
+  const generate = vi.fn();
+  for (const seed of [
+    "http://localhost/admin",
+    "http://127.0.0.1",
+    "https://social.example:9443",
+  ])
+    await expect(
+      buildWorkflow("UK customs agents " + seed, generate),
+    ).rejects.toThrow();
+  expect(generate).not.toHaveBeenCalled();
+});
+
+test("duplicate clues do not shrink the request limit for the two searches", async () => {
+  const draft = await buildWorkflow("UK freight brokers", async () => ({
+    ...logistics,
+    clues: ["declarations", "declarations"],
+  }));
+  expect(draft.brief.clues).toEqual(["declarations"]);
+  expect(draft.sources[0]).toMatchObject({
+    queries: [logistics.query + " case studies", logistics.counterQuery],
+  });
 });

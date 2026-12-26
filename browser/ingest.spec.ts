@@ -747,7 +747,16 @@ test("one goal builds editable cards and requires approval before packet review"
     await button(page, "Save review").click();
     await expect(page.getByRole("status")).toContainText("Verify who reviews");
     await page.reload();
-    await expect(button(page, "Export packet")).toBeEnabled();
+    await expect(page.getByRole("status")).toContainText("Verify who reviews");
+    const download = page.waitForEvent("download");
+    await button(page, "Export packet").click();
+    const packet = JSON.parse(
+      await readFile(await (await download).path(), "utf8"),
+    );
+    expect(packet.reviewQuestion).toBe(question);
+    expect(packet.reviews.at(-1).note).toBe(
+      "Verify who reviews the declarations.",
+    );
     expect(calls).toEqual(["UK customs brokerage", proposed[1], url]);
     expect(ops.filter((op) => op === "propose")).toHaveLength(1);
   } finally {

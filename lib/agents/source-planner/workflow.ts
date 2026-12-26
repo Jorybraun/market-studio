@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { isIP } from "node:net";
 import { promisify } from "node:util";
 import { z } from "zod";
 import {
@@ -16,7 +17,7 @@ const phrase = z.string().trim().min(3).max(120);
 const proposal = z.strictObject({
   name: plan.shape.name,
   source: z.enum(["services", "careers", "case studies", "documentation"]),
-  query: z.string().trim().min(3).max(175),
+  query: z.string().trim().min(3).max(120),
   clues: z.array(phrase).min(2).max(4),
   against: phrase,
   counterQuery: phrase,
@@ -83,7 +84,7 @@ async function localModel(goal: string) {
 }
 
 const privateData =
-  /@|\b(personal|private (?:data|details|address|contacts?)|phone numbers?|emails?|contact details|home address|passwords?)\b/i;
+  /@|\b(personal|private (?:data|details|address(?:es)?|contacts?|information)|(?:phone|mobile|cell|telephone)[ -]?(?:numbers?|nos?)|e[ -]?mails?|contact (?:details|info(?:rmation)?|lists?)|home address(?:es)?|passwords?|credentials?)\b/i;
 function rules(goal: string) {
   const topic = goal
     .replace(/^(?:find|research|identify|show me|which)\s+/i, "")
@@ -107,16 +108,98 @@ function rules(goal: string) {
       : /\b(api|integration|documentation)\b/i.test(topic)
         ? "documentation"
         : "services",
-    query: topic,
+    query: topic.slice(0, 120),
     clues: [activity, market.slice(0, 100)],
     against: alternative,
     counterQuery:
-      market.slice(0, 56) + " " + activity.slice(0, 38) + " " + alternative,
+      market.slice(0, 52) + " " + activity.slice(0, 38) + " " + alternative,
     check:
       "How does this company handle " +
       activity +
       " and which steps require people?",
   };
+}
+
+const maxRequests = 45;
+function checkSite(seed: string) {
+  const url = webUrl(seed);
+  if (
+    !url ||
+    url.port ||
+    !url.hostname.includes(".") ||
+    isIP(url.hostname) ||
+    /(?:^|\.)(?:local|localhost|internal)\.?$/i.test(url.hostname)
+  )
+    throw Error(
+      "Use a public company website without credentials or a custom port.",
+    );
+}
+
+// Ticket 02a scopes are fixed before generation. These allow drafting only;
+// the run still needs a separate grant and website reads enforce robots.
+function publicCatalog(goal: string): CatalogEntry[] {
+  const search = newSource("search", []);
+  if (search.kind !== "search") throw Error("Search unavailable");
+  search.results = 5;
+  search.read = 8;
+  const sources: Source[] = [search];
+  const seeds = [
+    ...new Set(
+      goal
+        .match(/https?:\/\/[^\s]+/gi)
+        ?.map((url) => url.replace(/[.,;)]+$/, "")),
+    ),
+  ];
+  if (seeds.length > 5) throw Error("Use up to five public websites.");
+  seeds.forEach(checkSite);
+  if (seeds.length)
+    sources.push({
+      id: "website1",
+      kind: "website",
+      seeds,
+      path: "/",
+      depth: 0,
+      pages: seeds.length,
+    });
+  return sources.map((source) => ({
+    source,
+    sourceRevision: 1,
+    connectorRevision: 1,
+    purpose: "company_research",
+    fields: ["domain", "excerpt", "url", "publication_date"],
+    termsRef: "TICKETS.md#ticket-02a--first-hour",
+    rights: "cleared",
+    priceRange: [0, 0],
+  }));
+}
+
+export function validateWorkflow(data: Plan) {
+  if (!data.brief.planner) return;
+  if (privateData.test(JSON.stringify(data)))
+    throw Error(
+      "Use public company activities rather than personal or contact data.",
+    );
+  if (!data.brief.reviewQuestion || !data.brief.against.length)
+    throw Error("Include contrary evidence and a packet review question.");
+  let requests = 0;
+  for (const source of data.sources) {
+    if (source.kind === "website") source.seeds.forEach(checkSite);
+    else if (source.kind === "search" && !source.account) {
+      if (
+        new Set(source.queries.map((q) => q.toLowerCase())).size < 2 ||
+        source.queries.some((q) => /https?:\/\//i.test(q))
+      )
+        throw Error(
+          "Keep distinct primary and counterexample searches without web addresses.",
+        );
+    } else
+      throw Error("Only keyless web search and public websites are available.");
+    requests += requestLimit(data, source);
+  }
+  if (requests > maxRequests)
+    throw Error(
+      "Reduce page reads or sources to stay within the workflow request limit.",
+    );
 }
 
 export async function buildWorkflow(
@@ -128,6 +211,7 @@ export async function buildWorkflow(
     throw Error(
       "Use public company activities rather than personal or contact data.",
     );
+  const catalog = publicCatalog(goal);
   const model =
     generate ??
     (process.env.STUDIO_PLANNER_GGUF || process.env.STUDIO_LLAMA_COMPLETION
@@ -141,6 +225,7 @@ export async function buildWorkflow(
   if (
     !draft.success ||
     privateData.test(JSON.stringify(draft.data)) ||
+    /https?:\/\//i.test(JSON.stringify(draft.data)) ||
     draft.data.query.toLowerCase() === draft.data.counterQuery.toLowerCase()
   )
     throw Error(
@@ -150,37 +235,14 @@ export async function buildWorkflow(
   const clues = [...new Set(p.clues)].filter(
     (c) => c.toLowerCase() !== p.against.toLowerCase(),
   );
-  const search = newSource("search", []);
-  if (search.kind !== "search") throw Error("Search unavailable");
   const query = p.query.toLowerCase().includes(p.source)
     ? p.query
-    : p.query + " " + p.source;
-  if (
-    query.toLowerCase() === p.counterQuery.toLowerCase() ||
-    /https?:\/\//i.test(query + p.counterQuery)
-  )
-    throw Error("Use distinct public searches without web addresses.");
-  search.queries = [query, p.counterQuery];
-  search.results = 5;
-  search.read = 8;
-  const sources: Source[] = [search];
-  const seeds = [
-    ...new Set(
-      goal
-        .match(/https?:\/\/[^\s]+/gi)
-        ?.map((url) => url.replace(/[.,;)]+$/, ""))
-        .filter((url) => webUrl(url)) ?? [],
-    ),
-  ];
-  if (seeds.length)
-    sources.push({
-      kind: "website",
-      id: "website1",
-      seeds,
-      path: "/",
-      depth: 0,
-      pages: seeds.length,
-    });
+    : p.query.slice(0, 119 - p.source.length) + " " + p.source;
+  const sources = catalog.map(({ source }) =>
+    source.kind === "search"
+      ? { ...source, queries: [query, p.counterQuery] }
+      : source,
+  );
   const config = plan.safeParse({
     schemaVersion: 1,
     kind: "ingestion",
@@ -204,31 +266,18 @@ export async function buildWorkflow(
       "Invalid workflow. Try a more specific company activity and up to five public sites.",
     );
   const data = config.data;
-  // These scopes allow proposals only. No credential, grant or model-provided URL enters the plan.
-  const catalog: CatalogEntry[] = data.sources.map((source) => ({
-    source,
-    sourceRevision: 1,
-    connectorRevision: 1,
-    purpose: "company_research",
-    fields: ["domain", "excerpt", "url", "publication_date"],
-    termsRef:
-      source.kind === "search"
-        ? "TICKETS.md#02a:keyless-search"
-        : "TICKETS.md#02a:named-sites-robots-required",
-    rights: "cleared",
-    priceRange: [0, 0],
-  }));
+  validateWorkflow(data);
   const result = await proposeSources(
     {
       marketId: digest(goal),
       marketRevision: 1,
       ingestVersion: 1,
       expectedRevision: 1,
-      brief: { ...data.brief, against: [p.counterQuery] },
+      brief: { ...data.brief, clues: [query], against: [p.counterQuery] },
       cutoffAt: new Date().toISOString(),
       coverage: [],
       catalog,
-      budget: { maxRequests: 45, maxUsdCents: 0 },
+      budget: { maxRequests, maxUsdCents: 0 },
       agentVersion: {
         ...plannerPolicy,
         id: "local-scope-v1",
@@ -244,7 +293,7 @@ export async function buildWorkflow(
       receiptId: digest(p),
       costUsdCents: 0,
       json: JSON.stringify({
-        items: catalog.map(({ source, sourceRevision, fields }) => ({
+        items: catalog.map(({ source, sourceRevision, fields }, i) => ({
           sourceId: source.id,
           sourceRevision,
           expectedFields: fields,
@@ -254,7 +303,7 @@ export async function buildWorkflow(
             source.kind === "search"
               ? "Discover company pages and look for contrary evidence"
               : "Check the named pages directly",
-          stopAfterRequests: requestLimit(data, source),
+          stopAfterRequests: requestLimit(data, data.sources[i]),
         })),
       }),
     }),
