@@ -8,6 +8,8 @@ import { ingest, interrupt, wakeIngest } from "../../../lib/ingest/worker";
 import { guarded } from "../guard";
 import {
   buildWorkflow,
+  conversationRequest,
+  converse,
   industryIdea,
   planIndustry,
   plannerRuntime,
@@ -17,6 +19,7 @@ import {
 const id = z.int().positive(),
   allowed = z.array(z.string().max(40)).max(8);
 const request = z.discriminatedUnion("op", [
+  conversationRequest.extend({ op: z.literal("converse") }),
   z.strictObject({
     op: z.literal("companyPage"),
     approvedPage: z.string().trim().min(1).max(500),
@@ -72,6 +75,7 @@ export async function POST(req: Request) {
     const parsed = request.safeParse(await req.json());
     if (!parsed.success) throw Error(parsed.error.issues[0].message);
     const q = parsed.data;
+    if (q.op === "converse") return Response.json(await converse(q));
     if (q.op === "companyPage")
       return Response.json(await readCompanyPage(q.approvedPage, req.signal));
     if (q.op === "industries")

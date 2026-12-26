@@ -4,6 +4,10 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Code2,
+  Ellipsis,
+  Moon,
+  Sun,
+  SlidersHorizontal,
   FlaskConical,
   Globe2,
   Layers,
@@ -15,6 +19,12 @@ import {
   Trash2,
 } from "lucide-react";
 import { GatewayModel, Goal, savedCompany } from "../components/research/Goal";
+import {
+  applyCanvasActions,
+  canvasContext,
+  type ChatMessage,
+  type Turn,
+} from "../../lib/ingest/conversation";
 import type { IndustryIdea } from "../../lib/agents/source-planner/workflow";
 import { WorkflowGraph } from "../components/research/WorkflowGraph";
 import { api, download } from "../client";
@@ -127,10 +137,17 @@ function validated(draft: Plan) {
 }
 
 export default function DataIngestion() {
+  const [dark, setDark] = useState(false);
   const [mode, setMode] = useState<"goal" | "graph" | "manual">("goal");
   const [goal, setGoal] = useState<{ text: string; model?: string }>({
     text: "",
   });
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [undo, setUndo] = useState<{
+    plan: Plan;
+    node: string;
+    model?: string;
+  }>();
   const [node, select] = useState("");
   const [testing, setTesting] = useState(false);
   const [sampleText, setSampleText] = useState(
@@ -205,8 +222,7 @@ export default function DataIngestion() {
     return next;
   }
   function edit(next: Plan) {
-    if (next.brief.question !== config.brief.question)
-      setGoal({ ...goal, text: next.brief.question });
+    setUndo(undefined);
     setConfig(next);
     setAllowed([]);
     setPreview(undefined);
@@ -214,9 +230,17 @@ export default function DataIngestion() {
   }
   function load(next?: IngestVersion, id = 0) {
     edit(next?.config ?? marketSearch());
-    setMode(!next ? "goal" : next.config.brief.planner ? "graph" : "manual");
+    setMode(
+      !next
+        ? "goal"
+        : next.config.brief.planner || next.config.stages
+          ? "graph"
+          : "manual",
+    );
     select("");
-    setGoal({ text: next?.config.brief.question ?? "" });
+    setGoal({ text: "" });
+    setMessages([]);
+    setTesting(false);
     setVersion(next?.id ?? 0);
     setRunId(id);
   }
@@ -228,66 +252,111 @@ export default function DataIngestion() {
     index.planner?.kind === "vercel-ai-gateway"
       ? index.planner.model
       : undefined;
-  const plannerStatus =
-    mode === "goal" || !config.brief.planner
-      ? "Eve · " + plannerLabel(index.planner, plannerModel)
-      : "Drafted by " + draftOrigin(config.brief);
+  const plannerStatus = !config.brief.planner
+    ? "Eve · " + plannerLabel(index.planner, plannerModel)
+    : "Drafted by " + draftOrigin(config.brief);
 
-  function build(
-    text: string,
-    existing = index.versions,
-    idea?: IndustryIdea,
-    model = plannerModel,
-  ) {
+  function openCard(id: string) {
+    setTesting(id === "test");
+    select(id === "review" || id === "test" ? "" : id);
+    setMode("graph");
+  }
+
+  function send(text: string, idea?: IndustryIdea) {
+    if (busy) return;
+    const fresh = JSON.stringify(config) === JSON.stringify(marketSearch());
+    const user: ChatMessage = { role: "user", text };
     setDrafting(true);
-    setGoal({ text, model: plannerCard ? undefined : model });
+    setMessages([...messages, user]);
     action(async () => {
       try {
-        const proposal = plan.parse(
-          await call<Plan>("propose", {
-            goal: text,
-            idea,
-            company: savedCompany()?.description,
-            model,
-          }),
+        const common = {
+          company: savedCompany()?.description,
+          model: plannerModel,
+        };
+        if (idea && !fresh)
+          throw Error(
+            "Start a new workflow to use an industry instead of replacing this draft.",
+          );
+        const turn: Turn = idea
+          ? {
+              draft: await call<Plan>("propose", {
+                ...common,
+                idea,
+                goal: text,
+              }),
+              actions: [],
+              reply:
+                "I drafted a source plan for " +
+                idea.industry +
+                ". Check the supporting and contrary searches.",
+            }
+          : await call<Turn>("converse", {
+              ...common,
+              message: text,
+              history: messages.slice(-12),
+              canvas: JSON.stringify(canvasContext(config, node)),
+              fresh,
+            });
+        if (turn.draft && !fresh)
+          throw Error("That would replace your current workflow.");
+        const draft = turn.draft ? plan.parse(turn.draft) : undefined;
+        if (draft) {
+          const name = draft.name;
+          let n = 2;
+          while (index.versions.some((v) => v.name === draft.name))
+            draft.name = name.slice(0, 70) + " (" + n++ + ")";
+        }
+        const result = applyCanvasActions(
+          draft ?? config,
+          turn.actions,
+          draft ? "source-planner" : node,
+          plannerModel,
         );
-        const name = proposal.name;
-        let number = 2;
-        while (existing.some((v) => v.name === proposal.name))
-          proposal.name = name.slice(0, 70) + " (" + number++ + ")";
-        window.history.replaceState(null, "", "/ingest?new");
-        setOffsets({});
-        edit(proposal);
-        setGoal({ text });
-        setVersion(0);
-        setRunId(0);
-        select("");
-        setMode("graph");
+        const changed = result.plan !== config;
+        if (changed) {
+          edit(result.plan);
+          setUndo({ plan: config, node, model: goal.model });
+          select(result.focus);
+        }
+        const receipt = [
+          ...(draft ? ["Drafted " + draft.name] : []),
+          ...result.changes,
+        ].join(" · ");
+        setMessages([
+          ...messages,
+          user,
+          {
+            role: "assistant",
+            text: [turn.reply, receipt]
+              .filter(Boolean)
+              .join("\n\n")
+              .slice(0, 1200),
+          },
+        ]);
+        setGoal({
+          text: "",
+          model: activeStages(result.plan).some(
+            (s) => s.id === "source-planner",
+          )
+            ? undefined
+            : plannerModel,
+        });
+        if (idea) openCard("review");
+        else if (turn.actions.at(-1)?.action === "open") openCard(result.focus);
+      } catch (e) {
+        setMessages(messages);
+        throw e;
       } finally {
         setDrafting(false);
       }
     });
   }
   const initialize = useEffectEvent((next: Index) => {
+    setDark(localStorage.getItem("studio-theme") === "dark");
     setIndex(next);
     const query = new URLSearchParams(window.location.search);
     if (query.has("new")) {
-      const request = sessionStorage.getItem("studio:request");
-      sessionStorage.removeItem("studio:request");
-      if (request) {
-        try {
-          const { text, idea, model } = JSON.parse(request);
-          if (
-            typeof text !== "string" ||
-            (model !== undefined && typeof model !== "string")
-          )
-            throw Error();
-          build(text, next.versions, idea, model);
-          return;
-        } catch {
-          setError("Could not open that goal. Please enter it again.");
-        }
-      }
       setBusy(false);
       return;
     }
@@ -362,7 +431,10 @@ export default function DataIngestion() {
     const expected = saved?.name === draft.name ? saved.revision : 0;
     const id = await call<number>("save", { config: draft, expected });
     const next = await refresh();
-    load(next.versions.find((v) => v.id === id));
+    const savedVersion = next.versions.find((v) => v.id === id);
+    if (!savedVersion) throw Error("Reopen the saved workflow.");
+    edit(savedVersion.config);
+    setVersion(id);
     window.history.replaceState(null, "", "/ingest?plan=" + id);
   }
   function read(which: "preview" | "step" | "run") {
@@ -396,13 +468,15 @@ export default function DataIngestion() {
     });
   }
   return (
-    <main className="acquisition">
+    <main className="acquisition" data-theme={dark ? "dark" : "light"}>
       <header className="line mast wrap">
         <Link className="brand" href="/" aria-label="Back to Market Studio">
           <Layers size={17} />
         </Link>
         <strong>Market Studio</strong>
-        <span className="slash">/</span>Market search
+        <span className="workspace-path">
+          <span className="slash">/</span> Workflow
+        </span>
         {index.fixture && (
           <Link href="/research" prefetch={false}>
             Demo · fictional data
@@ -434,7 +508,7 @@ export default function DataIngestion() {
             );
           }}
         >
-          <option value="0">New market search</option>
+          <option value="0">New workflow</option>
           <optgroup label="Saved plans">
             {index.versions.map((v) => (
               <option value={v.id} key={v.id}>
@@ -450,6 +524,55 @@ export default function DataIngestion() {
             ))}
           </optgroup>
         </select>
+        <button
+          className="quiet"
+          aria-label="Change theme"
+          onClick={() => {
+            localStorage.setItem("studio-theme", dark ? "light" : "dark");
+            setDark(!dark);
+          }}
+        >
+          {dark ? <Sun size={16} /> : <Moon size={16} />}
+        </button>
+        <button
+          disabled={busy || open(run)}
+          popoverTarget="workflow-menu"
+          aria-label="Workflow options"
+        >
+          <Ellipsis size={16} />
+        </button>
+        <div id="workflow-menu" className="card-picker" popover="auto">
+          <Link href="/discovery">CSV discovery</Link>
+          {!run && (
+            <>
+              <button
+                disabled={busy}
+                onClick={() => {
+                  document.getElementById("workflow-menu")?.hidePopover();
+                  setTesting(false);
+                  setMode("manual");
+                  setAllowed([]);
+                }}
+              >
+                <SlidersHorizontal size={14} />
+                Set up manually
+              </button>
+              <button
+                disabled={busy}
+                onClick={() =>
+                  download(
+                    (config.name || "workflow")
+                      .toLowerCase()
+                      .replace(/[^a-z0-9]+/g, "-") + ".json",
+                    config,
+                  )
+                }
+              >
+                <Code2 size={14} /> Export JSON
+              </button>
+            </>
+          )}
+        </div>
       </header>
       {error && (
         <div role="alert">
@@ -523,19 +646,6 @@ export default function DataIngestion() {
               <div className="line push workflow-actions">
                 <button
                   disabled={busy}
-                  onClick={() =>
-                    download(
-                      (config.name || "workflow")
-                        .toLowerCase()
-                        .replace(/[^a-z0-9]+/g, "-") + ".json",
-                      config,
-                    )
-                  }
-                >
-                  <Code2 size={14} /> JSON
-                </button>
-                <button
-                  disabled={busy}
                   onClick={() => {
                     setMode("graph");
                     setTesting((t) => !t);
@@ -544,25 +654,16 @@ export default function DataIngestion() {
                   <FlaskConical size={14} /> Test flow
                 </button>
                 <button
+                  className="primary"
                   disabled={busy}
                   onClick={() => {
                     setTesting(false);
-                    select("");
+                    if (mode === "goal") select("");
                     setAllowed([]);
                     setMode(mode === "goal" ? "graph" : "goal");
                   }}
                 >
                   {mode === "goal" ? "Review workflow" : "Ask Eve"}
-                </button>
-                <button
-                  disabled={busy}
-                  onClick={() => {
-                    setTesting(false);
-                    setMode("manual");
-                    setAllowed([]);
-                  }}
-                >
-                  Advanced
                 </button>
               </div>
             </>
@@ -606,10 +707,11 @@ export default function DataIngestion() {
           <div className="work">
             <WorkflowGraph
               config={config}
-              selection={mode === "goal" ? "" : node}
+              selection={node}
               dirty={dirty}
-              drafting={drafting}
+              drafting={busy}
               select={(id) => {
+                if (busy) return;
                 setTesting(false);
                 if (id && mode === "goal") setMode("graph");
                 select(id);
@@ -620,11 +722,10 @@ export default function DataIngestion() {
                     ".study-review textarea",
                   );
                   field?.focus();
-                  if (field?.id === "goal") field.form?.requestSubmit();
+
                   return;
                 }
                 setTesting(false);
-                select("");
                 setAllowed([]);
                 setMode("goal");
               }}
@@ -683,24 +784,37 @@ export default function DataIngestion() {
                       value={goal.text}
                       change={(text) => setGoal({ ...goal, text })}
                       busy={drafting}
-                      submit={(text, idea) => build(text, index.versions, idea)}
-                    />
-                    <button
-                      disabled={busy}
-                      onClick={() => {
-                        setVersion(0);
-                        edit({
-                          ...marketSearch(),
-                          brief: {
-                            ...marketSearch().brief,
-                            question: goal.text,
-                          },
-                        });
-                        setMode("manual");
+                      submit={send}
+                      messages={messages}
+                      clear={() => {
+                        setMessages([]);
+                        setGoal({ ...goal, text: "" });
+                        setUndo(undefined);
                       }}
-                    >
-                      Set up manually
-                    </button>
+                      focus={node}
+                      open={openCard}
+                      review={
+                        config.brief.question
+                          ? () => openCard("review")
+                          : undefined
+                      }
+                      undo={
+                        undo
+                          ? () => {
+                              edit(undo.plan);
+                              select(undo.node);
+                              setGoal({ text: goal.text, model: undo.model });
+                              setMessages([
+                                ...messages,
+                                {
+                                  role: "assistant",
+                                  text: "Reverted my last edit.",
+                                },
+                              ]);
+                            }
+                          : undefined
+                      }
+                    />
                   </>
                 )
               ) : testing ? (

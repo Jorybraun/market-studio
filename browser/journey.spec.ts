@@ -14,7 +14,7 @@ test("market to saved evidence, nested rule, replay and frozen input comparison"
     page.screenshot({ path: info.outputPath(name + ".png") });
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/");
+  await page.goto("/discovery");
   await btn("Add card").press("Enter");
   await page.getByRole("button", { name: /Discover companies/ }).press("Enter");
   await page.getByLabel("Workflow name").fill("Banking and mining");
@@ -130,7 +130,7 @@ test("a hold keeps the current source page and clamps an emptied review page", a
   page,
 }) => {
   const btn = (name: string) => page.getByRole("button", { name, exact: true });
-  await page.goto("/");
+  await page.goto("/discovery");
   await expect(page.getByText("Opening workspace…")).toHaveCount(0);
   if (!(await btn("Add card").count()))
     await page.getByLabel("Saved workflows").selectOption("0");
@@ -169,7 +169,7 @@ test("a hold keeps the current source page and clamps an emptied review page", a
 });
 
 test("bulk import, checkpoint, stop and reprocess", async ({ page }, info) => {
-  await page.goto("/");
+  await page.goto("/discovery");
   const btn = (name: string) => page.getByRole("button", { name, exact: true });
   await expect(page.getByText("Opening workspace…")).toHaveCount(0);
   if (!(await btn("Add card").count()))
@@ -229,7 +229,7 @@ for (const width of [1360, 390])
     }) => {
       await page.setViewportSize({ width, height: 844 });
       const chooser = page.waitForEvent("filechooser");
-      await page.goto("/");
+      await page.goto("/discovery");
       const tab = async (selector: import("@playwright/test").Locator) => {
         await expect(selector).toBeEnabled();
         for (let i = 0; i < 90; i++) {
