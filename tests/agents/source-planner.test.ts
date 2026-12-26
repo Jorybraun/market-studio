@@ -430,8 +430,9 @@ const logistics = {
   check: "Who checks the declarations before submission?",
 };
 test("without a model a validated profile can be saved without inventing ideas", async () => {
-  vi.stubEnv("STUDIO_PLANNER_GGUF", undefined);
-  vi.stubEnv("STUDIO_LLAMA_COMPLETION", undefined);
+  vi.stubEnv("STUDIO_AGENT_BASE_URL", undefined);
+  vi.stubEnv("STUDIO_AGENT_API_KEY", undefined);
+  vi.stubEnv("STUDIO_AGENT_MODEL", undefined);
   try {
     await expect(
       suggestIndustries("We compare invoices with orders."),
@@ -443,6 +444,62 @@ test("without a model a validated profile can be saved without inventing ideas",
       suggestIndustries("We route email support tickets to a@example.org"),
     ).rejects.toThrow();
     await expect(suggestIndustries("Find private emails")).rejects.toThrow();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+test("managed planner records its visible model and structured request", async () => {
+  vi.stubEnv("STUDIO_AGENT_BASE_URL", "https://agent.example/v1");
+  vi.stubEnv("STUDIO_AGENT_API_KEY", "test-key");
+  vi.stubEnv("STUDIO_AGENT_MODEL", "planner-pro");
+  vi.stubEnv("STUDIO_AGENT_REASONING", "high");
+  const fetcher = vi.fn(
+    async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      expect(body).toMatchObject({
+        model: "planner-pro",
+        response_format: { type: "json_object" },
+        reasoning_effort: "high",
+        max_completion_tokens: 2500,
+      });
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: JSON.stringify(logistics) } }],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    },
+  );
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    const workflow = await buildWorkflow("Find UK customs brokers");
+    expect(fetcher).toHaveBeenCalledWith(
+      "https://agent.example/v1/chat/completions",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(workflow.brief).toMatchObject({
+      planner: "managed-agent-v1",
+      plannerModel: "planner-pro",
+    });
+    const localWorkflow = await buildWorkflow(
+      "Find UK customs brokers",
+      async () => logistics,
+    );
+    expect(localWorkflow.brief).toMatchObject({ planner: "local-rules-v1" });
+    expect(localWorkflow.brief.plannerModel).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
+test("managed planner refuses plaintext provider URLs", async () => {
+  vi.stubEnv("STUDIO_AGENT_BASE_URL", "http://agent.example/v1");
+  vi.stubEnv("STUDIO_AGENT_API_KEY", "test-key");
+  vi.stubEnv("STUDIO_AGENT_MODEL", "planner-pro");
+  try {
+    await expect(buildWorkflow("Find UK customs brokers")).rejects.toThrow(
+      "must use HTTPS",
+    );
   } finally {
     vi.unstubAllEnvs();
   }

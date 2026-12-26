@@ -953,3 +953,34 @@ test("rejected goal stays editable without saving or starting a search", async (
   await expect(input).toBeEditable();
   await expect(button(page, "Run approved sources")).toHaveCount(0);
 });
+
+test("new workflow opens on the live canvas with editable sources, handoffs and zero-network dry run", async ({
+  page,
+}) => {
+  const ops: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/ingest") && r.method() === "POST")
+      ops.push(r.postDataJSON().op);
+  });
+  await page.goto("/ingest?new");
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+  await expect(page.locator(".react-flow__edge")).toHaveCount(3);
+  await expect(page.getByText("MarketSpec")).toBeVisible();
+  await expect(page.getByText("SavedPages")).toBeVisible();
+  await expect(page.getByText("CitedPassages")).toBeVisible();
+
+  await page.getByRole("button", { name: "Website" }).click();
+  await expect(page.locator(".react-flow__node")).toHaveCount(5);
+  await expect(page.getByText("Handoff")).toBeVisible();
+  await expect(page.getByText(/Passes Saved pages/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Remove source" }).click();
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+
+  await page.getByRole("button", { name: "Test flow" }).click();
+  await expect(
+    page.getByText(/Dry run only · Zero network requests/),
+  ).toBeVisible();
+  await expect(page.getByText("03 · Check passages")).toBeVisible();
+  expect(ops).toEqual(["index"]);
+});
