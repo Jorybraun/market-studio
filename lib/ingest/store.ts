@@ -5,7 +5,6 @@ import {
   open,
   quote,
   readiness,
-  requestLimit,
   type Collected,
   type Step,
 } from "./collect";
@@ -13,6 +12,8 @@ import { mentions } from "./extract";
 import { Budget, fixtureOrigin, Skip } from "./net";
 import {
   connectors,
+  hasRetryBudget,
+  requestLimit,
   plan as schema,
   type Branch,
   type Company,
@@ -286,11 +287,7 @@ export class Ingest {
             continue;
           if (readiness(source)) continue;
           if (source.kind === "website" || source.kind === "search") {
-            if (
-              (source.kind === "website" && st.fetched >= source.pages) ||
-              b.requests >= requestLimit(d, source)
-            )
-              continue;
+            if (!hasRetryBudget(d, source, b)) continue;
             const fresh = hasMisses
               ? reopenMisses(st)
               : { ...open(source), done: st.done };
