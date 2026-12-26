@@ -3,6 +3,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  Code2,
+  FlaskConical,
   Globe2,
   Layers,
   Pause,
@@ -10,12 +12,19 @@ import {
   Search,
   Square,
   StepForward,
+  Trash2,
 } from "lucide-react";
 import { Goal, savedCompany } from "../components/research/Goal";
 import type { IndustryIdea } from "../../lib/agents/source-planner/workflow";
 import { WorkflowGraph } from "../components/research/WorkflowGraph";
-import { api } from "../client";
+import { api, download } from "../client";
 import { summarizeCoverage } from "../../lib/ingest/market";
+import {
+  addSourceStep,
+  dryRunFlow,
+  removeSourceStep,
+  stepHandoff,
+} from "../../lib/ingest/ops";
 import {
   connectors,
   hasRetryBudget,
@@ -110,6 +119,10 @@ export default function DataIngestion() {
   const [mode, setMode] = useState<"goal" | "graph" | "manual">("goal");
   const [goal, setGoal] = useState("");
   const [node, select] = useState("");
+  const [testing, setTesting] = useState(false);
+  const [sampleText, setSampleText] = useState(
+    "Our operations team reviews documents and reconciles spreadsheets each week. Larger teams use automated software for routine checks.",
+  );
   const [drafting, setDrafting] = useState(false);
   const [index, setIndex] = useState<Index>({
       versions: [],
@@ -400,359 +413,511 @@ export default function DataIngestion() {
           <button onClick={() => setError("")}>Dismiss</button>
         </div>
       )}
-      {!run && mode === "goal" ? (
-        <section className="empty">
-          {busy && !drafting ? (
-            <small>Opening workspace…</small>
-          ) : (
+      <>
+        <div className="line wrap runbar">
+          <strong>{config.name}</strong>
+          <span className="pill">
+            {dirty ? "Draft" : "v" + config.revision}
+          </span>
+          {run ? (
             <>
-              <Goal
-                value={goal}
-                change={setGoal}
-                busy={drafting}
-                submit={(text, idea) => build(text, index.versions, idea)}
-              />
+              <span role="status">
+                Run {run.id} · {run.status}
+              </span>
+              {active(run) && (
+                <button disabled={busy} onClick={() => control("pause")}>
+                  <Pause size={14} /> Pause
+                </button>
+              )}
+              {run.status === "paused" && (
+                <>
+                  <button
+                    disabled={busy || !safeControl}
+                    onClick={() => control("step")}
+                  >
+                    Step
+                  </button>
+                  <button
+                    disabled={busy || !safeControl}
+                    onClick={() => control("resume")}
+                  >
+                    Resume
+                  </button>
+                </>
+              )}
+              {open(run) ? (
+                <button disabled={busy} onClick={() => control("stop")}>
+                  <Square size={14} /> Stop
+                </button>
+              ) : (
+                <button
+                  className="push"
+                  disabled={busy}
+                  onClick={() => {
+                    window.history.replaceState(
+                      null,
+                      "",
+                      "/ingest?plan=" + version,
+                    );
+                    load(saved);
+                  }}
+                >
+                  Use this plan
+                </button>
+              )}
+              {retryable.length > 0 && (
+                <button disabled={busy} onClick={() => control("retry")}>
+                  Retry {retryable.map((b) => b.source).join(", ")}
+                </button>
+              )}
+            </>
+          ) : mode === "graph" || mode === "goal" ? (
+            <>
+              <small>
+                {config.brief.planner === "local-model-v1"
+                  ? "Eve · local model"
+                  : "Local rules · no model"}
+              </small>
+              <button
+                className="push"
+                disabled={busy}
+                onClick={() =>
+                  download(
+                    (config.name || "workflow")
+                      .toLowerCase()
+                      .replace(/[^a-z0-9]+/g, "-") + ".json",
+                    JSON.stringify(config, null, 2),
+                  )
+                }
+              >
+                <Code2 size={14} /> JSON
+              </button>
               <button
                 disabled={busy}
                 onClick={() => {
-                  setVersion(0);
-                  edit({
-                    ...marketSearch(),
-                    brief: { ...marketSearch().brief, question: goal },
-                  });
-                  setMode("manual");
+                  setMode("graph");
+                  setTesting((t) => !t);
                 }}
               >
-                Set up manually
+                <FlaskConical size={14} /> Test flow
+              </button>
+              <button
+                disabled={busy}
+                onClick={() => {
+                  setTesting(false);
+                  select("");
+                  setGoal(config.brief.question);
+                  setAllowed([]);
+                  setMode(mode === "goal" ? "graph" : "goal");
+                }}
+              >
+                {mode === "goal" ? "Review workflow" : "Ask Eve"}
+              </button>
+              <button
+                disabled={busy}
+                onClick={() => {
+                  setTesting(false);
+                  setMode("manual");
+                  setAllowed([]);
+                }}
+              >
+                Advanced
+              </button>
+            </>
+          ) : (
+            <>
+              {config.brief.planner && (
+                <button
+                  onClick={() => {
+                    select("");
+                    setMode("graph");
+                    setAllowed([]);
+                    setPreview(undefined);
+                  }}
+                  disabled={busy}
+                >
+                  Workflow
+                </button>
+              )}
+              <button
+                className="push"
+                disabled={busy || !dirty}
+                onClick={() => action(save)}
+              >
+                Save plan
+              </button>
+              <button disabled={!canRead} onClick={() => read("preview")}>
+                <Search size={14} /> Preview
+              </button>
+              <button disabled={!canRead} onClick={() => read("step")}>
+                <StepForward size={14} /> Step
+              </button>
+              <button
+                className="primary"
+                disabled={!canRead}
+                onClick={() => read("run")}
+              >
+                <Play size={14} /> Run
               </button>
             </>
           )}
-        </section>
-      ) : (
-        <>
-          <div className="line wrap runbar">
-            <strong>{config.name}</strong>
-            <span className="pill">
-              {dirty ? "Draft" : "v" + config.revision}
-            </span>
-            {run ? (
-              <>
-                <span role="status">
-                  Run {run.id} · {run.status}
-                </span>
-                {active(run) && (
-                  <button disabled={busy} onClick={() => control("pause")}>
-                    <Pause size={14} /> Pause
-                  </button>
-                )}
-                {run.status === "paused" && (
+        </div>
+        {!run && (mode === "graph" || mode === "goal") ? (
+          <div className="work">
+            <WorkflowGraph
+              config={config}
+              selection={mode === "goal" ? "" : node}
+              dirty={dirty}
+              drafting={drafting}
+              select={(id) => {
+                setTesting(false);
+                if (id && mode === "goal") setMode("graph");
+                select(id);
+              }}
+              onGenerate={() => {
+                setTesting(false);
+                select("");
+                setGoal(config.brief.question);
+                setAllowed([]);
+                setMode("goal");
+              }}
+              onAddSource={(kind) => {
+                try {
+                  const next = addSourceStep(config, kind);
+                  edit(next.plan);
+                  setTesting(false);
+                  setMode("graph");
+                  select(next.nodeId);
+                } catch (e) {
+                  setError(
+                    e instanceof Error ? e.message : "Could not add source.",
+                  );
+                }
+              }}
+            />
+            <aside
+              className="study-review"
+              key={mode === "goal" ? "goal" : testing ? "test" : node}
+            >
+              {mode === "goal" ? (
+                busy && !drafting ? (
+                  <small>Opening workspace…</small>
+                ) : (
                   <>
+                    <Goal
+                      value={goal}
+                      change={setGoal}
+                      busy={drafting}
+                      submit={(text, idea) => build(text, index.versions, idea)}
+                    />
                     <button
-                      disabled={busy || !safeControl}
-                      onClick={() => control("step")}
+                      disabled={busy}
+                      onClick={() => {
+                        setVersion(0);
+                        edit({
+                          ...marketSearch(),
+                          brief: { ...marketSearch().brief, question: goal },
+                        });
+                        setMode("manual");
+                      }}
                     >
-                      Step
-                    </button>
-                    <button
-                      disabled={busy || !safeControl}
-                      onClick={() => control("resume")}
-                    >
-                      Resume
+                      Set up manually
                     </button>
                   </>
-                )}
-                {open(run) ? (
-                  <button disabled={busy} onClick={() => control("stop")}>
-                    <Square size={14} /> Stop
-                  </button>
-                ) : (
-                  <button
-                    className="push"
-                    disabled={busy}
-                    onClick={() => {
-                      window.history.replaceState(
-                        null,
-                        "",
-                        "/ingest?plan=" + version,
-                      );
-                      load(saved);
-                    }}
-                  >
-                    Use this plan
-                  </button>
-                )}
-                {retryable.length > 0 && (
-                  <button disabled={busy} onClick={() => control("retry")}>
-                    Retry {retryable.map((b) => b.source).join(", ")}
-                  </button>
-                )}
-              </>
-            ) : mode === "graph" ? (
-              <>
-                <small>
-                  {config.brief.planner === "local-model-v1"
-                    ? "Eve · local model"
-                    : "Local rules · no model"}
-                </small>
-                <button
-                  className="push"
-                  disabled={busy}
-                  onClick={() => {
-                    setGoal(config.brief.question);
-                    setAllowed([]);
-                    setMode("goal");
-                  }}
-                >
-                  Change goal
-                </button>
-                <button
-                  disabled={busy}
-                  onClick={() => {
-                    setMode("manual");
-                    setAllowed([]);
-                  }}
-                >
-                  Advanced
-                </button>
-              </>
-            ) : (
-              <>
-                {config.brief.planner && (
-                  <button
-                    onClick={() => {
-                      select("");
-                      setMode("graph");
-                      setAllowed([]);
-                      setPreview(undefined);
-                    }}
-                    disabled={busy}
-                  >
-                    Workflow
-                  </button>
-                )}
-                <button
-                  className="push"
-                  disabled={busy || !dirty}
-                  onClick={() => action(save)}
-                >
-                  Save plan
-                </button>
-                <button disabled={!canRead} onClick={() => read("preview")}>
-                  <Search size={14} /> Preview
-                </button>
-                <button disabled={!canRead} onClick={() => read("step")}>
-                  <StepForward size={14} /> Step
-                </button>
-                <button
-                  className="primary"
-                  disabled={!canRead}
-                  onClick={() => read("run")}
-                >
-                  <Play size={14} /> Run
-                </button>
-              </>
+                )
+              ) : testing ? (
+                (() => {
+                  const dry = dryRunFlow(config, sampleText);
+                  return (
+                    <div className="dry-run">
+                      <div className="line wrap">
+                        <h2>Test flow</h2>
+                        <button
+                          className="push"
+                          onClick={() => setTesting(false)}
+                        >
+                          Done
+                        </button>
+                      </div>
+                      <small>
+                        Dry run only · Zero network requests · Zero writes.
+                        Paste sample public text to check what passes through
+                        each step.
+                      </small>
+                      <label>
+                        Sample public page text
+                        <textarea
+                          rows={4}
+                          value={sampleText}
+                          onChange={(e) => setSampleText(e.target.value)}
+                        />
+                      </label>
+                      <section className="surface">
+                        <b>01 · Market scope</b>
+                        <p>{dry.market}</p>
+                      </section>
+                      <section className="surface">
+                        <b>02 · Planned sources (not called)</b>
+                        <ul>
+                          {dry.plannedSources.map((s) => (
+                            <li key={s.id}>
+                              {s.id} ({s.kind}):{" "}
+                              {s.targets.join(" · ") || "none yet"}
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                      <section className="surface">
+                        <b>03 · Check passages</b>
+                        <p>
+                          Supporting:{" "}
+                          {dry.supporting.length
+                            ? dry.supporting.map((m) => m.clue).join(" · ")
+                            : "None matched"}
+                        </p>
+                        <p>
+                          Contrary:{" "}
+                          {dry.contrary.length
+                            ? dry.contrary.map((m) => m.clue).join(" · ")
+                            : "None matched"}
+                        </p>
+                        <p>
+                          Missing clues:{" "}
+                          {dry.missingClues.length
+                            ? dry.missingClues.join(" · ")
+                            : "None"}
+                        </p>
+                      </section>
+                      <section className="surface">
+                        <b>04 · Research packet</b>
+                        <p>{dry.reviewQuestion}</p>
+                      </section>
+                    </div>
+                  );
+                })()
+              ) : node ? (
+                (() => {
+                  const handoff = stepHandoff(config, node);
+                  const isSource = config.sources.some((s) => s.id === node);
+                  return (
+                    <>
+                      <div className="line wrap">
+                        <h2>
+                          {node === "market"
+                            ? "Market"
+                            : node === "criteria"
+                              ? "Evidence checks"
+                              : node === "packet"
+                                ? "Research packet"
+                                : "Source"}
+                        </h2>
+                        <button
+                          className="push"
+                          disabled={busy}
+                          onClick={() => select("")}
+                        >
+                          Done
+                        </button>
+                      </div>
+                      <PlanEditor
+                        config={config}
+                        edit={edit}
+                        disabled={busy}
+                        node={node}
+                      />
+                      <section className="surface handoff-box">
+                        <b>Handoff</b>
+                        <small>
+                          Receives {handoff.inputName} from{" "}
+                          {handoff.receivesFrom}
+                        </small>
+                        <small>
+                          Passes {handoff.outputName} → {handoff.passesTo}
+                        </small>
+                      </section>
+                      {isSource && config.sources.length > 1 && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            edit(removeSourceStep(config, node));
+                            select("");
+                          }}
+                        >
+                          <Trash2 size={14} /> Remove source
+                        </button>
+                      )}
+                    </>
+                  );
+                })()
+              ) : (
+                <>
+                  <h2>{dirty ? "Review workflow" : "Approve access"}</h2>
+                  <b>{config.brief.question}</b>
+                  {config.sources.map((s) => (
+                    <section key={s.id} className="surface">
+                      <b>{connectors[s.kind].title}</b>
+                      <Scope source={s} config={config} />
+                      {!dirty && keyless(s) && (
+                        <label className="grant">
+                          <input
+                            type="checkbox"
+                            disabled={busy}
+                            checked={permitted.includes(s.id)}
+                            onChange={(e) =>
+                              setAllowed(
+                                e.target.checked
+                                  ? [...allowed, s.id]
+                                  : allowed.filter((id) => id !== s.id),
+                              )
+                            }
+                          />
+                          Allow {s.id} once
+                        </label>
+                      )}
+                    </section>
+                  ))}
+                  <p>
+                    <b>Look for</b>
+                    <br />
+                    {config.brief.clues.join(" · ")}
+                  </p>
+                  <p>
+                    <b>Contrary evidence</b>
+                    <br />
+                    {config.brief.against.join(" · ") || "None specified"}
+                  </p>
+                  <p>
+                    <b>Review per site</b>
+                    <br />
+                    {config.brief.reviewQuestion}
+                  </p>
+                  <small>
+                    Save dated passages, URLs and coverage gaps. No paid calls.
+                    Missing evidence stays unknown.
+                  </small>
+                  {dirty ? (
+                    <button
+                      className="primary"
+                      disabled={busy}
+                      onClick={() => action(save)}
+                    >
+                      Save workflow
+                    </button>
+                  ) : (
+                    <button
+                      className="primary"
+                      disabled={!canRead}
+                      onClick={() => read("run")}
+                    >
+                      Run approved sources
+                    </button>
+                  )}
+                </>
+              )}
+            </aside>
+          </div>
+        ) : (
+          <div className={run ? "ingestion results-view" : "ingestion"}>
+            <section key={run?.id ?? "plan"} className="ingestion-stage">
+              {run ? (
+                <RunReport
+                  run={run}
+                  config={config}
+                  retryable={retryable.map((b) => b.source)}
+                />
+              ) : (
+                <>
+                  <h2>Source permissions</h2>
+                  <p role="status">
+                    {dirty
+                      ? "Save the plan to enable permissions. Edits clear all permissions."
+                      : "Allow sources for one preview or run. Edits clear all permissions."}
+                  </p>
+                  <p>
+                    Preview sends external requests without saving evidence.
+                    Step starts a run with one step per allowed source. Run
+                    collects and saves evidence.
+                  </p>
+                  {config.sources.map((s) => (
+                    <article className="surface" key={s.id}>
+                      <div className="line wrap">
+                        {s.kind === "website" ? (
+                          <Globe2 size={16} />
+                        ) : (
+                          <Search size={16} />
+                        )}
+                        <strong>{connectors[s.kind].title}</strong>
+                        <small>{s.id}</small>
+                      </div>
+                      <Scope source={s} config={config} />
+                      {keyless(s) ? (
+                        <label className="grant">
+                          <input
+                            type="checkbox"
+                            checked={permitted.includes(s.id)}
+                            disabled={busy || dirty}
+                            onChange={(e) =>
+                              setAllowed(
+                                e.target.checked
+                                  ? [...allowed, s.id]
+                                  : allowed.filter((id) => id !== s.id),
+                              )
+                            }
+                          />
+                          Allow {s.id} once
+                        </label>
+                      ) : (
+                        <p>Disabled · requires an account or paid access.</p>
+                      )}
+                    </article>
+                  ))}
+                  {preview && (
+                    <section
+                      className="surface preview"
+                      aria-label="Preview results"
+                      tabIndex={-1}
+                      ref={previewPanel}
+                    >
+                      <b>Preview · nothing saved</b>
+                      {preview.map((p) => (
+                        <div key={p.source}>
+                          <p>
+                            {p.source} ·{" "}
+                            {p.issue ?? p.rows.length + " sample results"}
+                          </p>
+                          {p.rows.map((r) => (
+                            <SourceLink
+                              key={r.url}
+                              url={r.url}
+                              title={r.title}
+                            />
+                          ))}
+                        </div>
+                      ))}
+                      <button onClick={() => setPreview(undefined)}>
+                        Close preview
+                      </button>
+                    </section>
+                  )}
+                </>
+              )}
+            </section>
+            {!run && (
+              <aside>
+                <div className="scroll">
+                  <h2>Research brief</h2>
+                  <p>
+                    Web search starts from queries with no company list. Add
+                    websites only to read specific sites you already know.
+                  </p>
+                  <PlanEditor config={config} edit={edit} disabled={busy} />
+                </div>
+              </aside>
             )}
           </div>
-          {!run && mode === "graph" ? (
-            <div className="work">
-              <WorkflowGraph config={config} selection={node} select={select} />
-              <aside className="study-review" key={node}>
-                {node ? (
-                  <>
-                    <div className="line wrap">
-                      <h2>
-                        {node === "market"
-                          ? "Market"
-                          : node === "criteria"
-                            ? "Evidence checks"
-                            : node === "packet"
-                              ? "Research packet"
-                              : "Source"}
-                      </h2>
-                      <button
-                        className="push"
-                        disabled={busy}
-                        onClick={() => select("")}
-                      >
-                        Done
-                      </button>
-                    </div>
-                    <PlanEditor
-                      config={config}
-                      edit={edit}
-                      disabled={busy}
-                      node={node}
-                    />
-                  </>
-                ) : (
-                  <>
-                    <h2>{dirty ? "Review workflow" : "Approve access"}</h2>
-                    <b>{config.brief.question}</b>
-                    {config.sources.map((s) => (
-                      <section key={s.id} className="surface">
-                        <b>{connectors[s.kind].title}</b>
-                        <Scope source={s} config={config} />
-                        {!dirty && keyless(s) && (
-                          <label className="grant">
-                            <input
-                              type="checkbox"
-                              disabled={busy}
-                              checked={permitted.includes(s.id)}
-                              onChange={(e) =>
-                                setAllowed(
-                                  e.target.checked
-                                    ? [...allowed, s.id]
-                                    : allowed.filter((id) => id !== s.id),
-                                )
-                              }
-                            />
-                            Allow {s.id} once
-                          </label>
-                        )}
-                      </section>
-                    ))}
-                    <p>
-                      <b>Look for</b>
-                      <br />
-                      {config.brief.clues.join(" · ")}
-                    </p>
-                    <p>
-                      <b>Contrary evidence</b>
-                      <br />
-                      {config.brief.against.join(" · ") || "None specified"}
-                    </p>
-                    <p>
-                      <b>Review per site</b>
-                      <br />
-                      {config.brief.reviewQuestion}
-                    </p>
-                    <small>
-                      Save dated passages, URLs and coverage gaps. No paid
-                      calls. Missing evidence stays unknown.
-                    </small>
-                    {dirty ? (
-                      <button
-                        className="primary"
-                        disabled={busy}
-                        onClick={() => action(save)}
-                      >
-                        Save workflow
-                      </button>
-                    ) : (
-                      <button
-                        className="primary"
-                        disabled={!canRead}
-                        onClick={() => read("run")}
-                      >
-                        Run approved sources
-                      </button>
-                    )}
-                  </>
-                )}
-              </aside>
-            </div>
-          ) : (
-            <div className={run ? "ingestion results-view" : "ingestion"}>
-              <section key={run?.id ?? "plan"} className="ingestion-stage">
-                {run ? (
-                  <RunReport
-                    run={run}
-                    config={config}
-                    retryable={retryable.map((b) => b.source)}
-                  />
-                ) : (
-                  <>
-                    <h2>Source permissions</h2>
-                    <p role="status">
-                      {dirty
-                        ? "Save the plan to enable permissions. Edits clear all permissions."
-                        : "Allow sources for one preview or run. Edits clear all permissions."}
-                    </p>
-                    <p>
-                      Preview sends external requests without saving evidence.
-                      Step starts a run with one step per allowed source. Run
-                      collects and saves evidence.
-                    </p>
-                    {config.sources.map((s) => (
-                      <article className="surface" key={s.id}>
-                        <div className="line wrap">
-                          {s.kind === "website" ? (
-                            <Globe2 size={16} />
-                          ) : (
-                            <Search size={16} />
-                          )}
-                          <strong>{connectors[s.kind].title}</strong>
-                          <small>{s.id}</small>
-                        </div>
-                        <Scope source={s} config={config} />
-                        {keyless(s) ? (
-                          <label className="grant">
-                            <input
-                              type="checkbox"
-                              checked={permitted.includes(s.id)}
-                              disabled={busy || dirty}
-                              onChange={(e) =>
-                                setAllowed(
-                                  e.target.checked
-                                    ? [...allowed, s.id]
-                                    : allowed.filter((id) => id !== s.id),
-                                )
-                              }
-                            />
-                            Allow {s.id} once
-                          </label>
-                        ) : (
-                          <p>Disabled · requires an account or paid access.</p>
-                        )}
-                      </article>
-                    ))}
-                    {preview && (
-                      <section
-                        className="surface preview"
-                        aria-label="Preview results"
-                        tabIndex={-1}
-                        ref={previewPanel}
-                      >
-                        <b>Preview · nothing saved</b>
-                        {preview.map((p) => (
-                          <div key={p.source}>
-                            <p>
-                              {p.source} ·{" "}
-                              {p.issue ?? p.rows.length + " sample results"}
-                            </p>
-                            {p.rows.map((r) => (
-                              <SourceLink
-                                key={r.url}
-                                url={r.url}
-                                title={r.title}
-                              />
-                            ))}
-                          </div>
-                        ))}
-                        <button onClick={() => setPreview(undefined)}>
-                          Close preview
-                        </button>
-                      </section>
-                    )}
-                  </>
-                )}
-              </section>
-              {!run && (
-                <aside>
-                  <div className="scroll">
-                    <h2>Research brief</h2>
-                    <p>
-                      Web search starts from queries with no company list. Add
-                      websites only to read specific sites you already know.
-                    </p>
-                    <PlanEditor config={config} edit={edit} disabled={busy} />
-                  </div>
-                </aside>
-              )}
-            </div>
-          )}
-        </>
-      )}
+        )}
+      </>
     </main>
   );
 }
