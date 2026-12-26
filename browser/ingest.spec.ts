@@ -153,6 +153,12 @@ test("paused controls allow only keyless work after registry completion", async 
   };
   const writes = await mockHistory(page, config, run);
   await expect(button(page, "Stop")).toBeEnabled();
+  await button(page, "Workflow options").click();
+  await expect(
+    page.getByRole("link", { name: "CSV discovery" }),
+  ).toHaveAttribute("href", "/discovery");
+  await expect(button(page, "Set up manually")).toHaveCount(0);
+  await page.keyboard.press("Escape");
   for (const name of ["Step", "Resume"])
     await expect(button(page, name)).toBeDisabled();
 

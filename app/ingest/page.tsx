@@ -535,7 +535,7 @@ export default function DataIngestion() {
           {dark ? <Sun size={16} /> : <Moon size={16} />}
         </button>
         <button
-          disabled={busy || open(run)}
+          disabled={busy}
           popoverTarget="workflow-menu"
           aria-label="Workflow options"
         >
