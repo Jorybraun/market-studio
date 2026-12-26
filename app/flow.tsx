@@ -20,6 +20,8 @@ import type { Run } from "../lib/store";
 type TileData = {
   title: string;
   tag: string;
+  input?: Position;
+  output?: Position;
   selected: boolean;
   info: string;
   caption: string;
@@ -44,14 +46,16 @@ function Tile({ data: d }: { data: TileData }) {
         (d.state === "complete" ? "done" : d.state)
       }
     >
-      <Handle type="target" position={Position.Left} />
+      <Handle type="target" position={d.input ?? Position.Left} />
       <div className="line top">
         <span className="num">{String(d.index + 1).padStart(2, "0")}</span>
         {d.tag}
-        <span className="push status">
-          <i />
-          {d.state}
-        </span>
+        {d.state && (
+          <span className="push status">
+            <i />
+            {d.state}
+          </span>
+        )}
       </div>
       <div className="line nodename">
         <span className="iconbox">
@@ -72,11 +76,11 @@ function Tile({ data: d }: { data: TileData }) {
         {d.caption}
         <span className="push">→</span>
       </button>
-      <Handle type="source" position={Position.Right} />
+      <Handle type="source" position={d.output ?? Position.Right} />
     </section>
   );
 }
-const nodeTypes = { tile: Tile };
+export const nodeTypes = { tile: Tile };
 export function Flow({
   config: d,
   child,

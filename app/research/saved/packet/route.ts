@@ -144,6 +144,7 @@ function packet(input: z.infer<typeof request>) {
     epoch: snapshot.epoch,
     planRevision: plan.revision,
     question: plan.brief.question,
+    reviewQuestion: plan.brief.reviewQuestion,
     identity: "unverified",
     identityChecks: identities.reviews.map(
       ({ observation }) => observation.company,

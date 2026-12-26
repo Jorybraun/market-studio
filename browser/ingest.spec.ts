@@ -20,6 +20,12 @@ async function newSearch(page: Page, name: string) {
   await page.goto("/ingest");
   await expect(history(page)).toBeEnabled();
   await history(page).selectOption("0");
+  await button(page, "Set up manually").click();
+  await page
+    .getByLabel("Market question")
+    .fill("Which fictional firms build target lists?");
+  await page.getByLabel(/Observable clues/).fill("build target lists");
+  await page.getByLabel(/Contrary evidence,/).fill("automated deal sourcing");
   await page.getByLabel("Workflow name").fill(name);
 }
 
@@ -224,6 +230,7 @@ test("coverage_truth · incomplete history keeps gaps and paid sources disabled"
   run.branches = run.branches.slice(0, 1);
   config.sources = config.sources.slice(0, 1);
   run.status = "complete";
+  await history(page).selectOption("run" + run.id);
   await page.reload();
   await expect(page.getByLabel("search1 coverage")).toContainText(
     "Query exhaustion unverified",
@@ -625,4 +632,140 @@ test("stepping keeps history and source scope open for the same run", async ({
   await expect(page.getByText("Checkpoint 2", { exact: false })).toBeVisible();
   await expect(page.getByText("Checkpoint 1", { exact: false })).toBeVisible();
   await expect(scope).toBeVisible();
+});
+
+test("one goal builds editable cards and requires approval before packet review", async ({
+  page,
+}, info) => {
+  const origin = process.env.STUDIO_FIXTURE_ORIGIN;
+  test.skip(!origin, "Requires loopback acquisition fixture");
+  if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))
+    throw Error("Expected loopback");
+  test.setTimeout(90000);
+  page.setDefaultTimeout(6000);
+  const calls: string[] = [];
+  const url = "https://fictional-forwarder.example/clearance";
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const data = JSON.parse(body);
+    calls.push(data.query ?? data.url);
+    res.setHeader("Content-Type", "application/json");
+    if (req.url === "/v1/search")
+      return res.end(
+        JSON.stringify({ results: [{ url, title: "Customs clearance" }] }),
+      );
+    if (req.url === "/v1/web/scrape" && data.url === url)
+      return res.end(
+        JSON.stringify({
+          url,
+          markdown: {
+            success: true,
+            data: "Our team checks customs declarations. We also provide automated clearance.",
+          },
+        }),
+      );
+    res.statusCode = 404;
+    res.end();
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(Number(new URL(origin).port), "127.0.0.1", resolve);
+  });
+  try {
+    const ops: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().endsWith("/api/ingest")) ops.push(r.postDataJSON().op);
+    });
+    await page.goto("/");
+    await expect(page.getByLabel("Saved workflows")).toBeEnabled();
+    if (!(await button(page, "Build workflow").count()))
+      await page.getByLabel("Saved workflows").selectOption("0");
+    const input = page.getByLabel("What should we research?");
+    await expect(page.getByRole("textbox")).toHaveCount(1);
+    await page.screenshot({ path: info.outputPath("goal.png") });
+    await input.fill(
+      "Find UK freight forwarders who manually process customs documents",
+    );
+    await button(page, "Build workflow").click();
+    await expect(button(page, "Save workflow")).toBeVisible({ timeout: 55000 });
+    await expect(page.getByText("M&A target research")).toHaveCount(0);
+    await expect(page.getByRole("textbox")).toHaveCount(0);
+    await expect(page.locator(".react-flow__node")).toHaveCount(4);
+    await expect(page.locator(".react-flow__edge")).toHaveCount(3);
+    await expect(page.getByRole("complementary")).toContainText(/customs/i);
+    await page.screenshot({ path: info.outputPath("workflow.png") });
+    await page.getByRole("button", { name: /Edit web search/ }).click();
+    const queries = page.getByLabel(/Search queries/);
+    const proposed = (await queries.inputValue()).split("\n");
+    expect(proposed).toHaveLength(2);
+    await queries.fill("UK customs brokerage\n" + proposed[1]);
+    await button(page, "Done").click();
+    await page.getByRole("button", { name: /Edit criteria/ }).click();
+    await page
+      .getByLabel(/Observable clues/)
+      .fill("checks customs declarations");
+    await page.getByLabel(/Contrary evidence,/).fill("automated clearance");
+    await button(page, "Done").click();
+    await button(page, "Save workflow").click();
+    const grant = page.getByLabel("Allow search1 once");
+    await expect(grant).toBeEnabled();
+    await page.reload();
+    await grant.check();
+    await page.setViewportSize({ width: 390, height: 850 });
+    await page.getByRole("button", { name: /Research packet/ }).click();
+    const question = "Who checks each declaration before submission?";
+    await page.getByLabel("Packet review question").fill(question);
+    await button(page, "Done").click();
+    await button(page, "Save workflow").click();
+    await expect(grant).not.toBeChecked();
+    await expect(button(page, "Run approved sources")).toBeDisabled();
+    expect(calls).toEqual([]);
+    expect(ops.filter((op) => op !== "index")).toEqual([
+      "propose",
+      "save",
+      "save",
+    ]);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await grant.check();
+    await button(page, "Run approved sources").click();
+    await page.getByRole("link", { name: "Open research packet" }).click();
+    await expect(page.getByText(question, { exact: false })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /Our team checks/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /We also provide automated/ }),
+    ).toBeVisible();
+    await page
+      .getByLabel("What needs checking next?")
+      .fill("Verify who reviews the declarations.");
+    await button(page, "Save review").click();
+    await expect(page.getByRole("status")).toContainText("Verify who reviews");
+    await page.reload();
+    await expect(button(page, "Export packet")).toBeEnabled();
+    expect(calls).toEqual(["UK customs brokerage", proposed[1], url]);
+    expect(ops.filter((op) => op === "propose")).toHaveLength(1);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test("rejected goal stays editable without saving or starting a search", async ({
+  page,
+}) => {
+  await page.goto("/ingest?new");
+  const input = page.getByLabel("What should we research?");
+  await input.fill("Get personal emails for company directors");
+  await button(page, "Build workflow").click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    "public company activities",
+  );
+  await expect(input).toBeEditable();
+  await expect(button(page, "Run approved sources")).toHaveCount(0);
 });

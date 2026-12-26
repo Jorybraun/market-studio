@@ -1,3 +1,4 @@
+import { buildWorkflow } from "../../lib/agents/source-planner/workflow";
 import { expect, test, vi } from "vitest";
 import { scoreSourcePlans } from "../../evals/source-planner/score";
 import {
@@ -412,3 +413,52 @@ test("source_planner_gold_suite_meets_precision_gate (fictional scoring regressi
 test.todo(
   "source_planner_live_plan_is_human_approved (requires authorized model and operator receipt)",
 );
+
+const logistics = {
+  source: "case studies",
+  name: "UK customs agents",
+  query: "UK freight forwarders customs paperwork",
+  clues: ["customs declarations", "check documents"],
+  against: "automated clearance",
+  counterQuery: "UK freight automated customs clearance",
+  check: "Who checks the declarations before submission?",
+};
+test("goal builds bounded public sources, counterqueries and a packet question without grants", async () => {
+  const generate = vi.fn(async () => logistics);
+  const draft = await buildWorkflow(
+    "UK customs brokers filing declarations at https://freight.example",
+    generate,
+  );
+  expect(generate).toHaveBeenCalledOnce();
+  expect(draft.sources).toMatchObject([
+    {
+      kind: "search",
+      account: false,
+      queries: [logistics.query + " case studies", logistics.counterQuery],
+    },
+    { kind: "website", seeds: ["https://freight.example"], depth: 0 },
+  ]);
+  expect(draft.brief).toMatchObject({
+    reviewQuestion: logistics.check,
+    clues: logistics.clues,
+    against: [logistics.against],
+  });
+  expect(draft.limits.paidCalls).toBe(0);
+  expect(draft).not.toHaveProperty("allowed");
+});
+test("reject unsafe, incomplete and unbalanced workflow proposals", async () => {
+  for (const draft of [
+    { ...logistics, allowed: ["search1"] },
+    { ...logistics, check: "" },
+    { ...logistics, counterQuery: logistics.query },
+    { ...logistics, query: "private emails" },
+  ])
+    await expect(
+      buildWorkflow("UK brokers", async () => draft),
+    ).rejects.toThrow();
+  const generate = vi.fn();
+  await expect(
+    buildWorkflow("Find private emails for executives", generate),
+  ).rejects.toThrow();
+  expect(generate).not.toHaveBeenCalled();
+});

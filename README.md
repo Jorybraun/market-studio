@@ -10,7 +10,7 @@ This installs the pinned dependencies from the npm registry, builds, and serves 
 
 ## Start without a company list
 
-1. Open **Add card → Data ingestion** or go to `/ingest`. UK acquisition advisers are a replaceable example. Edit the question, supporting clues, contrary clues and search queries together.
+1. On the empty canvas or at `/ingest?new`, enter a single company research goal and choose **Build workflow**. Select any card to edit the market, search queries, supporting and contrary phrases or packet review question. **Save workflow** saves a version; it does not grant access. **Advanced** opens the original editor. Use **Research history** to reopen a run.
 2. Review the sources. For unseeded discovery, allow keyless web search only. A website branch reads named sites within its limits; it does not discover those firms independently. Both preview and run can make real requests. Paid calls are disabled.
 3. Inspect source status and saved evidence, including original URL, observation time, hash and passages. Search snippets are not visited pages. A printed number is not registry confirmation. A rate limit or a skipped page is missing coverage, not a negative finding.
 4. Reopen the saved run rather than starting a new one to inspect evidence offline. The database contains the original bytes; keep the entire workspace private.
@@ -33,7 +33,7 @@ The default database is .studio/workspace.sqlite3 in this directory. STUDIO_DIRE
 
 ## Evidence boundary
 
-Local CSV and read-only questions work without AI. Eve is not connected. Companies House requires separate authorization, a server-only COMPANIES_HOUSE_KEY and the market checkbox. Preview also makes external requests when that source is enabled. Reads are capped at 1,000 records per SIC; result counts are not TAM. The [SIC catalogue](https://resources.companieshouse.gov.uk/sic/) is bundled. There is no score, outreach, scheduled agent or deployment.
+Local CSV and read-only questions work without AI. The workflow builder uses local rules by default. For model-generated proposals set both `STUDIO_LLAMA_COMPLETION` (absolute path to a trusted llama.cpp llama-completion binary, tested with b8200) and `STUDIO_PLANNER_GGUF` (absolute path to an instruction-tuned GGUF, tested with Qwen2.5 1.5B Instruct Q4_K_M) before starting the server. It runs one local process per goal, with a 45-second timeout and no external model requests. Only enter public company research goals. A generated plan is not a verified fact. Reopening a saved plan does not invoke the model. Companies House requires separate authorization, a server-only COMPANIES_HOUSE_KEY and the market checkbox. Preview also makes external requests when that source is enabled. Reads are capped at 1,000 records per SIC; result counts are not TAM. The [SIC catalogue](https://resources.companieshouse.gov.uk/sic/) is bundled. There is no score, outreach, scheduled agent or deployment.
 
 ## Repeat verification
 
