@@ -142,13 +142,11 @@ test("a hold keeps the current source page and clamps an emptied review page", a
     (_, i) =>
       `Test firm ${100 + i},GB,,64191,active,test:${i},2025-01-01T00:00:00Z`,
   );
-  await page
-    .getByLabel("Upload CSV")
-    .setInputFiles({
-      name: "holds.csv",
-      mimeType: "text/csv",
-      buffer: Buffer.from([header, ...rows].join("\n")),
-    });
+  await page.getByLabel("Upload CSV").setInputFiles({
+    name: "holds.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from([header, ...rows].join("\n")),
+  });
   await btn("Run").click();
   await expect(page.getByText(/Run \d+ · complete/)).toBeVisible();
   await btn("View results").click();
