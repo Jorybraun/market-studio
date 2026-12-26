@@ -21,7 +21,7 @@ import {
 } from "./ops";
 
 export function placesCandidates(offer: string) {
-  return /\b(?:we (?:place|recruit)|(?:sell(?:ing)?|plac(?:e|ing)|supply(?:ing)?) candidates?|(?:staffing|recruitment) (?:agency|services?)|candidate placements?)\b/i.test(
+  return /\b(?:we recruit|(?:sell(?:ing)?|plac(?:e|ing)|supply(?:ing)?) (?:candidates?|staff|workers?|engineers?|developers?|nurses?|talent)|(?:temporary|contract) staffing|(?:staffing|recruitment) (?:agency|services?)|candidate placements?)\b/i.test(
     offer,
   );
 }
