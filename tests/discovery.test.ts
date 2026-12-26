@@ -1,3 +1,4 @@
+import { membership, testIndustry } from "../lib/discovery";
 import { it, expect, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -357,5 +358,60 @@ it("isolates a failed registry sector, holds the run, and retries only that sect
     s.db.close();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+  }
+});
+
+it("keeps the evidence cutoff and identity changes fixed through preview and repeated CSV reuse", async () => {
+  const s = new Store(":memory:");
+  try {
+    const d = initial();
+    const run = s.start(
+      s.save(d, 0),
+      [
+        header,
+        line(ids[0], 1),
+        line(ids[0], 2, "05101"),
+        line(ids[1], 3, "05101").replace("2021-", "2099-"),
+        line(ids[2], 4),
+      ].join("\n"),
+      false,
+      false,
+      "baseline",
+    );
+    await s.advance(run);
+    const before = s.records(run);
+    const cutoff = s.history()[0].plan[0].cutoff;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2100-01-01"));
+    const staged = testIndustry(d, before, "05101", cutoff);
+    expect(staged.changes).toMatchObject([
+      {
+        label: "Changed",
+        from: "GB · 64191 · active",
+        to: "GB · 05101 · active",
+        source: "fixture:2",
+      },
+      { label: "Left view", to: "Industry not selected" },
+    ]);
+    expect(staged.review).toHaveLength(1);
+    expect(s.history()).toHaveLength(1);
+    d.market.sic = ["05101"];
+    const v = s.save(d, 1);
+    let reuse = run;
+    for (const nonce of ["rerun", "repeat"]) {
+      const sample = await s.preview(d, "", false, reuse);
+      expect(sample[0].results[2].decision).toBe("unresolved");
+      reuse = s.start(v, "", false, false, nonce, reuse);
+      await s.advance(reuse);
+      const records = s.records(reuse);
+      expect(records[2].decision).toBe("unresolved");
+      expect(membership(before, records).map((c) => c.label)).toEqual(
+        staged.changes.map((c) => c.label),
+      );
+    }
+    expect(s.records(run)).toEqual(before);
+  } finally {
+    vi.useRealTimers();
+    s.db.close();
   }
 });

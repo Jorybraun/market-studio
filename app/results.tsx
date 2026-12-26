@@ -2,12 +2,11 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import { X, Download, ArrowLeft, Sparkles } from "lucide-react";
 import type { Run, Evidence, Filter } from "../lib/store";
 import { api, download } from "./client";
+import { included, membership } from "../lib/discovery";
 import { industries, matches } from "../lib/contracts";
 
 type Bar = { label: string; ids: number[]; pending?: boolean };
 type Mode = "Accounts" | "Source rows" | "Saved list" | "Compare";
-const included = (r: Evidence) =>
-  ["new", "updated", "unchanged"].includes(r.decision);
 export function Sheet({
   run,
   runs,
@@ -82,23 +81,10 @@ export function Sheet({
     setNote("");
     fail("");
   }
-  const changes = useMemo(() => {
-    const before = new Map(previous.filter(included).map((r) => [r.key, r])),
-      after = new Map(records.filter(included).map((r) => [r.key, r]));
-    return [
-      ...Array.from(after.values(), (row) => ({
-        row,
-        label: !before.has(row.key)
-          ? "Joined"
-          : before.get(row.key)?.business !== row.business
-            ? "Changed"
-            : "Retained",
-      })),
-      ...previous
-        .filter((r) => included(r) && !after.has(r.key))
-        .map((row) => ({ row, label: "Left view" })),
-    ];
-  }, [records, previous]);
+  const changes = useMemo(
+    () => membership(previous, records),
+    [records, previous],
+  );
   const rows = useMemo(() => {
     const subset = bar ? new Set(bar.ids) : null;
     return (
