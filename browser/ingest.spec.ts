@@ -355,13 +355,16 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await button(page, "Step").click();
     await expect(page.getByRole("status")).toContainText("paused");
     await button(page, "Resume").click();
-    const details = button(page, "Search details");
-    const findings = button(page, "Back to findings");
+    const details = button(page, "Live trace");
+    const findings = button(page, "Results");
     await expect(
-      page.getByRole("heading", { name: "Search results" }),
+      page.getByRole("heading", { name: "Research packet" }),
     ).toBeVisible();
     await expect(page.getByText(/3 of 3 sources incomplete/)).toBeVisible();
-    await expect(page.getByRole("complementary")).toHaveCount(0);
+    await expect(
+      page.getByRole("complementary", { name: "Run inspector" }),
+    ).toBeInViewport();
+    await expect(page.locator(".react-flow__node")).toHaveCount(6);
     await expect(page.getByLabel("search1 coverage")).toHaveCount(0);
     await expect(page.getByText(/Web search hit a rate limit/)).toBeVisible();
     await expect(page.locator("details")).toHaveCount(0);
@@ -393,7 +396,17 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
       path: test.info().outputPath("fixture-evidence.png"),
     });
     const captured = calls.slice();
-    await button(page, "Compare rules · 2").click();
+    await page.locator('[data-id="search2"]').click();
+    await expect(page.getByLabel("search2 coverage")).toContainText("HTTP 429");
+    await expect(page.getByLabel("search1 coverage")).toHaveCount(0);
+    await button(page, "Config").click();
+    await expect(page.locator(".run-config")).toContainText("UK jobs");
+    await expect(page.locator(".run-config")).toContainText("SavedPages/v1");
+    await page.locator('[data-id="criteria"]').click();
+    await expect(button(page, "Compare rules · 2")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     const rules = page.getByLabel("Compare site rules");
     await expect(rules).toContainText("2 → 1 sites");
     await expect(rules).toContainText("Left 1");
@@ -440,6 +453,9 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await page.keyboard.press("Escape");
     await expect(support).toBeFocused();
     await page.setViewportSize({ width: 375, height: 812 });
+    await expect(page.locator(".ordered [aria-pressed=true]")).toBeVisible();
+    await rules.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath("rules-phone.png") });
     await firm.getByRole("button", { name: /We offer automated/ }).click();
     await expect(dialog).toContainText("Source date · unknown");
     await expect(dialog.getByRole("link")).toHaveAttribute(
@@ -844,9 +860,9 @@ test("a rate limit keeps the plan and requires fresh approval after the retry bu
     const retry = button(page, "Retry search1");
     await expect(retry).toBeEnabled();
     await expect(page.getByText(/Run history ·/)).toHaveCount(0);
-    await button(page, "Search details").click();
+    await button(page, "Live trace").click();
     await expect(page.getByLabel("search1 coverage")).toContainText("HTTP 429");
-    await button(page, "Back to findings").click();
+    await button(page, "Results").click();
     expect(calls).toEqual([query]);
     await retry.click();
     await expect(page.getByText(/No requests left/)).toBeVisible();

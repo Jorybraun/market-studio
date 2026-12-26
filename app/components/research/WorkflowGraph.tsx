@@ -26,6 +26,7 @@ import {
   type GtmStage,
   type GtmStageId,
   type Plan,
+  type IngestRun,
 } from "../../../lib/ingest/plan";
 
 const cardSize = { width: 246, height: 166 };
@@ -77,6 +78,7 @@ export function WorkflowGraph({
   config,
   selection,
   select,
+  run,
   dirty = false,
   drafting = false,
   onGenerate,
@@ -88,6 +90,7 @@ export function WorkflowGraph({
   config: Plan;
   selection: string;
   select: (s: string) => void;
+  run?: IngestRun;
   dirty?: boolean;
   drafting?: boolean;
   onGenerate?: () => void;
@@ -108,7 +111,9 @@ export function WorkflowGraph({
     selected?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [selection]);
   const { brief, sources } = config;
-  const status = drafting ? "Drafting" : dirty ? "Draft" : "Idle";
+  const status =
+    run?.status ?? (drafting ? "Drafting" : dirty ? "Draft" : "Idle");
+  const reading = run?.status === "running" || run?.status === "stepping";
   const stages = activeStages(config);
   const byId = new Map(stages.map((s) => [s.id, s]));
   const missingStages = GTM_STAGE_ORDER.filter((id) => !byId.has(id));
@@ -269,6 +274,30 @@ export function WorkflowGraph({
         : reversed
           ? Position.Left
           : Position.Right;
+    const branch = run?.branches.find(
+      (b) => b.run === run.id && b.source === c.id,
+    );
+    const compare = c.id === "qualification" || c.id === "criteria";
+    const packet = c.id === "packet";
+    const reviewable = !reading && run?.documents;
+    const caption = branch
+      ? "Inspect " + c.id
+      : compare && reviewable
+        ? "Compare rules"
+        : packet
+          ? "View findings"
+          : "View config";
+    const state =
+      branch?.state.status ??
+      (c.id === "market" || c.id === "source-planner"
+        ? "Saved"
+        : compare || packet
+          ? reading
+            ? "Pending"
+            : reviewable
+              ? "Review"
+              : "Empty"
+          : "Planned");
     return {
       id: c.id,
       type: "tile",
@@ -285,8 +314,8 @@ export function WorkflowGraph({
         info: c.info,
         index: i,
         selected: selection === c.id,
-        caption: c.caption,
-        state: status,
+        caption: run ? caption : c.caption,
+        state: run ? state : status,
         open: () => select(c.id),
         input,
         output,
@@ -339,10 +368,16 @@ export function WorkflowGraph({
     <div className="canvas study-canvas">
       <div className="canvas-topbar">
         <span className="canvas-pill">
-          <i className={drafting ? "busy" : ""} />
+          <i className={drafting || reading ? "busy" : ""} />
           {status} · {nodes.length} nodes
         </span>
         <div className="line canvas-actions">
+          {run && (
+            <span className="canvas-pill">
+              {run.documents} saved · {sources.length}{" "}
+              {sources.length === 1 ? "source" : "sources"}
+            </span>
+          )}
           {(canAddSource || canAddStage) && (
             <>
               <button
@@ -421,7 +456,7 @@ export function WorkflowGraph({
           >
             <span className="micro">{data.index + 1}</span>
             {data.title}
-            <small>{data.info}</small>
+            <small>{run ? data.state : data.info}</small>
           </button>
         ))}
       </div>
@@ -492,7 +527,10 @@ export function WorkflowGraph({
         </Canvas>
       </div>
       <div className="canvas-badge">
-        <Lock size={12} /> No searches until approved
+        <Lock size={12} />{" "}
+        {run
+          ? "Run #" + run.id + " · Read-only workflow"
+          : "No searches until approved"}
       </div>
     </div>
   );
