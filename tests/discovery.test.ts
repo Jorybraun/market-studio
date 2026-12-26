@@ -181,6 +181,26 @@ it("reconciles all ten rows, preserves lineage, restores after two restarts and 
     rmSync(dir, { recursive: true });
   }
 });
+it("reusing older CSV evidence cannot replace newer list or account facts", async () => {
+  const s = new Store(":memory:"),
+    v = s.save(initial(), 0);
+  const old = [header, line(ids[0], 1)].join("\n");
+  const recent = old
+    .replace("Twin", "Recent")
+    .replace("2021-01-01T00:00:00Z", "2020-12-31T23:30:00-01:00");
+  const first = s.start(v, old, false, false, "old");
+  await s.advance(first);
+  const second = s.start(v, recent, false, false, "recent");
+  await s.advance(second);
+  const replay = s.start(v, "", false, false, "reuse", first);
+  await s.advance(replay);
+  expect(s.records(replay)[0].row.company_name).toBe("Fictional Twin");
+  expect(s.records(replay, true)[0].run).toBe(second);
+  const last = s.start(v, recent, false, false, "again");
+  await s.advance(last);
+  expect(s.records(last)[0].decision).toBe("unchanged");
+  s.db.close();
+});
 it("stops at a checkpoint and retains only committed work", async () => {
   const s = new Store(":memory:"),
     d = initial();

@@ -345,13 +345,20 @@ export class Store {
     );
     if (prior)
       this.write(
-        "insert into snapshots select ?,key,observation from snapshots where run=? and key not in (select key from members where run=?)",
+        `insert into snapshots
+         select ?,s.key,s.observation from snapshots s
+         join observations old on old.id=s.observation
+         left join members m on m.run=? and m.key=s.key
+         left join observations fresh on fresh.id=m.observation
+         where s.run=? and (m.key is null or
+           julianday(json_extract(old.record,'$.row.observed_at')) >
+           julianday(json_extract(fresh.record,'$.row.observed_at')))`,
+        j.id,
         j.id,
         prior.id,
-        j.id,
       );
     this.write(
-      "insert into snapshots select run,key,observation from members where run=?",
+      "insert into snapshots select run,key,observation from members where run=? on conflict(run,key) do nothing",
       j.id,
     );
     this.write(
@@ -499,7 +506,10 @@ export class Store {
           "insert into observations(run,sector,position,at,key,decision,record,original) values(?,?,?,?,?,?,?,?)",
         );
         const account = this.db.prepare(
-          "insert into accounts values(?,?,?,?) on conflict(key) do update set business=excluded.business,last=excluded.last",
+          `insert into accounts values(?,?,?,?) on conflict(key) do update
+            set business=excluded.business,last=excluded.last
+            where (select julianday(json_extract(record,'$.row.observed_at')) from observations where id=excluded.last)
+            >= (select julianday(json_extract(record,'$.row.observed_at')) from observations where id=accounts.last)`,
         );
         const member = this.db.prepare("insert into members values(?,?,?)");
         const summary: Record<string, number> = {},
