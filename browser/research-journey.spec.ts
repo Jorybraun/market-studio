@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { initialPlan } from "../lib/ingest/plan";
 import { test, expect, type Page, type Locator } from "@playwright/test";
 
 test.use({ serviceWorkers: "block" });
@@ -45,7 +44,13 @@ test("saved passage checks stay separate from human review and replay without se
     const post = (data: object, endpoint = "/api/ingest") =>
       request.post(endpoint, { headers: { Origin: baseURL }, data });
     expect((await (await post({ op: "index" })).json()).fixture).toBe(true);
-    const config = initialPlan();
+    const config = await (
+      await post({
+        op: "propose",
+        goal: "Find freight forwarders whose teams check customs declarations",
+      })
+    ).json();
+    expect(config.sources[0].kind).toBe("search");
     config.name = "Passage checks " + crypto.randomUUID();
     config.brief.clues = ["checks customs declarations"];
     config.brief.against = ["automated clearance"];
