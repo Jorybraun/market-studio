@@ -13,6 +13,10 @@ import { api } from "../../client";
 import "./signal-watch.css";
 
 type Item = WatchSnapshot["signals"][number];
+type Draft = Pick<
+  Extract<WatchCommand, { op: "feedback" }>,
+  "note" | "outcome"
+>;
 type Send = (command: Exclude<WatchCommand, { op: "watch" }>) => void;
 const stamp = (at: string) => at.slice(0, 19).replace("T", " ") + " UTC";
 const stages = { mandate: "Mandate", service: "Service", hiring: "Hiring" };
@@ -21,20 +25,21 @@ const stage = (s: Item) =>
 
 function Evidence({
   item,
+  draft,
+  edit,
   send,
   busy,
   focus,
 }: {
   item: Item;
+  draft?: Draft;
+  edit: (draft: Draft) => void;
   send: Send;
   busy: boolean;
   focus?: () => void;
 }) {
   const { event, decision, feedback, id } = item;
-  const [note, setNote] = useState("");
-  const [outcome, setOutcome] = useState<
-    "supported" | "contradicted" | "inconclusive"
-  >("inconclusive");
+  const { note = "", outcome = "inconclusive" } = draft ?? {};
   return (
     <article className="watch-evidence">
       <div className="line wrap">
@@ -114,7 +119,9 @@ function Evidence({
                 className="push"
                 aria-label="Research outcome"
                 value={outcome}
-                onChange={(e) => setOutcome(e.target.value as typeof outcome)}
+                onChange={(e) =>
+                  edit({ note, outcome: e.target.value as typeof outcome })
+                }
               >
                 <option value="inconclusive">Inconclusive</option>
                 <option value="supported">Supported</option>
@@ -128,7 +135,7 @@ function Evidence({
               maxLength={500}
               required
               value={note}
-              onChange={(e) => setNote(e.target.value)}
+              onChange={(e) => edit({ note: e.target.value, outcome })}
             />
             <button className="primary" disabled={busy || !note.trim()}>
               Record outcome
@@ -147,6 +154,7 @@ export function SignalWatch({ close }: { close: () => void }) {
   const [error, setError] = useState("");
   const [offline, setOffline] = useState(false);
   const [selected, select] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [trace, setTrace] = useState(false);
   const [account, setAccount] = useState<string>();
   const [before, setBefore] = useState<number>();
@@ -393,6 +401,10 @@ export function SignalWatch({ close }: { close: () => void }) {
                 <Evidence
                   key={item.id}
                   item={item}
+                  draft={drafts[item.id]}
+                  edit={(draft) =>
+                    setDrafts((previous) => ({ ...previous, [item.id]: draft }))
+                  }
                   busy={busy || offline}
                   send={send}
                   focus={account ? undefined : () => filter(item.accountId)}

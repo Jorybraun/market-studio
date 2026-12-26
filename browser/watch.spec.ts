@@ -55,8 +55,18 @@ test("watch continues with the inspector closed; retries and review survive relo
   await expect(
     dialog.getByText("We build longlists.", { exact: true }),
   ).toBeVisible();
+  await button("Approve research").click();
+  await dialog.getByLabel("Research finding").fill("A draft about services.");
+  await dialog.getByLabel("Research outcome").selectOption("contradicted");
   await dialog.getByRole("button", { name: /Mandate.*supported/ }).click();
   await expect(dialog.getByText("The mandate is still open.")).toBeVisible();
+  await dialog.getByRole("button", { name: /Service.*approved/ }).click();
+  await expect(dialog.getByLabel("Research finding")).toHaveValue(
+    "A draft about services.",
+  );
+  await expect(dialog.getByLabel("Research outcome")).toHaveValue(
+    "contradicted",
+  );
   await button("Pause").click();
   await expect(dialog.getByText("Paused", { exact: true })).toBeVisible();
 });
