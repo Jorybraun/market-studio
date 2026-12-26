@@ -2,7 +2,8 @@ import { afterEach, vi } from "vitest";
 import { Store } from "../../lib/store";
 import { Registry } from "../../lib/registry";
 import { Ingest } from "../../lib/ingest/store";
-import { initialPlan, newSource, type Company } from "../../lib/ingest/plan";
+import { open } from "../../lib/ingest/collect";
+import { initialPlan, type Company } from "../../lib/ingest/plan";
 
 export const start = "2026-01-01T00:00:00.000Z";
 export const later = "2026-01-01T00:00:00.001Z";
@@ -13,7 +14,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-export function fixture(path = ":memory:") {
+export function fixture(path = ":memory:", sic = ["64191"]) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(start);
   vi.stubEnv("STUDIO_FIXTURE_ORIGIN", "http://127.0.0.1:4189");
@@ -22,7 +23,7 @@ export function fixture(path = ":memory:") {
   const ingest = new Ingest(store);
   const config = initialPlan();
   config.sources = [
-    newSource("registry", []),
+    { id: "registry1", kind: "registry", sic, status: "active", records: 100 },
     {
       id: "web",
       kind: "website",
@@ -45,6 +46,13 @@ export function fixture(path = ":memory:") {
         id,
         source.id,
         JSON.stringify({
+          ...open(source),
+          queue: [],
+          fetched: 1,
+          ...(source.kind === "registry" && {
+            sector: source.sic.length,
+            total: 1,
+          }),
           status: source.kind === "registry" ? "complete" : "limited",
         }),
       );
@@ -93,5 +101,5 @@ export function fixture(path = ":memory:") {
   function changes() {
     return store.one<{ count: number }>("select total_changes() count")!.count;
   }
-  return { store, registry, run, version, newRun, document, changes };
+  return { store, ingest, registry, run, version, newRun, document, changes };
 }

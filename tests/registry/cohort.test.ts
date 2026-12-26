@@ -1,9 +1,9 @@
 import { it, expect, vi } from "vitest";
+import { summarizeCoverage } from "../../lib/ingest/market";
 import { missingness, type RegistryMarket } from "../../lib/registry";
 import { fixture, start, later } from "./fixture";
 
-function setup() {
-  const f = fixture();
+function setup(f = fixture()) {
   const market: RegistryMarket = {
     id: "advisers",
     revision: 1,
@@ -65,8 +65,8 @@ it("cohort_reports_uncovered_sources", () => {
   const { registry, store, run, document, request, changes } = setup();
   function status(status: string) {
     store.write(
-      "update ingest_sources set state=? where source='web' and run=?",
-      JSON.stringify({ status }),
+      "update ingest_sources set state=json_set(state,'$.status',?) where source='web' and run=?",
+      status,
       run,
     );
     registry.capture(run);
@@ -102,6 +102,23 @@ it("cohort_reports_uncovered_sources", () => {
     "not applicable",
     "not observed",
   ]);
+});
+
+it("keeps missing findings unknown for a completed multi-sector register search", () => {
+  const { ingest, registry, document, run, request } = setup(
+    fixture(":memory:", ["64191", "05101"]),
+  );
+  document("00000001", "Alder Search");
+  const [source] = summarizeCoverage(ingest.runs()[0]).sources;
+  expect(source).toMatchObject({
+    reportedStatus: "complete",
+    coverage: "partial",
+    reason: "Per-sector totals unavailable",
+  });
+  registry.capture(run);
+  const [receipt] = registry.freezeCohort(request).coverage;
+  expect(missingness(receipt.status)).toBe("unknown");
+  expect(receipt).toMatchObject({ status: "limited", issue: source.reason });
 });
 
 it("keeps unknown eligibility, exclusions and unresolved reviews outside membership", () => {
