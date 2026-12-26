@@ -171,8 +171,12 @@ export default function DataIngestion() {
   }
   const initialize = useEffectEvent((next: Index) => {
     setIndex(next);
+    const requested = Number(
+      new URLSearchParams(window.location.search).get("run"),
+    );
     const current =
       next.runs.find(open) ??
+      next.runs.find((r) => r.id === requested) ??
       next.runs.find((r) => r.version === next.versions[0]?.id);
     load(
       next.versions.find((v) => v.id === current?.version) ?? next.versions[0],
@@ -265,8 +269,12 @@ export default function DataIngestion() {
           <Layers size={17} />
         </Link>
         <strong>Market Studio</strong>
-        <span className="slash">/</span>Data ingestion
-        {index.fixture && <span className="pill">Local fixture mode</span>}
+        <span className="slash">/</span>Market search
+        {index.fixture && (
+          <Link href="/research" prefetch={false}>
+            Demo · fictional data
+          </Link>
+        )}
         <select
           className="push"
           aria-label="Plans and run history"
@@ -274,6 +282,8 @@ export default function DataIngestion() {
           value={run ? "run" + run.id : String(version)}
           onChange={(e) => {
             const choice = e.target.value;
+            if (window.location.search)
+              window.history.replaceState(null, "", window.location.pathname);
             const previous = index.runs.find((r) => "run" + r.id === choice);
             load(
               index.versions.find(
@@ -379,10 +389,10 @@ export default function DataIngestion() {
           <button onClick={() => setError("")}>Dismiss</button>
         </div>
       )}
-      <div className="ingestion">
-        <section className="ingestion-stage">
+      <div className={run ? "ingestion results-view" : "ingestion"}>
+        <section key={run?.id ?? "plan"} className="ingestion-stage">
           {run ? (
-            <RunReport key={run.id} run={run} config={config} />
+            <RunReport run={run} config={config} />
           ) : (
             <>
               <h2>Source permissions</h2>
@@ -456,16 +466,18 @@ export default function DataIngestion() {
             </>
           )}
         </section>
-        <aside>
-          <div className="scroll">
-            <h2>{run ? "Saved brief" : "Research brief"}</h2>
-            <p>
-              Web search starts from queries with no company list. Add websites
-              only to read specific sites you already know.
-            </p>
-            <PlanEditor config={config} edit={edit} disabled={busy || !!run} />
-          </div>
-        </aside>
+        {!run && (
+          <aside>
+            <div className="scroll">
+              <h2>Research brief</h2>
+              <p>
+                Web search starts from queries with no company list. Add
+                websites only to read specific sites you already know.
+              </p>
+              <PlanEditor config={config} edit={edit} disabled={busy} />
+            </div>
+          </aside>
+        )}
       </div>
     </main>
   );
@@ -737,6 +749,8 @@ function SourceEditor({
 }
 
 function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
+  const [audit, setAudit] = useState(false);
+  const showAudit = audit || active(run) || !run.documents;
   const [events, setEvents] = useState<IngestEvent[]>([]);
   const after = useRef(0);
   const [snapshot, setSnapshot] = useState<{
@@ -752,6 +766,7 @@ function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
   // The parent refreshes the run while it is active. Request only new events.
   useEffect(() => {
     let cancelled = false;
+    if (!showAudit) return;
     call<IngestEvent[]>("events", { run: run.id, after: after.current })
       .then((chunk) => {
         if (cancelled || !chunk.length) return;
@@ -764,7 +779,7 @@ function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
     return () => {
       cancelled = true;
     };
-  }, [run, reload]);
+  }, [run, reload, showAudit]);
 
   useEffect(() => {
     let cancelled = false;
@@ -808,75 +823,91 @@ function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
   const gaps = coverage.filter((c) => c.status !== "complete").length;
   return (
     <>
-      <h2>Source coverage</h2>
-      <p>
-        {run.documents} saved documents · {gaps} of {coverage.length} sources
-        incomplete
-      </p>
+      <div className="line wrap">
+        <h2>{showAudit ? "Search details" : "Findings by source"}</h2>
+        {!active(run) && run.documents > 0 && (
+          <button className="push" onClick={() => setAudit(!audit)}>
+            {audit ? "Back to findings" : "Search details"}
+          </button>
+        )}
+      </div>
+      <p className="market-question">{config.brief.question}</p>
       {gaps > 0 ? (
-        <p>Coverage is incomplete. Missing evidence remains unknown.</p>
+        <p className="coverage-note">
+          {gaps} of {coverage.length} sources incomplete. Missing evidence
+          remains unknown.
+        </p>
       ) : (
         run.status === "complete" &&
         run.documents === 0 && (
           <p>No documents observed within these queries and limits.</p>
         )
       )}
-      <div className="coverage">
-        {coverage.map(({ source, branch, status, reason }) => {
-          const state = branch?.state;
-          const documents = data?.documents.filter(
-            (d) => d.source === source.id,
-          );
-          return (
-            <article
-              className="surface"
-              key={source.id}
-              aria-label={source.id + " coverage"}
-            >
-              <div className="line wrap">
-                <b>{source.id}</b>
-                <span className="pill">{status}</span>
-              </div>
-              {branch && state && (
-                <>
-                  <p>
-                    {branch.requests} requests this attempt · {state.fetched}{" "}
-                    fetched · {documents?.length ?? "…"} saved
-                  </p>
-                  {reason && <p>{reason}</p>}
-                  {status === "not allowed" && (
-                    <p>Allow this source in a new run to check it.</p>
-                  )}
-                  {status === "disconnected" && <p>Source unavailable</p>}
-                  {status === "limited" && (
-                    <p>Only part of this scope was checked.</p>
-                  )}
-                  {status === "failed" && (
-                    <p>Review the source and its limits before retrying.</p>
-                  )}
-                  {state.remote?.submitted && !state.remote.runId && (
+      {!showAudit &&
+        branches.some(
+          ({ state }) => state.remote?.submitted && !state.remote.runId,
+        ) && (
+          <p role="alert">
+            Unknown charge · hold for reconciliation. Retry disabled.
+          </p>
+        )}
+      {showAudit && (
+        <div className="coverage">
+          {coverage.map(({ source, branch, status, reason }) => {
+            const state = branch?.state;
+            const documents = data?.documents.filter(
+              (d) => d.source === source.id,
+            );
+            return (
+              <article
+                className="surface"
+                key={source.id}
+                aria-label={source.id + " coverage"}
+              >
+                <div className="line wrap">
+                  <b>{source.id}</b>
+                  <span className="pill">{status}</span>
+                </div>
+                {branch && state && (
+                  <>
                     <p>
-                      Unknown charge · hold for reconciliation. Retry disabled.
+                      {branch.requests} requests this attempt · {state.fetched}{" "}
+                      fetched · {documents?.length ?? "…"} saved
                     </p>
-                  )}
-                  <small>
-                    {keyless(source)
-                      ? "Keyless · paid calls disabled"
-                      : "Account access disabled · billed cost unknown"}
-                    {state.usd != null && " · recorded USD " + state.usd}
-                    {state.credits != null &&
-                      state.credits > 0 &&
-                      " · reported credits " + state.credits}
-                  </small>
-                  <small>
-                    Cursor {state.cursor} · {missedCount(state)} missed ·{" "}
-                    {state.queue.length + (state.results?.length ?? 0)} queued ·{" "}
-                    {state.outside} outside scope
-                  </small>
-                </>
-              )}
-              <details>
-                <summary>Scope · {connectors[source.kind].title}</summary>
+                    {reason && <p>{reason}</p>}
+                    {status === "not allowed" && (
+                      <p>Allow this source in a new run to check it.</p>
+                    )}
+                    {status === "disconnected" && <p>Source unavailable</p>}
+                    {status === "limited" && (
+                      <p>Only part of this scope was checked.</p>
+                    )}
+                    {status === "failed" && (
+                      <p>Review the source and its limits before retrying.</p>
+                    )}
+                    {state.remote?.submitted && !state.remote.runId && (
+                      <p>
+                        Unknown charge · hold for reconciliation. Retry
+                        disabled.
+                      </p>
+                    )}
+                    <small>
+                      {keyless(source)
+                        ? "Keyless · paid calls disabled"
+                        : "Account access disabled · billed cost unknown"}
+                      {state.usd != null && " · recorded USD " + state.usd}
+                      {state.credits != null &&
+                        state.credits > 0 &&
+                        " · reported credits " + state.credits}
+                    </small>
+                    <small>
+                      Cursor {state.cursor} · {missedCount(state)} missed ·{" "}
+                      {state.queue.length + (state.results?.length ?? 0)} queued
+                      · {state.outside} outside scope
+                    </small>
+                  </>
+                )}
+                <h3>Scope · {connectors[source.kind].title}</h3>
                 <Scope source={source} config={config} />
                 {state &&
                   Object.entries(state.skipped).map(([reason, count]) => (
@@ -884,11 +915,11 @@ function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
                       {count} skipped · {reason}
                     </p>
                   ))}
-              </details>
-            </article>
-          );
-        })}
-      </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
       {error && (
         <div role="alert">
           {error}
@@ -903,9 +934,23 @@ function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
           </button>
         </div>
       )}
-      {events.length > 0 && (
-        <details>
-          <summary>Run history · {events.length} events</summary>
+      {showAudit && (
+        <section>
+          <h3>Saved brief</h3>
+          <p>
+            Geography:{" "}
+            {config.brief.geography === "GB" ? "United Kingdom" : "Anywhere"}
+          </p>
+          <p>Clues: {config.brief.clues.join(" · ")}</p>
+          <p>
+            Contrary clues:{" "}
+            {config.brief.against.join(" · ") || "None specified"}
+          </p>
+        </section>
+      )}
+      {showAudit && events.length > 0 && (
+        <section>
+          <h3>Run history · {events.length} events</h3>
           {events.map((event) => (
             <div className="line wrap event" key={event.id}>
               {event.label}
@@ -914,11 +959,14 @@ function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
               </small>
             </div>
           ))}
-        </details>
+        </section>
       )}
-      {data && !active(run) && data.documents.length > 0 && (
-        <SavedEvidence data={data} />
-      )}
+      {!showAudit &&
+        (data ? (
+          <SavedEvidence data={data} runId={run.id} />
+        ) : (
+          !error && <p>Loading findings…</p>
+        ))}
     </>
   );
 }
@@ -933,7 +981,7 @@ function SourceLink({ url, title }: { url: string; title?: string }) {
   );
 }
 
-function SavedEvidence({ data }: { data: Evidence }) {
+function SavedEvidence({ data, runId }: { data: Evidence; runId: number }) {
   const [tab, setTab] = useState(data.firms.length ? "Sites" : "Documents");
   const [selected, setSelected] = useState<DocumentRow>();
   const pages = new Map<string, DocumentRow[]>();
@@ -953,11 +1001,6 @@ function SavedEvidence({ data }: { data: Evidence }) {
   };
   return (
     <section className="saved-evidence">
-      <h2>Saved evidence</h2>
-      <p>
-        Sites group pages by hostname. Printed company numbers are unverified.
-        Public clues cannot confirm an internal workflow.
-      </p>
       <div className="line wrap">
         {Object.entries(tabs).map(([name, count]) => (
           <button
@@ -969,6 +1012,12 @@ function SavedEvidence({ data }: { data: Evidence }) {
           </button>
         ))}
       </div>
+      {tab === "Sites" && (
+        <p>
+          Open a quote to check the original page. A website alone cannot
+          confirm company identity or internal processes.
+        </p>
+      )}
       {tab === "Sites" &&
         data.firms
           .slice()
@@ -981,10 +1030,19 @@ function SavedEvidence({ data }: { data: Evidence }) {
                 className="surface"
                 aria-label={firm.site}
               >
-                <strong>{firm.site}</strong>
-                <p>
-                  Unverified numbers · {firm.numbers.join(", ") || "unknown"}
-                </p>
+                <div className="line wrap">
+                  <strong>{firm.site}</strong>
+                  <Link
+                    className="push"
+                    prefetch={false}
+                    href={{
+                      pathname: "/research/saved",
+                      query: { run: runId, site: firm.site },
+                    }}
+                  >
+                    Review findings
+                  </Link>
+                </div>
                 <div className="passages">
                   {(["for", "against"] as const).map((stance) => {
                     const matches = docs.flatMap((doc) =>
@@ -1000,28 +1058,18 @@ function SavedEvidence({ data }: { data: Evidence }) {
                             : "Contrary evidence"}
                         </b>
                         {matches.length === 0 && (
-                          <p>Unknown · no flagged passage</p>
+                          <p>Unknown · no matching passage</p>
                         )}
                         {matches.map(({ doc, mention }, i) => (
                           <button key={i} onClick={() => setSelected(doc)}>
                             “{mention.excerpt}”
-                            <small>
-                              {mention.clue} · {doc.title} · #{doc.id}
-                            </small>
+                            <small>{doc.title || doc.url}</small>
                           </button>
                         ))}
                       </div>
                     );
                   })}
                 </div>
-                <details>
-                  <summary>All saved pages · {docs.length}</summary>
-                  {docs.map((d) => (
-                    <button key={d.id} onClick={() => setSelected(d)}>
-                      #{d.id} · {d.title}
-                    </button>
-                  ))}
-                </details>
               </article>
             );
           })}
