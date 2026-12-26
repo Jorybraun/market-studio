@@ -246,7 +246,10 @@ export function Sheet({
           <option value="">Every industry</option>
           {[
             ...new Set(
-              records.flatMap((r) => r.row.industry_code.split(/[;,\s]+/)),
+              (mode === "Compare"
+                ? changes.map(({ row }) => row)
+                : records
+              ).flatMap((r) => r.row.industry_code.split(/[;,\s]+/)),
             ),
           ]
             .filter(Boolean)
