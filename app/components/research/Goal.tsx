@@ -1,6 +1,7 @@
 import { ArrowRight, Workflow } from "lucide-react";
 import { useState } from "react";
 import type { IndustryIdea } from "../../../lib/agents/source-planner/workflow";
+import { GATEWAY_MODELS } from "../../../lib/ingest/plan";
 import { api } from "../../client";
 
 type Profile = { site: string; description: string };
@@ -27,16 +28,54 @@ function pageAddress(input: string) {
   return /^https?:\/\//i.test(value) ? value : "https://" + value;
 }
 
+type ModelChoice = {
+  model?: string;
+  workspace?: string;
+  choose: (model?: string) => void;
+};
+
+export function GatewayModel({
+  model,
+  workspace,
+  choose,
+  disabled,
+}: ModelChoice & { disabled?: boolean }) {
+  const options = new Set<string>(GATEWAY_MODELS);
+  if (workspace) options.add(workspace);
+  if (model) options.add(model);
+  return (
+    <label className="model-choice">
+      Vercel AI Gateway model
+      <select
+        disabled={disabled}
+        value={model || ""}
+        onChange={(e) => choose(e.target.value || undefined)}
+      >
+        <option value="">
+          Workspace default{workspace ? " · " + workspace : ""}
+        </option>
+        {[...options].map((m) => (
+          <option key={m} value={m}>
+            {m}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 export function Goal({
   value,
   change,
   submit,
   busy,
+  gateway,
 }: {
   value: string;
   change: (goal: string) => void;
   submit: (text: string, idea?: IndustryIdea) => void;
   busy: boolean;
+  gateway?: ModelChoice;
 }) {
   const [profile, setProfile] = useState(savedCompany);
   const [draft, setDraft] = useState<Profile>();
@@ -65,7 +104,7 @@ export function Goal({
     try {
       const result = await api<IndustryIdea[]>(
         "industries",
-        { company: company.description },
+        { company: company.description, model: gateway?.model },
         "/api/ingest",
       );
       localStorage.setItem(key, JSON.stringify(company));
@@ -97,6 +136,7 @@ export function Goal({
           <Workflow size={15} /> Eve /{" "}
           {draft ? "Your company" : "Possible markets"}
         </span>
+        {gateway && <GatewayModel {...gateway} disabled={locked} />}
         {draft ? (
           <>
             <label htmlFor="company">What does your company offer?</label>
@@ -120,6 +160,8 @@ export function Goal({
             <small>
               Saved in this browser for future workflows. Use public details
               only.
+              {gateway &&
+                " Suggestions send this description to the selected model."}
             </small>
             {error && <p role="alert">{error}</p>}
             <div className="line wrap">
@@ -218,6 +260,7 @@ export function Goal({
       <span className="line eyebrow">
         <Workflow size={15} /> Eve / Workflow builder
       </span>
+      {gateway && <GatewayModel {...gateway} disabled={locked} />}
       <label htmlFor="goal">
         {profile
           ? "What should we research?"
@@ -298,7 +341,9 @@ export function Goal({
             <small>
               {busy
                 ? "Drafting sources, evidence checks and output…"
-                : "No searches until you approve."}
+                : gateway
+                  ? "Building sends your goal and any saved company profile to the selected model."
+                  : "No searches until you approve."}
             </small>
             <button
               className="push primary"

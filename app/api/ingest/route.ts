@@ -10,6 +10,7 @@ import {
   buildWorkflow,
   industryIdea,
   planIndustry,
+  plannerRuntime,
   suggestIndustries,
   validateWorkflow,
 } from "../../../lib/agents/source-planner/workflow";
@@ -80,7 +81,7 @@ export async function POST(req: Request) {
     if (q.op === "propose")
       return Response.json(
         q.idea
-          ? await planIndustry(q.idea)
+          ? await planIndustry(q.idea, q.model)
           : await buildWorkflow(q.goal, undefined, q.company, q.model),
       );
     if ("config" in q) validateWorkflow(q.config);
@@ -95,6 +96,7 @@ export async function POST(req: Request) {
             coverage: summarizeCoverage(run),
           })),
           fixture: !!fixtureOrigin(),
+          planner: plannerRuntime(),
           keys: {
             registry: !!process.env.COMPANIES_HOUSE_KEY,
             monid: !!process.env.MONID_API_KEY,

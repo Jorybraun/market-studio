@@ -1,3 +1,4 @@
+import { plannerRuntime } from "../../lib/agents/source-planner/workflow";
 import { z } from "zod";
 import { definition } from "../../lib/contracts";
 import { answer } from "../../lib/store";
@@ -83,6 +84,7 @@ export async function POST(req: Request) {
           versions: s.versions(),
           runs: s.history(),
           connected: !!process.env.COMPANIES_HOUSE_KEY,
+          planner: plannerRuntime(),
         });
       case "save":
         return Response.json(s.save(q.config, q.expected));

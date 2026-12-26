@@ -10,6 +10,7 @@ import {
   plan,
   webUrl,
   type Plan,
+  type PlannerRuntime,
   type Source,
 } from "../../ingest/plan";
 import { requestLimit } from "../../ingest/collect";
@@ -81,6 +82,18 @@ function provider(modelOverride?: string) {
     model,
     reasoning: process.env.STUDIO_AGENT_REASONING || "high",
   };
+}
+
+export function plannerRuntime(): PlannerRuntime {
+  try {
+    const active = provider();
+    return active
+      ? { kind: active.kind, model: active.model }
+      : { kind: "local-rules-v1" };
+  } catch {
+    // Invalid provider settings must not block opening saved research.
+    return { kind: "unavailable" };
+  }
 }
 
 async function agentModel<T extends z.ZodType>(
@@ -370,7 +383,7 @@ export function validateWorkflow(data: Plan) {
 }
 
 // Keep the reviewed hypothesis intact rather than asking the model to guess it again.
-export function planIndustry(idea: IndustryIdea) {
+export function planIndustry(idea: IndustryIdea, modelOverride?: string) {
   const { industry, jobTitle, task, source, clue, existingSolution } =
     industryIdea.parse(idea);
   if (
@@ -391,6 +404,8 @@ export function planIndustry(idea: IndustryIdea) {
       counterQuery: industry + " " + existingSolution,
       check: `What does the ${jobTitle} still handle directly? Check for ${existingSolution} and flag what remains unknown.`,
     }),
+    undefined,
+    modelOverride,
   );
 }
 

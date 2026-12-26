@@ -10,7 +10,7 @@ import {
   stepHandoff,
   updateGtmStage,
 } from "../../lib/ingest/ops";
-import { DEFAULT_GATEWAY_MODEL, initialPlan } from "../../lib/ingest/plan";
+import { initialPlan } from "../../lib/ingest/plan";
 
 test("workflow operations add and remove bounded source steps and compute handoffs", () => {
   const base = initialPlan();
@@ -63,13 +63,13 @@ test("GTM specialist cards compose in scientific order with visible Vercel AI Ga
     "FrozenCohort/v1",
   );
   expect(nodeContract(config, "enrichment").runtime).toContain(
-    DEFAULT_GATEWAY_MODEL,
+    "Workspace default",
   );
   config = updateGtmStage(config, "enrichment", {
     model: "openai/gpt-6.3-astra",
   });
   expect(nodeContract(config, "enrichment").runtime).toBe(
-    "Vercel AI Gateway · openai/gpt-6.3-astra",
+    "Planned · Vercel AI Gateway · openai/gpt-6.3-astra",
   );
   expect(stepHandoff(config, "identity")).toMatchObject({
     inputName: "SavedPages/v1",
@@ -83,6 +83,43 @@ test("GTM specialist cards compose in scientific order with visible Vercel AI Ga
   });
   config = removeGtmStage(config, "outcome");
   expect(activeStages(config).map((s) => s.id)).not.toContain("outcome");
+});
+
+test("source planner shows the next model without changing the recorded author or deterministic checks", () => {
+  const plan = addGtmStage(initialPlan(), "source-planner").plan;
+  plan.brief.planner = "vercel-ai-gateway";
+  plan.brief.plannerModel = "openai/gpt-6.3-astra";
+  const runtime = {
+    kind: "vercel-ai-gateway",
+    model: "openai/gpt-6-luna",
+  } as const;
+  expect(nodeContract(plan, "market", runtime).runtime).toContain(
+    "gpt-6.3-astra",
+  );
+  expect(nodeContract(plan, "criteria", runtime).runtime).toContain(
+    "Deterministic",
+  );
+  expect(nodeContract(plan, "source-planner", runtime).runtime).toContain(
+    "gpt-6-luna",
+  );
+  expect(dryRunFlow(plan, "", runtime).stages[0].runtime).toContain(
+    "gpt-6-luna",
+  );
+  const changed = updateGtmStage(plan, "source-planner", {
+    model: "openai/gpt-6.2-sol",
+  });
+  expect(nodeContract(changed, "source-planner", runtime).runtime).toContain(
+    "gpt-6.2-sol",
+  );
+  expect(
+    nodeContract(changed, "source-planner", { kind: "local-rules-v1" }).runtime,
+  ).toBe("Local rules · no model");
+  expect(
+    nodeContract(changed, "source-planner", {
+      kind: "managed-agent-v1",
+      model: "custom",
+    }).runtime,
+  ).toBe("Managed agent · custom");
 });
 
 test("dryRunFlow checks supporting, contrary and missing clues without network calls", () => {

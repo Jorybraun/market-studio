@@ -1,6 +1,7 @@
 import {
   buildWorkflow,
   planIndustry,
+  plannerRuntime,
   suggestIndustries,
   validateWorkflow,
 } from "../../lib/agents/source-planner/workflow";
@@ -492,6 +493,37 @@ test("managed planner records its visible model and structured request", async (
     vi.unstubAllEnvs();
   }
 });
+test("planner status exposes only the selected provider and model, never credentials or endpoints", () => {
+  vi.stubEnv("AI_GATEWAY_API_KEY", "fixture-gateway");
+  vi.stubEnv("STUDIO_AGENT_BASE_URL", "");
+  vi.stubEnv("STUDIO_AGENT_MODEL", "openai/gpt-6-luna");
+  try {
+    expect(plannerRuntime()).toEqual({
+      kind: "vercel-ai-gateway",
+      model: "openai/gpt-6-luna",
+    });
+    vi.stubEnv("STUDIO_AGENT_MODEL", "invalid");
+    expect(plannerRuntime()).toEqual({ kind: "unavailable" });
+    vi.stubEnv("STUDIO_AGENT_BASE_URL", "https://example.invalid/v1");
+    vi.stubEnv("STUDIO_AGENT_API_KEY", "fixture-provider");
+    vi.stubEnv("STUDIO_AGENT_MODEL", "private-planner");
+    expect(plannerRuntime()).toEqual({
+      kind: "managed-agent-v1",
+      model: "private-planner",
+    });
+    for (const key of [
+      "STUDIO_AGENT_BASE_URL",
+      "STUDIO_AGENT_API_KEY",
+      "STUDIO_AGENT_MODEL",
+      "AI_GATEWAY_API_KEY",
+    ])
+      vi.stubEnv(key, undefined);
+    expect(plannerRuntime()).toEqual({ kind: "local-rules-v1" });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 test("Vercel AI Gateway planner rejects malformed model IDs and seeds default GTM stages", async () => {
   vi.stubEnv("AI_GATEWAY_API_KEY", "test-gateway-key");
   vi.stubEnv("STUDIO_AGENT_BASE_URL", "");
@@ -556,7 +588,9 @@ test("suggest industries from the offering without creating sources or grants", 
   const generate = vi.fn(async () => ({ ideas }));
   const suggestions = await suggestIndustries(company, generate);
   expect(generate).toHaveBeenCalledWith(company);
-  const result = await planIndustry(suggestions[0]);
+  const result = await planIndustry(suggestions[0], "openai/gpt-6-luna");
+  expect(result.stages?.[0]?.model).toBe("openai/gpt-6-luna");
+  expect(result.brief.plannerModel).toBeUndefined();
   expect(result.sources).toMatchObject([
     {
       kind: "search",

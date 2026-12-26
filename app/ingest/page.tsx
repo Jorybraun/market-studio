@@ -14,7 +14,7 @@ import {
   StepForward,
   Trash2,
 } from "lucide-react";
-import { Goal, savedCompany } from "../components/research/Goal";
+import { GatewayModel, Goal, savedCompany } from "../components/research/Goal";
 import type { IndustryIdea } from "../../lib/agents/source-planner/workflow";
 import { WorkflowGraph } from "../components/research/WorkflowGraph";
 import { api, download } from "../client";
@@ -23,7 +23,9 @@ import {
   activeStages,
   addGtmStage,
   addSourceStep,
+  draftOrigin,
   dryRunFlow,
+  plannerLabel,
   nodeContract,
   removeGtmStage,
   removeSourceStep,
@@ -32,8 +34,7 @@ import {
 } from "../../lib/ingest/ops";
 import {
   connectors,
-  DEFAULT_GATEWAY_MODEL,
-  GATEWAY_MODELS,
+  type PlannerRuntime,
   hasRetryBudget,
   newSource,
   plan,
@@ -54,6 +55,7 @@ type Index = {
   versions: IngestVersion[];
   runs: IngestRun[];
   fixture: boolean;
+  planner?: PlannerRuntime;
 };
 type Evidence = {
   documents: DocumentRow[];
@@ -124,7 +126,9 @@ function validated(draft: Plan) {
 
 export default function DataIngestion() {
   const [mode, setMode] = useState<"goal" | "graph" | "manual">("goal");
-  const [goal, setGoal] = useState("");
+  const [goal, setGoal] = useState<{ text: string; model?: string }>({
+    text: "",
+  });
   const [node, select] = useState("");
   const [testing, setTesting] = useState(false);
   const [sampleText, setSampleText] = useState(
@@ -199,6 +203,8 @@ export default function DataIngestion() {
     return next;
   }
   function edit(next: Plan) {
+    if (next.brief.question !== config.brief.question)
+      setGoal({ ...goal, text: next.brief.question });
     setConfig(next);
     setAllowed([]);
     setPreview(undefined);
@@ -208,24 +214,39 @@ export default function DataIngestion() {
     edit(next?.config ?? marketSearch());
     setMode(!next ? "goal" : next.config.brief.planner ? "graph" : "manual");
     select("");
-    setGoal(next?.config.brief.question ?? "");
+    setGoal({ text: next?.config.brief.question ?? "" });
     setVersion(next?.id ?? 0);
     setRunId(id);
   }
-  function build(text: string, existing = index.versions, idea?: IndustryIdea) {
+  const plannerCard = activeStages(config).find(
+    (s) => s.id === "source-planner",
+  );
+  const plannerModel = plannerCard ? plannerCard.model : goal.model;
+  const gatewayModel =
+    index.planner?.kind === "vercel-ai-gateway"
+      ? index.planner.model
+      : undefined;
+  const plannerStatus =
+    mode === "goal" || !config.brief.planner
+      ? "Eve · " + plannerLabel(index.planner, plannerModel)
+      : "Drafted by " + draftOrigin(config.brief);
+
+  function build(
+    text: string,
+    existing = index.versions,
+    idea?: IndustryIdea,
+    model = plannerModel,
+  ) {
     setDrafting(true);
-    setGoal(text);
+    setGoal({ text, model: plannerCard ? undefined : model });
     action(async () => {
       try {
-        const plannerModel = activeStages(config).find(
-          (s) => s.id === "source-planner",
-        )?.model;
         const proposal = plan.parse(
           await call<Plan>("propose", {
             goal: text,
             idea,
             company: savedCompany()?.description,
-            model: plannerModel,
+            model,
           }),
         );
         const name = proposal.name;
@@ -235,6 +256,7 @@ export default function DataIngestion() {
         window.history.replaceState(null, "", "/ingest?new");
         setOffsets({});
         edit(proposal);
+        setGoal({ text });
         setVersion(0);
         setRunId(0);
         select("");
@@ -252,9 +274,13 @@ export default function DataIngestion() {
       sessionStorage.removeItem("studio:request");
       if (request) {
         try {
-          const { text, idea } = JSON.parse(request);
-          if (typeof text !== "string") throw Error();
-          build(text, next.versions, idea);
+          const { text, idea, model } = JSON.parse(request);
+          if (
+            typeof text !== "string" ||
+            (model !== undefined && typeof model !== "string")
+          )
+            throw Error();
+          build(text, next.versions, idea, model);
           return;
         } catch {
           setError("Could not open that goal. Please enter it again.");
@@ -489,16 +515,8 @@ export default function DataIngestion() {
             </>
           ) : mode === "graph" || mode === "goal" ? (
             <>
-              <small>
-                {config.brief.planner === "vercel-ai-gateway"
-                  ? "Vercel AI Gateway · " +
-                    (config.brief.plannerModel || DEFAULT_GATEWAY_MODEL)
-                  : config.brief.planner === "managed-agent-v1"
-                    ? "Managed · " +
-                      (config.brief.plannerModel || "configured model")
-                    : config.brief.planner === "local-model-v1"
-                      ? "Legacy local model"
-                      : "Local rules · no model"}
+              <small className="planner-status" title={plannerStatus}>
+                {plannerStatus}
               </small>
               <div className="line push workflow-actions">
                 <button
@@ -528,7 +546,6 @@ export default function DataIngestion() {
                   onClick={() => {
                     setTesting(false);
                     select("");
-                    setGoal(config.brief.question);
                     setAllowed([]);
                     setMode(mode === "goal" ? "graph" : "goal");
                   }}
@@ -624,7 +641,10 @@ export default function DataIngestion() {
               }}
               onAddStage={(id) => {
                 const next = addGtmStage(config, id);
-                edit(next.plan);
+                if (id === "source-planner" && !plannerCard && goal.model) {
+                  edit(updateGtmStage(next.plan, id, { model: goal.model }));
+                  setGoal({ text: goal.text });
+                } else edit(next.plan);
                 setTesting(false);
                 setMode("graph");
                 select(next.nodeId);
@@ -642,8 +662,24 @@ export default function DataIngestion() {
                 ) : (
                   <>
                     <Goal
-                      value={goal}
-                      change={setGoal}
+                      gateway={
+                        gatewayModel
+                          ? {
+                              model: plannerModel,
+                              workspace: gatewayModel,
+                              choose: (model) =>
+                                plannerCard
+                                  ? edit(
+                                      updateGtmStage(config, plannerCard.id, {
+                                        model,
+                                      }),
+                                    )
+                                  : setGoal({ ...goal, model }),
+                            }
+                          : undefined
+                      }
+                      value={goal.text}
+                      change={(text) => setGoal({ ...goal, text })}
                       busy={drafting}
                       submit={(text, idea) => build(text, index.versions, idea)}
                     />
@@ -653,7 +689,10 @@ export default function DataIngestion() {
                         setVersion(0);
                         edit({
                           ...marketSearch(),
-                          brief: { ...marketSearch().brief, question: goal },
+                          brief: {
+                            ...marketSearch().brief,
+                            question: goal.text,
+                          },
                         });
                         setMode("manual");
                       }}
@@ -664,7 +703,7 @@ export default function DataIngestion() {
                 )
               ) : testing ? (
                 (() => {
-                  const dry = dryRunFlow(config, sampleText);
+                  const dry = dryRunFlow(config, sampleText, index.planner);
                   return (
                     <div className="dry-run">
                       <div className="line wrap">
@@ -747,7 +786,7 @@ export default function DataIngestion() {
               ) : node ? (
                 (() => {
                   const handoff = stepHandoff(config, node);
-                  const contract = nodeContract(config, node);
+                  const contract = nodeContract(config, node, index.planner);
                   const stage = activeStages(config).find((s) => s.id === node);
                   const isSource = config.sources.some((s) => s.id === node);
                   return (
@@ -776,31 +815,18 @@ export default function DataIngestion() {
                         <fieldset disabled={busy} className="form">
                           <small>{stage.role}</small>
                           {stage.kind === "agent" && (
-                            <label>
-                              Vercel AI Gateway model
-                              <select
-                                value={stage.model || ""}
-                                onChange={(e) =>
-                                  edit(
-                                    updateGtmStage(config, stage.id, {
-                                      model: e.target.value || undefined,
-                                    }),
-                                  )
-                                }
-                              >
-                                <option value="">Workspace default</option>
-                                {[
-                                  ...new Set([
-                                    ...GATEWAY_MODELS,
-                                    ...(stage.model ? [stage.model] : []),
-                                  ]),
-                                ].map((m) => (
-                                  <option key={m} value={m}>
-                                    {m}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
+                            <GatewayModel
+                              model={stage.model}
+                              workspace={gatewayModel}
+                              disabled={
+                                stage.id === "source-planner" && !gatewayModel
+                              }
+                              choose={(model) =>
+                                edit(
+                                  updateGtmStage(config, stage.id, { model }),
+                                )
+                              }
+                            />
                           )}
                           <label>
                             Card objective
