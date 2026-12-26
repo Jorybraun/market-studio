@@ -1,0 +1,439 @@
+import { expect, test, type Page } from "@playwright/test";
+import { createHash } from "node:crypto";
+import { createServer } from "node:http";
+import { open } from "../lib/ingest/collect";
+import {
+  initialPlan,
+  newSource,
+  type IngestRun,
+  type Plan,
+} from "../lib/ingest/plan";
+
+test.use({ screenshot: "off" });
+
+const button = (page: Page, name: string) =>
+  page.getByRole("button", { name, exact: true });
+const history = (page: Page) => page.getByLabel("Plans and run history");
+
+async function newSearch(page: Page, name: string) {
+  await page.goto("/ingest");
+  await expect(history(page)).toBeEnabled();
+  await history(page).selectOption("0");
+  await page.getByLabel("Workflow name").fill(name);
+}
+
+test("research_journey_starts_without_company_input · market_plan_invalidates_grant", async ({
+  page,
+}) => {
+  const dispatches: string[] = [];
+  await page.route("**/api/ingest", (route) => {
+    const { op } = route.request().postDataJSON();
+    if (op === "index" || op === "save") return route.continue();
+    dispatches.push(op);
+    return route.abort();
+  });
+  await newSearch(page, "Buy-side discovery");
+  await expect(page.getByLabel(/Website addresses/)).toHaveCount(0);
+  const queries = page.getByLabel(/Search queries/);
+  await queries.fill("UK buy-side");
+  await queries.press("End");
+  await queries.press("Enter");
+  await queries.pressSequentially("UK automated deal sourcing");
+  const allow = page.getByLabel("Allow search1 once");
+  await expect(allow).toBeDisabled();
+  await button(page, "Save plan").click();
+  await allow.check();
+  await expect(button(page, "Run")).toBeEnabled();
+  await queries.fill("UK sell-side");
+  await expect(allow).not.toBeChecked();
+  for (const name of ["Run", "Step", "Preview"])
+    await expect(button(page, name)).toBeDisabled();
+  await page.reload();
+  await expect(queries).toHaveValue("UK buy-side\nUK automated deal sourcing");
+  await expect(allow).not.toBeChecked();
+  await allow.check();
+  await button(page, "Add website").click();
+  await expect(allow).not.toBeChecked();
+  await button(page, "Save plan").click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    "Add at least one website address",
+  );
+  await page.getByLabel(/Website addresses/).fill("https://juniper.example/");
+  await button(page, "Save plan").click();
+  await expect(page.getByLabel("Allow website1 once")).toBeEnabled();
+  await expect(button(page, "Preview")).toBeDisabled();
+  expect(dispatches).toEqual([]);
+});
+
+test("website scope needs a starting address within the allowed path", async ({
+  page,
+}) => {
+  await newSearch(page, "Named section");
+  await button(page, "Add website").click();
+  const addresses = page.getByLabel(/Website addresses/);
+  await addresses.fill(
+    "https://juniper.example/\nhttps://fir.example/services-old",
+  );
+  await page.getByLabel("Allowed path prefix").fill("/services/");
+  await button(page, "Save plan").click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    "website1 — Add a website address within /services/",
+  );
+  const allow = page.getByLabel("Allow website1 once");
+  await expect(allow).toBeDisabled();
+  await addresses.fill(
+    "https://juniper.example/services\nhttps://fir.example/services/buyers",
+  );
+  await button(page, "Save plan").click();
+  await allow.check();
+  for (const name of ["Run", "Step", "Preview"])
+    await expect(button(page, name)).toBeEnabled();
+});
+
+async function mockHistory(page: Page, config: Plan, run: IngestRun) {
+  const writes: unknown[] = [];
+  await page.route("**/api/ingest", (route) => {
+    const body = route.request().postDataJSON();
+    if (body.op === "index")
+      return route.fulfill({
+        json: {
+          versions: [
+            {
+              id: run.version,
+              name: config.name,
+              revision: run.revision,
+              config,
+            },
+          ],
+          runs: [run],
+          fixture: true,
+        },
+      });
+    if (body.op === "events") return route.fulfill({ json: [] });
+    if (body.op === "evidence")
+      return route.fulfill({
+        json: { firms: [], companies: [], documents: [] },
+      });
+    writes.push(body);
+    return route.fulfill({ json: {} });
+  });
+  await page.goto("/ingest");
+  return writes;
+}
+
+test("paused controls allow only keyless work after registry completion", async ({
+  page,
+}) => {
+  const config = initialPlan();
+  config.sources.push(newSource("registry", []));
+  const run: IngestRun = {
+    id: 7,
+    version: 1,
+    name: config.name,
+    revision: 1,
+    status: "paused",
+    epoch: 3,
+    created: "2026-01-01T00:00:00Z",
+    documents: 0,
+    branches: config.sources.map((source) => ({
+      run: 7,
+      source: source.id,
+      requests: 0,
+      state: open(source),
+    })),
+  };
+  const writes = await mockHistory(page, config, run);
+  await expect(button(page, "Stop")).toBeEnabled();
+  for (const name of ["Step", "Resume"])
+    await expect(button(page, name)).toBeDisabled();
+
+  const registry = run.branches[1];
+  registry.requests = 1;
+  registry.state = {
+    ...registry.state,
+    status: "complete",
+    sector: 1,
+    total: 0,
+  };
+  await page.reload();
+  await expect(page.getByLabel("registry1 coverage")).toContainText("complete");
+  for (const name of ["Step", "Resume"]) {
+    await expect(button(page, name)).toBeEnabled();
+    await button(page, name).click();
+  }
+  await expect
+    .poll(() => writes)
+    .toEqual([
+      { op: "control", run: 7, epoch: 3, action: "step" },
+      { op: "control", run: 7, epoch: 3, action: "resume" },
+    ]);
+});
+
+test("coverage_truth · incomplete history keeps gaps and paid sources disabled", async ({
+  page,
+}) => {
+  // A read-only historical response exercises states a new keyless run cannot create.
+  const config = initialPlan();
+  const account = newSource("search", ["search1"]);
+  if (account.kind !== "search") throw Error("Expected search");
+  account.account = true;
+  const monid = newSource("monid", []);
+  if (monid.kind !== "monid") throw Error("Expected tool");
+  monid.maxUsd = 1;
+  config.sources = [
+    config.sources[0],
+    newSource("registry", []),
+    account,
+    monid,
+  ];
+  const run: IngestRun = {
+    id: 7,
+    version: 1,
+    name: config.name,
+    revision: 1,
+    status: "partial",
+    epoch: 1,
+    created: "2026-01-01T00:00:00Z",
+    documents: 0,
+    branches: config.sources.map((s, i) => ({
+      run: 7,
+      source: s.id,
+      requests: i === 0 ? 2 : 0,
+      state: { ...open(s), cursor: i === 0 ? 2 : 0, status: "complete" },
+    })),
+  };
+  run.branches[1].state.status = "disconnected";
+  run.branches[2].state.status = "limited";
+  Object.assign(run.branches[3].state, {
+    status: "failed",
+    usd: 0.4,
+    remote: { submitted: true, polls: 0 },
+  });
+  const writes = await mockHistory(page, config, run);
+  await expect(page.getByText(/4 of 4 sources incomplete/)).toBeVisible();
+  await expect(page.getByText("Source unavailable")).toBeVisible();
+  await expect(
+    page.getByText(/Missing evidence remains unknown/),
+  ).toBeVisible();
+  await expect(page.getByText(/Unknown charge/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /Retry/ })).toHaveCount(0);
+  await button(page, "Use this plan").click();
+  await expect(page.getByRole("checkbox")).toHaveCount(1);
+  await expect(page.getByLabel("Allow search1 once")).toBeEnabled();
+  run.branches = run.branches.slice(0, 1);
+  config.sources = config.sources.slice(0, 1);
+  run.status = "complete";
+  await page.reload();
+  await expect(page.getByLabel("search1 coverage")).toContainText(
+    "Query exhaustion unverified",
+  );
+  await expect(page.getByText(/No documents observed/)).toHaveCount(0);
+  run.status = "partial";
+  Object.assign(run.branches[0].state, {
+    status: "limited",
+    missedSearch: [{ query: "UK jobs", reason: "HTTP 503" }],
+  });
+  await page.reload();
+  await expect(page.getByLabel("search1 coverage")).toContainText("1 missed");
+  await expect(button(page, "Retry search1")).toBeEnabled();
+  run.status = "complete";
+  config.sources = [newSource("registry", [])];
+  run.branches[0].source = config.sources[0].id;
+  run.branches[0].requests = 1;
+  run.branches[0].state = {
+    ...open(config.sources[0]),
+    status: "complete",
+    sector: 1,
+    total: 0,
+  };
+  await page.reload();
+  await expect(
+    page.getByText(/No documents observed within these queries/),
+  ).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+// Run with STUDIO_FIXTURE_ORIGIN=http://127.0.0.1:4197 npm run browser -- browser/ingest.spec.ts
+// The Next worker and this test must share the loopback fixture setting.
+test("research_unknowns_and_source_failures_are_visible · research_keyboard_and_phone_journey", async ({
+  page,
+}) => {
+  const origin = process.env.STUDIO_FIXTURE_ORIGIN;
+  test.skip(
+    !origin,
+    "Set STUDIO_FIXTURE_ORIGIN to a free loopback port for the acquisition worker",
+  );
+  if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))
+    throw Error("Loopback fixture required");
+  const calls: string[] = [];
+  let failing = true;
+  const documents = [
+    {
+      url: "https://www.juniper.example/process",
+      title: "Process",
+      text: "Our analysts build target lists.\nCompany number 01234567.",
+      published_at: "2026-01-02T00:00:00Z",
+    },
+    {
+      url: "https://juniper.example/tools",
+      title: "Tools",
+      text: "We offer automated deal sourcing.",
+    },
+    {
+      url: "https://other.juniper.example/services",
+      title: "Other",
+      text: "Another team can build target lists.",
+    },
+  ];
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const input = JSON.parse(body || "{}");
+    calls.push(input.query ?? input.url ?? req.url);
+    res.setHeader("Content-Type", "application/json");
+    if (req.url === "/v1/search") {
+      if (input.query === "UK jobs" && failing) {
+        res.statusCode = 503;
+        res.setHeader("Retry-After", "30");
+      }
+      return res.end(
+        JSON.stringify({ results: input.query === "UK jobs" ? [] : documents }),
+      );
+    }
+    const doc = documents.find((d) => d.url === input.url);
+    if (req.url === "/v1/web/scrape" && doc)
+      return res.end(
+        JSON.stringify({
+          url: doc.url,
+          markdown: { success: true, data: doc.text },
+        }),
+      );
+    res.statusCode = 404;
+    res.end();
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(Number(new URL(origin).port), "127.0.0.1", resolve);
+  });
+  try {
+    await newSearch(page, "Keyless workflow");
+    await expect(page.getByText("Local fixture mode")).toBeVisible();
+    await page.getByLabel(/Search queries/).fill("UK buy-side");
+    await page.getByLabel("Results per query").fill(String(documents.length));
+    await button(page, "Add search").click();
+    await page
+      .getByLabel(/Search queries/)
+      .last()
+      .fill("UK jobs");
+    await button(page, "Add website").click();
+    await page.getByLabel(/Website addresses/).fill(origin + "/unapproved");
+    await button(page, "Save plan").click();
+    const allow = page.getByLabel("Allow search1 once");
+    await allow.check();
+    await button(page, "Preview").click();
+    await expect(page.getByLabel("Preview results")).toContainText("Process");
+    await expect(allow).not.toBeChecked();
+    await expect(button(page, "Run")).toBeDisabled();
+    await allow.check();
+    await page.getByLabel("Allow search2 once").check();
+    await button(page, "Step").click();
+    await expect(page.getByRole("status")).toContainText("paused");
+    await button(page, "Resume").click();
+    await expect(page.getByLabel("search2 coverage")).toContainText("HTTP 503");
+    await expect(page.getByLabel("website1 coverage")).toContainText(
+      "not allowed",
+    );
+    await expect(page.getByLabel("search1 coverage")).toContainText("6 saved");
+    await expect(page.getByText(/3 of 3 sources incomplete/)).toBeVisible();
+    const firm = page.getByRole("article", {
+      name: "juniper.example",
+      exact: true,
+    });
+    await expect(firm).toContainText("Unverified numbers · 01234567");
+    await expect(firm).not.toContainText("Another team");
+    await page.screenshot({
+      path: test.info().outputPath("fixture-evidence.png"),
+    });
+    const support = firm.getByRole("button", { name: /Our analysts/ });
+    await support.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("link")).toHaveAttribute(
+      "href",
+      documents[0].url,
+    );
+    await expect(dialog).toContainText("2026-01-02T00:00:00.000Z");
+    await expect(dialog).toContainText("Published date from search");
+    await expect(dialog).toContainText(/Observed · \d{4}-/);
+    await expect(dialog).toContainText(
+      createHash("sha256").update(documents[0].text).digest("hex"),
+    );
+    await expect(dialog).toContainText("fixture");
+    await page.keyboard.press("Escape");
+    await expect(support).toBeFocused();
+    await page.setViewportSize({ width: 375, height: 812 });
+    await firm.getByRole("button", { name: /We offer automated/ }).click();
+    await expect(dialog).toContainText("Source date · unknown");
+    await expect(dialog.getByRole("link")).toHaveAttribute(
+      "href",
+      documents[1].url,
+    );
+    await expect(dialog).toContainText("Contrary evidence");
+    expect(
+      await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await button(page, "Close").click();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await button(page, "Company numbers · 1").click();
+    await page.getByRole("button", { name: /01234567.*unverified/ }).click();
+    await expect(dialog.getByRole("link")).toHaveAttribute(
+      "href",
+      documents[0].url,
+    );
+    await page.keyboard.press("Escape");
+    const before = calls.slice();
+    expect(before).toHaveLength(6);
+    await page.reload();
+    await expect(firm).toContainText("01234567");
+    expect(calls).toEqual(before);
+    failing = false;
+    await button(page, "Retry search2").click();
+    await expect(page.getByLabel("search2 coverage")).toContainText(
+      "Query exhaustion unverified",
+    );
+    await expect(page.getByText(/3 of 3 sources incomplete/)).toBeVisible();
+    await expect(firm).toContainText("01234567");
+    expect(calls).toEqual([...before, "UK jobs"]);
+
+    const original = await history(page).inputValue();
+    await button(page, "Use this plan").click();
+    await button(page, "Remove search2").click();
+    await button(page, "Remove website1").click();
+    await button(page, "Save plan").click();
+    await allow.check();
+    await button(page, "Run").click();
+    const capped = page.getByLabel("search1 coverage");
+    await expect(capped).toContainText("6 saved");
+    await expect(capped).toContainText("0 queued");
+    await expect(capped).toContainText("partial");
+    await expect(capped).toContainText("Query exhaustion unverified");
+    await expect(page.getByText(/1 of 1 sources incomplete/)).toBeVisible();
+    await expect(firm).toContainText("01234567");
+    expect(calls.slice(before.length + 1)).toEqual([
+      "UK buy-side",
+      ...documents.map((doc) => doc.url),
+    ]);
+    await history(page).selectOption(original);
+    await expect(page.getByLabel("website1 coverage")).toContainText(
+      "not allowed",
+    );
+    await expect(firm).toContainText("01234567");
+    expect(calls).toHaveLength(before.length + 5);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

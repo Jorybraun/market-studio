@@ -1,12 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  ArrowLeft,
-  Building2,
-  Database,
-  ExternalLink,
-  FileSearch,
   Globe2,
   Layers,
   Pause,
@@ -16,9 +11,14 @@ import {
   StepForward,
 } from "lucide-react";
 import { api } from "../client";
+import { summarizeCoverage } from "../../lib/ingest/market";
 import {
   connectors,
   initialPlan,
+  newSource,
+  plan,
+  searchQueries,
+  webUrl,
   type Company,
   type DocumentDetail,
   type DocumentRow,
@@ -33,7 +33,7 @@ import {
 type Index = {
   versions: IngestVersion[];
   runs: IngestRun[];
-  keys: Record<string, boolean>;
+  fixture: boolean;
 };
 type Evidence = {
   documents: DocumentRow[];
@@ -49,35 +49,97 @@ const call = <T,>(op: string, data: object = {}) =>
   api<T>(op, data, "/api/ingest");
 const active = (r?: IngestRun) =>
   !!r && ["running", "stepping"].includes(r.status);
-const open = (r?: IngestRun) =>
-  !!r && ["running", "stepping", "paused"].includes(r.status);
-const lines = (value: string) =>
-  value
-    .split("\n")
-    .map((v) => v.trim())
-    .filter(Boolean);
+const open = (r?: IngestRun) => active(r) || r?.status === "paused";
+const missedCount = (state: { missed: unknown[]; missedSearch?: unknown[] }) =>
+  state.missed.length + (state.missedSearch?.length ?? 0);
+const keyless = (s: Source) =>
+  s.kind === "website" || (s.kind === "search" && !s.account);
+const clean = (rows: string[]) => rows.map((s) => s.trim()).filter(Boolean);
+
+function marketSearch(): Plan {
+  const draft = initialPlan();
+  return {
+    ...draft,
+    sources: draft.sources.filter((s) => s.kind === "search" && !s.account),
+  };
+}
+
+function validated(draft: Plan) {
+  const { brief } = draft;
+  const parsed = plan.safeParse({
+    ...draft,
+    brief: {
+      ...brief,
+      clues: clean(brief.clues),
+      against: clean(brief.against),
+    },
+    sources: draft.sources.map((s) => {
+      if (s.kind === "website") return { ...s, seeds: clean(s.seeds) };
+      if (s.kind === "search")
+        return { ...s, queries: clean(s.queries), exclude: clean(s.exclude) };
+      return s;
+    }),
+  });
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    throw Error(issue.path.join(" / ") + " — " + issue.message);
+  }
+  for (const source of parsed.data.sources) {
+    if (source.kind !== "website") continue;
+    // Match the crawler's path boundary, including an exact section root.
+    const path = source.path.replace(/\/+$/, "");
+    const reachable = source.seeds.some((seed) => {
+      const { pathname } = new URL(seed);
+      return pathname === path || pathname.startsWith(path + "/");
+    });
+    if (!reachable)
+      throw Error(`${source.id} — Add a website address within ${source.path}`);
+  }
+  return parsed.data;
+}
 
 export default function DataIngestion() {
   const [index, setIndex] = useState<Index>({
       versions: [],
       runs: [],
-      keys: {},
+      fixture: false,
     }),
-    [config, setConfig] = useState<Plan>(initialPlan),
+    [config, setConfig] = useState<Plan>(marketSearch),
     [version, setVersion] = useState(0),
     [runId, setRunId] = useState(0),
     [allowed, setAllowed] = useState<string[]>([]),
-    [selected, setSelected] = useState<string | null>(null),
-    [busy, setBusy] = useState(false),
+    [busy, setBusy] = useState(true),
     [error, setError] = useState(""),
-    [events, setEvents] = useState<IngestEvent[]>([]),
-    [preview, setPreview] = useState<Preview[]>(),
-    [evidence, setEvidence] = useState<Evidence>(),
-    [detail, setDetail] = useState<DocumentDetail>();
-  const run = index.runs.find((r) => r.id === runId),
+    [preview, setPreview] = useState<Preview[]>();
+  const run = index.runs.find((r) => r.id === runId && r.version === version),
     saved = index.versions.find((v) => v.id === version),
     dirty = !saved || JSON.stringify(saved.config) !== JSON.stringify(config),
-    source = config.sources.find((s) => s.id === selected);
+    permitted = config.sources
+      .filter((s) => keyless(s) && allowed.includes(s.id))
+      .map((s) => s.id),
+    canRead = !busy && !run && !dirty && permitted.length > 0,
+    // Step and Resume drive only open branches. Retry can reopen legacy grants.
+    safeControl = config.sources.every((s) => {
+      if (keyless(s)) return true;
+      const state = run?.branches.find((b) => b.source === s.id)?.state;
+      if (!state) return false;
+      if (run?.status === "paused") return state.status !== "open";
+      return state.status === "not allowed" && !missedCount(state);
+    }),
+    retryable =
+      run && safeControl && ["partial", "failed"].includes(run.status)
+        ? run.branches.filter(
+            ({ state }) =>
+              !state.remote?.submitted &&
+              (["failed", "disconnected"].includes(state.status) ||
+                missedCount(state)),
+          )
+        : [];
+
+  const previewPanel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (preview) previewPanel.current?.focus();
+  }, [preview]);
 
   async function action(work: () => Promise<void>) {
     setBusy(true);
@@ -95,183 +157,204 @@ export default function DataIngestion() {
     setIndex(next);
     return next;
   }
+  function edit(next: Plan) {
+    setConfig(next);
+    setAllowed([]);
+    setPreview(undefined);
+    setError("");
+  }
   function load(next?: IngestVersion, id = 0) {
-    setConfig(next?.config ?? initialPlan());
+    edit(next?.config ?? marketSearch());
     setVersion(next?.id ?? 0);
     setRunId(id);
-    setAllowed([]);
-    setEvents([]);
-    setPreview(undefined);
-    setEvidence(undefined);
-    setDetail(undefined);
   }
   useEffect(() => {
     action(async () => {
       const next = await refresh(),
-        run = next.runs.find(open) ?? next.runs[0],
-        version = next.versions.find((v) => v.id === run?.version);
-      load(version, run?.id);
+        current =
+          next.runs.find(open) ??
+          next.runs.find((r) => r.version === next.versions[0]?.id);
+      load(
+        next.versions.find((v) => v.id === current?.version) ??
+          next.versions[0],
+        current?.id,
+      );
     });
   }, []);
+
   useEffect(() => {
-    if (!run) return;
+    if (!active(run) || busy) return;
     let stopped = false,
-      after = 0,
       timer: ReturnType<typeof setTimeout>;
     async function poll() {
       try {
-        const chunk = await call<IngestEvent[]>("events", {
-          run: run!.id,
-          after,
-        });
+        const next = await call<Index>("index");
         if (stopped) return;
-        if (chunk.length) {
-          after = chunk.at(-1)!.id;
-          setEvents((old) => (old.length ? [...old, ...chunk] : chunk));
-        }
-        const next = await refresh(),
-          current = next.runs.find((r) => r.id === run!.id);
-        if (!stopped && active(current)) timer = setTimeout(poll, 500);
+        setIndex(next);
+        setError("");
+        if (!active(next.runs.find((r) => r.id === runId))) return;
       } catch {
-        if (!stopped) timer = setTimeout(poll, 1500);
+        if (stopped) return;
+        setError("Run status unavailable. Reconnecting…");
       }
+      timer = setTimeout(poll, 750);
     }
-    poll();
+    timer = setTimeout(poll, 500);
     return () => {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [runId, run?.status]);
+  }, [runId, run?.status, busy]);
 
-  function edit(next: Plan) {
-    if (runId) setRunId(0);
-    setConfig(next);
-    setPreview(undefined);
-    setError("");
-  }
-  function changeSource(next: Source) {
-    edit({
-      ...config,
-      sources: config.sources.map((s) => (s.id === next.id ? next : s)),
-    });
-  }
   async function save() {
-    if (!dirty) return version;
-    const expected = saved?.name === config.name ? saved.revision : 0,
-      id = await call<number>("save", { config, expected }),
-      next = await refresh(),
-      savedNext = next.versions.find((v) => v.id === id)!;
-    setVersion(id);
-    setConfig(savedNext.config);
-    return id;
+    const draft = validated(config);
+    const expected = saved?.name === draft.name ? saved.revision : 0;
+    const id = await call<number>("save", { config: draft, expected });
+    const next = await refresh();
+    load(next.versions.find((v) => v.id === id));
   }
-  async function start(step: boolean) {
-    if (open(run)) return control(step ? "step" : "resume");
-    await action(async () => {
-      const version = await save(),
-        id = await call<number>("start", {
-          version,
-          allowed,
-          step,
-          nonce: crypto.randomUUID(),
-        });
-      setRunId(id);
-      setEvents([]);
-      await refresh();
-    });
-  }
-  async function control(which: string) {
-    await action(async () => {
-      await call("control", {
-        run: run!.id,
-        epoch: run!.epoch,
-        action: which,
+  function read(which: "preview" | "step" | "run") {
+    if (!canRead) return;
+    setAllowed([]);
+    setPreview(undefined);
+    action(async () => {
+      if (which === "preview") {
+        setPreview(
+          await call<Preview[]>("preview", { config, allowed: permitted }),
+        );
+        return;
+      }
+      const id = await call<number>("start", {
+        version,
+        allowed: permitted,
+        step: which === "step",
+        nonce: crypto.randomUUID(),
       });
       await refresh();
+      setRunId(id);
     });
   }
-  async function inspect() {
-    await action(async () => {
-      setEvidence(await call<Evidence>("evidence", { run: run!.id }));
-      setDetail(undefined);
+  function control(which: "pause" | "resume" | "step" | "stop" | "retry") {
+    if (!run || busy || (!safeControl && which !== "pause" && which !== "stop"))
+      return;
+    action(async () => {
+      await call("control", { run: run.id, epoch: run.epoch, action: which });
+      await refresh();
     });
   }
-  const disabled = busy || active(run) || (!open(run) && !allowed.length);
   return (
-    <main>
-      <header className="line mast">
+    <main className="acquisition">
+      <header className="line mast wrap">
         <a className="brand" href="/" aria-label="Back to Market Studio">
           <Layers size={17} />
         </a>
         <strong>Market Studio</strong>
-        <span className="slash">/</span>
-        <span>Data ingestion</span>
+        <span className="slash">/</span>Data ingestion
+        {index.fixture && <span className="pill">Local fixture mode</span>}
         <select
           className="push"
-          aria-label="Saved ingestion workflows"
-          value={version}
-          disabled={open(run)}
+          aria-label="Plans and run history"
+          disabled={busy || open(run)}
+          value={run ? "run" + run.id : String(version)}
           onChange={(e) => {
-            const next = index.versions.find((v) => v.id === +e.target.value);
-            load(next, index.runs.find((r) => r.version === next?.id)?.id);
+            const choice = e.target.value;
+            const previous = index.runs.find((r) => "run" + r.id === choice);
+            load(
+              index.versions.find(
+                (v) => v.id === (previous?.version ?? Number(choice)),
+              ),
+              previous?.id,
+            );
           }}
         >
-          <option value={0}>New workflow</option>
-          {index.versions.map((v) => (
-            <option value={v.id} key={v.id}>
-              {v.name} · v{v.revision}
-            </option>
-          ))}
+          <option value="0">New market search</option>
+          <optgroup label="Saved plans">
+            {index.versions.map((v) => (
+              <option value={v.id} key={v.id}>
+                {v.name} · v{v.revision}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Run history">
+            {index.runs.map((r) => (
+              <option value={"run" + r.id} key={r.id}>
+                Run {r.id} · {r.name} · v{r.revision} · {r.status}
+              </option>
+            ))}
+          </optgroup>
         </select>
       </header>
       <div className="line wrap runbar">
         <strong>{config.name}</strong>
         <span className="pill">{dirty ? "Draft" : "v" + config.revision}</span>
-        {run && (
-          <span className="micro">
-            Run {run.id} · {run.status}
-          </span>
-        )}
-        <button
-          className="push"
-          disabled={busy || open(run) || !allowed.length}
-          onClick={() =>
-            action(async () =>
-              setPreview(await call<Preview[]>("preview", { config, allowed })),
-            )
-          }
-        >
-          <Search size={14} /> Preview
-        </button>
-        <button disabled={disabled} onClick={() => start(true)}>
-          <StepForward size={14} /> Step
-        </button>
-        {active(run) ? (
-          <button onClick={() => control("pause")}>
-            <Pause size={14} /> Pause
-          </button>
+        {run ? (
+          <>
+            <span role="status">
+              Run {run.id} · {run.status}
+            </span>
+            {active(run) && (
+              <button disabled={busy} onClick={() => control("pause")}>
+                <Pause size={14} /> Pause
+              </button>
+            )}
+            {run.status === "paused" && (
+              <>
+                <button
+                  disabled={busy || !safeControl}
+                  onClick={() => control("step")}
+                >
+                  Step
+                </button>
+                <button
+                  disabled={busy || !safeControl}
+                  onClick={() => control("resume")}
+                >
+                  Resume
+                </button>
+              </>
+            )}
+            {open(run) ? (
+              <button disabled={busy} onClick={() => control("stop")}>
+                <Square size={14} /> Stop
+              </button>
+            ) : (
+              <button
+                className="push"
+                disabled={busy}
+                onClick={() => load(saved)}
+              >
+                Use this plan
+              </button>
+            )}
+            {retryable.length > 0 && (
+              <button disabled={busy} onClick={() => control("retry")}>
+                Retry {retryable.map((b) => b.source).join(", ")}
+              </button>
+            )}
+          </>
         ) : (
-          <button
-            className="primary"
-            disabled={disabled}
-            onClick={() =>
-              run?.status === "partial" || run?.status === "failed"
-                ? control("retry")
-                : start(false)
-            }
-          >
-            <Play size={14} />
-            {run?.status === "paused"
-              ? "Resume"
-              : run?.status === "partial" || run?.status === "failed"
-                ? "Retry"
-                : "Run"}
-          </button>
-        )}
-        {open(run) && (
-          <button onClick={() => control("stop")}>
-            <Square size={14} /> Stop
-          </button>
+          <>
+            <button
+              className="push"
+              disabled={busy || !dirty}
+              onClick={() => action(save)}
+            >
+              Save plan
+            </button>
+            <button disabled={!canRead} onClick={() => read("preview")}>
+              <Search size={14} /> Preview
+            </button>
+            <button disabled={!canRead} onClick={() => read("step")}>
+              <StepForward size={14} /> Step
+            </button>
+            <button
+              className="primary"
+              disabled={!canRead}
+              onClick={() => read("run")}
+            >
+              <Play size={14} /> Run
+            </button>
+          </>
         )}
       </div>
       {error && (
@@ -282,496 +365,769 @@ export default function DataIngestion() {
       )}
       <div className="ingestion">
         <section className="ingestion-stage">
-          <div className="ingestion-flow">
-            <article>
-              <FileSearch size={18} />
-              <b>Market problem</b>
-              <small>{config.brief.clues.length} observable clues</small>
-            </article>
-            <span>→</span>
-            <div className="source-list">
-              {config.sources.map((s) => {
-                const branch = run?.branches.find((b) => b.source === s.id);
-                return (
-                  <button
-                    key={s.id}
-                    aria-pressed={selected === s.id}
-                    onClick={() => setSelected(s.id)}
-                  >
+          {run ? (
+            <RunReport key={run.id} run={run} config={config} />
+          ) : (
+            <>
+              <h2>Source permissions</h2>
+              <p role="status">
+                {dirty
+                  ? "Save the plan to enable permissions. Edits clear all permissions."
+                  : "Allow sources for one preview or run. Edits clear all permissions."}
+              </p>
+              <p>
+                Preview sends external requests without saving evidence. Step
+                starts a run with one step per allowed source. Run collects and
+                saves evidence.
+              </p>
+              {config.sources.map((s) => (
+                <article className="surface" key={s.id}>
+                  <div className="line wrap">
                     {s.kind === "website" ? (
-                      <Globe2 size={15} />
-                    ) : s.kind === "registry" ? (
-                      <Building2 size={15} />
+                      <Globe2 size={16} />
                     ) : (
-                      <Search size={15} />
+                      <Search size={16} />
                     )}
-                    <span>
-                      {connectors[s.kind].title}
-                      <small>
-                        {branch?.state.status ?? "draft"} · {s.id}
-                      </small>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <span>→</span>
-            <article>
-              <Database size={18} />
-              <b>Evidence corpus</b>
-              <small>{run?.documents ?? 0} saved documents</small>
-            </article>
-            <span>→</span>
-            <article>
-              <Building2 size={18} />
-              <b>Company registry</b>
-              <small>Identity plus evidence, no lead score</small>
-            </article>
-          </div>
-          <div className="line output">
-            <Database size={15} />
-            <b>{run?.documents ?? 0} documents</b>
-            <small>
-              {run?.branches.filter((b) =>
-                ["failed", "limited", "disconnected"].includes(b.state.status),
-              ).length ?? 0}{" "}
-              source gaps
-            </small>
-            <button
-              className="push"
-              disabled={!run || open(run)}
-              onClick={inspect}
-            >
-              View evidence
-            </button>
-          </div>
-          <section className="ingestion-trace">
-            <b>Source coverage</b>
-            <div className="coverage">
-              {run?.branches.map((b) => (
-                <div className="surface" key={b.source}>
-                  <div className="line">
-                    <b>{b.source}</b>
-                    <span className="pill push">{b.state.status}</span>
+                    <strong>{connectors[s.kind].title}</strong>
+                    <small>{s.id}</small>
                   </div>
-                  <small>
-                    {b.state.fetched} saved · {b.requests} requests
-                  </small>
-                  {b.state.issue && <p>{b.state.issue}</p>}
-                </div>
+                  <Scope source={s} config={config} />
+                  {keyless(s) ? (
+                    <label className="grant">
+                      <input
+                        type="checkbox"
+                        checked={permitted.includes(s.id)}
+                        disabled={busy || dirty}
+                        onChange={(e) =>
+                          setAllowed(
+                            e.target.checked
+                              ? [...allowed, s.id]
+                              : allowed.filter((id) => id !== s.id),
+                          )
+                        }
+                      />
+                      Allow {s.id} once
+                    </label>
+                  ) : (
+                    <p>Disabled · requires an account or paid access.</p>
+                  )}
+                </article>
               ))}
-            </div>
-            {events
-              .slice()
-              .reverse()
-              .map((event) => (
-                <div className="line event" key={event.id}>
-                  <span>{event.label}</span>
-                  <small className="push">
-                    {event.source ?? "run"} · {event.at}
-                  </small>
-                </div>
-              ))}
-          </section>
+              {preview && (
+                <section
+                  className="surface preview"
+                  aria-label="Preview results"
+                  tabIndex={-1}
+                  ref={previewPanel}
+                >
+                  <b>Preview · nothing saved</b>
+                  {preview.map((p) => (
+                    <div key={p.source}>
+                      <p>
+                        {p.source} ·{" "}
+                        {p.issue ?? p.rows.length + " sample results"}
+                      </p>
+                      {p.rows.map((r) => (
+                        <SourceLink key={r.url} url={r.url} title={r.title} />
+                      ))}
+                    </div>
+                  ))}
+                  <button onClick={() => setPreview(undefined)}>
+                    Close preview
+                  </button>
+                </section>
+              )}
+            </>
+          )}
         </section>
         <aside>
-          <div className="line title">
-            <strong>
-              {source ? connectors[source.kind].title : "Research brief"}
-            </strong>
-            {source && (
-              <button className="push" onClick={() => setSelected(null)}>
-                <ArrowLeft size={14} /> Brief
-              </button>
-            )}
-            {!source && (
-              <button
-                className="push"
-                disabled={!dirty || open(run)}
-                onClick={() => action(async () => void (await save()))}
-              >
-                Save
-              </button>
-            )}
-          </div>
           <div className="scroll">
-            <fieldset disabled={open(run)} className="form">
-              {source ? (
-                <SourceEditor
-                  source={source}
-                  allowed={allowed.includes(source.id)}
-                  permit={(yes) =>
-                    setAllowed((old) =>
-                      yes
-                        ? [...new Set([...old, source.id])]
-                        : old.filter((id) => id !== source.id),
-                    )
-                  }
-                  change={changeSource}
-                />
-              ) : (
-                <>
-                  <label>
-                    Workflow name
-                    <input
-                      value={config.name}
-                      onChange={(e) =>
-                        edit({ ...config, name: e.target.value })
-                      }
-                    />
-                  </label>
-                  <label>
-                    Market problem to investigate
-                    <textarea
-                      value={config.brief.question}
-                      onChange={(e) =>
-                        edit({
-                          ...config,
-                          brief: {
-                            ...config.brief,
-                            question: e.target.value,
-                          },
-                        })
-                      }
-                    />
-                  </label>
-                  <label>
-                    Observable clues, one per line
-                    <textarea
-                      value={config.brief.clues.join("\n")}
-                      onChange={(e) =>
-                        edit({
-                          ...config,
-                          brief: {
-                            ...config.brief,
-                            clues: lines(e.target.value),
-                          },
-                        })
-                      }
-                    />
-                  </label>
-                  <label>
-                    Evidence against the problem, one per line
-                    <textarea
-                      value={config.brief.against.join("\n")}
-                      onChange={(e) =>
-                        edit({
-                          ...config,
-                          brief: {
-                            ...config.brief,
-                            against: lines(e.target.value),
-                          },
-                        })
-                      }
-                    />
-                  </label>
-                  <small>
-                    These phrases find passages to inspect. They do not qualify
-                    a company or predict a sale.
-                  </small>
-                </>
-              )}
-            </fieldset>
-            {preview && (
-              <section className="surface preview">
-                <b>Preview · nothing saved</b>
-                {preview.map((p) => (
-                  <div key={p.source}>
-                    <p>
-                      <b>{p.source}</b> {p.issue}
-                    </p>
-                    {p.rows.map((r) => (
-                      <a href={r.url} target="_blank" key={r.url}>
-                        {r.title}
-                      </a>
-                    ))}
-                  </div>
-                ))}
-                <button onClick={() => setPreview(undefined)}>Close</button>
-              </section>
-            )}
+            <h2>{run ? "Saved brief" : "Research brief"}</h2>
+            <p>
+              Web search starts from queries with no company list. Add websites
+              only to read specific sites you already know.
+            </p>
+            <PlanEditor config={config} edit={edit} disabled={busy || !!run} />
           </div>
         </aside>
       </div>
-      {evidence && (
-        <Evidence
-          data={evidence}
-          detail={detail}
-          close={() => {
-            setEvidence(undefined);
-            setDetail(undefined);
-          }}
-          open={(id) =>
-            action(async () =>
-              setDetail(await call<DocumentDetail>("document", { id })),
-            )
-          }
-          back={() => setDetail(undefined)}
-        />
-      )}
     </main>
   );
 }
 
+function Scope({ source: s, config }: { source: Source; config: Plan }) {
+  if (s.kind === "search")
+    return (
+      <>
+        <p>
+          context.dev · {s.account ? "account" : "keyless, rate limited"} · up
+          to {s.results} results per query and {s.read} page reads overall
+        </p>
+        <ul>
+          {searchQueries(config, s).map((q, i) => (
+            <li key={i}>{q}</li>
+          ))}
+        </ul>
+        {s.exclude.length > 0 && (
+          <small>Excluded domains · {s.exclude.join(", ")}</small>
+        )}
+      </>
+    );
+  if (s.kind === "website")
+    return (
+      <>
+        <p>
+          Named sites · path {s.path} · up to {s.pages} pages · depth {s.depth}
+        </p>
+        <ul>
+          {s.seeds.map((url, i) => (
+            <li key={i}>{url}</li>
+          ))}
+        </ul>
+      </>
+    );
+  if (s.kind === "registry")
+    return (
+      <p>
+        {s.status} · SIC {s.sic.join(", ")} · up to {s.records} records
+      </p>
+    );
+  return (
+    <p>
+      {s.provider} {s.endpoint} · up to {s.records} records · USD cap {s.maxUsd}
+    </p>
+  );
+}
+
+function Lines({
+  label,
+  rows,
+  change,
+}: {
+  label: string;
+  rows: string[];
+  change: (rows: string[]) => void;
+}) {
+  return (
+    <label>
+      {label}
+      <textarea
+        rows={Math.min(8, Math.max(2, rows.length))}
+        value={rows.join("\n")}
+        onChange={(e) => change(e.target.value.split("\n"))}
+      />
+    </label>
+  );
+}
+
+function PlanEditor({
+  config,
+  edit,
+  disabled,
+}: {
+  config: Plan;
+  edit: (p: Plan) => void;
+  disabled: boolean;
+}) {
+  const { sources, brief } = config;
+  const changeBrief = (patch: Partial<Plan["brief"]>) =>
+    edit({ ...config, brief: { ...brief, ...patch } });
+  const add = (kind: "search" | "website") =>
+    edit({
+      ...config,
+      sources: [
+        ...sources,
+        newSource(
+          kind,
+          sources.map((s) => s.id),
+        ),
+      ],
+    });
+  return (
+    <fieldset disabled={disabled} className="form">
+      <label>
+        Workflow name
+        <input
+          value={config.name}
+          onChange={(e) => edit({ ...config, name: e.target.value })}
+        />
+      </label>
+      <label>
+        Market question
+        <textarea
+          rows={3}
+          value={brief.question}
+          onChange={(e) => changeBrief({ question: e.target.value })}
+        />
+      </label>
+      <label>
+        Geography for generated queries
+        <select
+          value={brief.geography}
+          onChange={(e) =>
+            changeBrief({ geography: e.target.value === "GB" ? "GB" : "any" })
+          }
+        >
+          <option value="GB">United Kingdom</option>
+          <option value="any">Anywhere</option>
+        </select>
+      </label>
+      <Lines
+        label="Observable clues, one per line"
+        rows={brief.clues}
+        change={(clues) => changeBrief({ clues })}
+      />
+      <Lines
+        label="Contrary evidence, one phrase per line"
+        rows={brief.against}
+        change={(against) => changeBrief({ against })}
+      />
+      <small>
+        These phrases flag passages for review. Contrary matches keep the firm
+        in view.
+      </small>
+      {sources.map((s) => (
+        <section key={s.id} className="form surface">
+          <div className="line wrap">
+            <b>
+              {connectors[s.kind].title} · {s.id}
+            </b>
+            <button
+              className="push"
+              disabled={sources.length === 1}
+              aria-label={"Remove " + s.id}
+              onClick={() =>
+                edit({
+                  ...config,
+                  sources: sources.filter((item) => item.id !== s.id),
+                })
+              }
+            >
+              Remove
+            </button>
+          </div>
+          {keyless(s) ? (
+            <SourceEditor
+              source={s}
+              change={(source) =>
+                edit({
+                  ...config,
+                  sources: sources.map((item) =>
+                    item.id === s.id ? source : item,
+                  ),
+                })
+              }
+            />
+          ) : (
+            <p>Account and paid sources are disabled.</p>
+          )}
+        </section>
+      ))}
+      {!disabled && sources.length < 8 && (
+        <div className="line wrap">
+          <button onClick={() => add("search")}>Add search</button>
+          <button onClick={() => add("website")}>Add website</button>
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
 function SourceEditor({
-  source,
-  allowed,
-  permit,
+  source: s,
   change,
 }: {
   source: Source;
-  allowed: boolean;
-  permit: (yes: boolean) => void;
-  change: (source: Source) => void;
+  change: (next: Source) => void;
 }) {
-  const patch = (next: object) => change({ ...source, ...next } as Source);
+  if (s.kind === "search")
+    return (
+      <>
+        <Lines
+          label="Search queries, one per line"
+          rows={s.queries}
+          change={(queries) => change({ ...s, queries })}
+        />
+        <small>
+          Leave blank to search the first eight clues. Include any
+          counterqueries here.
+        </small>
+        <Lines
+          label="Excluded domains, one per line"
+          rows={s.exclude}
+          change={(exclude) => change({ ...s, exclude })}
+        />
+        <label>
+          Results per query
+          <input
+            type="number"
+            min={1}
+            max={10}
+            value={s.results}
+            onChange={(e) => change({ ...s, results: +e.target.value })}
+          />
+        </label>
+        <label>
+          Result pages to read
+          <input
+            type="number"
+            min={0}
+            max={40}
+            value={s.read}
+            onChange={(e) => change({ ...s, read: +e.target.value })}
+          />
+        </label>
+      </>
+    );
+  if (s.kind === "website")
+    return (
+      <>
+        <Lines
+          label="Website addresses, one per line"
+          rows={s.seeds}
+          change={(seeds) => change({ ...s, seeds })}
+        />
+        <label>
+          Allowed path prefix
+          <input
+            value={s.path}
+            onChange={(e) => change({ ...s, path: e.target.value })}
+          />
+        </label>
+        <label>
+          Page limit
+          <input
+            type="number"
+            min={1}
+            max={50}
+            value={s.pages}
+            onChange={(e) => change({ ...s, pages: +e.target.value })}
+          />
+        </label>
+        <label>
+          Link depth
+          <input
+            type="number"
+            min={0}
+            max={3}
+            value={s.depth}
+            onChange={(e) => change({ ...s, depth: +e.target.value })}
+          />
+        </label>
+        <small>Reads stay on these sites and respect robots.txt.</small>
+      </>
+    );
+  return null;
+}
+
+function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
+  const [events, setEvents] = useState<IngestEvent[]>([]);
+  const after = useRef(0);
+  const [data, setData] = useState<Evidence>();
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  // The parent refreshes the run while it is active. Request only new events.
+  useEffect(() => {
+    let cancelled = false;
+    call<IngestEvent[]>("events", { run: run.id, after: after.current })
+      .then((chunk) => {
+        if (cancelled || !chunk.length) return;
+        after.current = chunk[chunk.length - 1].id;
+        setEvents((previous) => [...previous, ...chunk]);
+      })
+      .catch(() => {
+        if (!cancelled) setError("Could not load run history.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [run, reload]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setError("");
+    setData(undefined);
+    if (active(run)) return;
+    call<Evidence>("evidence", { run: run.id })
+      .then((result) => {
+        if (!cancelled) setData(result);
+      })
+      .catch(() => {
+        if (!cancelled) setError("Could not load saved evidence.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [run.id, run.epoch, run.status, reload]);
+
+  const branches = run.branches.filter((b) => b.run === run.id);
+  const summary = summarizeCoverage({ ...run, branches });
+  const coverage = config.sources.map((source) => {
+    const branch = branches.find((b) => b.source === source.id);
+    const receipt = summary.sources.find((s) => s.source === source.id);
+    if (!branch || !receipt) return { source, status: "unknown" };
+    const { state } = branch;
+    if (state.status === "complete") {
+      const unfinished =
+        source.kind === "search" &&
+        state.cursor < searchQueries(config, source).length;
+      return {
+        source,
+        branch,
+        status: unfinished ? "unfinished" : receipt.coverage,
+        reason: receipt.reason,
+      };
+    }
+    const status =
+      state.status === "open" && run.status === "stopped"
+        ? "stopped unfinished"
+        : state.status;
+    return { source, branch, status, reason: state.issue };
+  });
+  const gaps = coverage.filter((c) => c.status !== "complete").length;
   return (
     <>
-      <small>{connectors[source.kind].access}</small>
-      <label className="grant">
-        <input
-          type="checkbox"
-          checked={allowed}
-          onChange={(e) => permit(e.target.checked)}
-        />
-        Allow this source for the next run
-      </label>
-      {source.kind === "search" && (
-        <>
-          <label>
-            Search queries, one per line
-            <textarea
-              value={source.queries.join("\n")}
-              onChange={(e) => patch({ queries: lines(e.target.value) })}
-            />
-          </label>
-          <label>
-            Results per query
-            <input
-              type="number"
-              min={1}
-              max={10}
-              value={source.results}
-              onChange={(e) => patch({ results: +e.target.value })}
-            />
-          </label>
-          <label>
-            Result pages to read
-            <input
-              type="number"
-              min={0}
-              max={40}
-              value={source.read}
-              onChange={(e) => patch({ read: +e.target.value })}
-            />
-          </label>
-          <small>
-            context.dev free access is real but rate-limited. A failed search
-            remains a visible source gap.
-          </small>
-        </>
+      <h2>Source coverage</h2>
+      <p>
+        {run.documents} saved documents · {gaps} of {coverage.length} sources
+        incomplete
+      </p>
+      {gaps > 0 ? (
+        <p>Coverage is incomplete. Missing evidence remains unknown.</p>
+      ) : (
+        run.status === "complete" &&
+        run.documents === 0 && (
+          <p>No documents observed within these queries and limits.</p>
+        )
       )}
-      {source.kind === "website" && (
-        <>
-          <label>
-            Approved websites, one per line
-            <textarea
-              value={source.seeds.join("\n")}
-              onChange={(e) => patch({ seeds: lines(e.target.value) })}
-            />
-          </label>
-          <label>
-            Page limit
-            <input
-              type="number"
-              min={1}
-              max={50}
-              value={source.pages}
-              onChange={(e) => patch({ pages: +e.target.value })}
-            />
-          </label>
-          <label>
-            Link depth
-            <input
-              type="number"
-              min={0}
-              max={3}
-              value={source.depth}
-              onChange={(e) => patch({ depth: +e.target.value })}
-            />
-          </label>
-          <small>
-            The crawler stays on these sites, checks robots.txt and blocks
-            private network addresses.
-          </small>
-        </>
+      <div className="coverage">
+        {coverage.map(({ source, branch, status, reason }) => {
+          const state = branch?.state;
+          const documents = data?.documents.filter(
+            (d) => d.source === source.id,
+          );
+          return (
+            <article
+              className="surface"
+              key={source.id}
+              aria-label={source.id + " coverage"}
+            >
+              <div className="line wrap">
+                <b>{source.id}</b>
+                <span className="pill">{status}</span>
+              </div>
+              {branch && state && (
+                <>
+                  <p>
+                    {branch.requests} requests this attempt · {state.fetched}{" "}
+                    fetched · {documents?.length ?? "…"} saved
+                  </p>
+                  {reason && <p>{reason}</p>}
+                  {status === "not allowed" && (
+                    <p>Allow this source in a new run to check it.</p>
+                  )}
+                  {status === "disconnected" && <p>Source unavailable</p>}
+                  {status === "limited" && (
+                    <p>Only part of this scope was checked.</p>
+                  )}
+                  {status === "failed" && (
+                    <p>Review the source and its limits before retrying.</p>
+                  )}
+                  {state.remote?.submitted && !state.remote.runId && (
+                    <p>
+                      Unknown charge · hold for reconciliation. Retry disabled.
+                    </p>
+                  )}
+                  <small>
+                    {keyless(source)
+                      ? "Keyless · paid calls disabled"
+                      : "Account access disabled · billed cost unknown"}
+                    {state.usd != null && " · recorded USD " + state.usd}
+                    {state.credits != null &&
+                      state.credits > 0 &&
+                      " · reported credits " + state.credits}
+                  </small>
+                  <small>
+                    Cursor {state.cursor} · {missedCount(state)} missed ·{" "}
+                    {state.queue.length + (state.results?.length ?? 0)} queued ·{" "}
+                    {state.outside} outside scope
+                  </small>
+                </>
+              )}
+              <details>
+                <summary>Scope · {connectors[source.kind].title}</summary>
+                <Scope source={source} config={config} />
+                {state &&
+                  Object.entries(state.skipped).map(([reason, count]) => (
+                    <p key={reason}>
+                      {count} skipped · {reason}
+                    </p>
+                  ))}
+              </details>
+            </article>
+          );
+        })}
+      </div>
+      {error && (
+        <div role="alert">
+          {error}
+          <button onClick={() => setReload(reload + 1)}>
+            Reload saved data
+          </button>
+        </div>
       )}
-      {source.kind === "registry" && (
-        <p>Companies House needs its server key and explicit run permission.</p>
+      {events.length > 0 && (
+        <details>
+          <summary>Run history · {events.length} events</summary>
+          {events.map((event) => (
+            <div className="line wrap event" key={event.id}>
+              {event.label}
+              <small>
+                {event.source ?? "run"} · {event.at}
+              </small>
+            </div>
+          ))}
+        </details>
       )}
-      {source.kind === "monid" && (
-        <p>Monid stays disconnected until its server key and USD cap exist.</p>
+      {data && !active(run) && data.documents.length > 0 && (
+        <SavedEvidence data={data} />
       )}
     </>
   );
 }
 
-function Evidence({
-  data,
-  detail,
-  close,
-  open,
-  back,
-}: {
-  data: Evidence;
-  detail?: DocumentDetail;
-  close: () => void;
-  open: (id: number) => void;
-  back: () => void;
-}) {
-  const [tab, setTab] = useState<"firms" | "documents" | "companies">("firms");
+function SourceLink({ url, title }: { url: string; title?: string }) {
+  return webUrl(url) ? (
+    <a href={url} rel="noreferrer" target="_blank">
+      {title || url}
+    </a>
+  ) : (
+    <span>{url}</span>
+  );
+}
+
+function SavedEvidence({ data }: { data: Evidence }) {
+  const [tab, setTab] = useState(data.firms.length ? "Sites" : "Documents");
+  const [selected, setSelected] = useState<DocumentRow>();
+  const pages = new Map<string, DocumentRow[]>();
+  for (const doc of data.documents) {
+    if (doc.kind !== "page") continue;
+    const site = webUrl(doc.url)?.hostname.replace(/^www\./, "");
+    if (!site) continue;
+    const group = pages.get(site) ?? [];
+    group.push(doc);
+    pages.set(site, group);
+  }
+  const byId = new Map(data.documents.map((doc) => [doc.id, doc]));
+  const tabs = {
+    Sites: data.firms.length,
+    Documents: data.documents.length,
+    "Company numbers": data.companies.length,
+  };
   return (
-    <dialog open className="evidence-dialog">
-      <div className="line">
-        {detail && (
-          <button onClick={back}>
-            <ArrowLeft size={14} /> Evidence
+    <section className="saved-evidence">
+      <h2>Saved evidence</h2>
+      <p>
+        Sites group pages by hostname. Printed company numbers are unverified.
+        Public clues cannot confirm an internal workflow.
+      </p>
+      <div className="line wrap">
+        {Object.entries(tabs).map(([name, count]) => (
+          <button
+            key={name}
+            aria-pressed={tab === name}
+            onClick={() => setTab(name)}
+          >
+            {name} · {count}
           </button>
-        )}
-        <h2>{detail?.title ?? "Collected evidence"}</h2>
-        <button className="push" onClick={close}>
+        ))}
+      </div>
+      {tab === "Sites" &&
+        data.firms
+          .slice()
+          .sort((a, b) => a.site.localeCompare(b.site))
+          .map((firm) => {
+            const docs = pages.get(firm.site) ?? [];
+            return (
+              <article
+                key={firm.site}
+                className="surface"
+                aria-label={firm.site}
+              >
+                <strong>{firm.site}</strong>
+                <p>
+                  Unverified numbers · {firm.numbers.join(", ") || "unknown"}
+                </p>
+                <div className="passages">
+                  {(["for", "against"] as const).map((stance) => {
+                    const matches = docs.flatMap((doc) =>
+                      doc.mentions
+                        .filter((m) => m.stance === stance)
+                        .map((mention) => ({ doc, mention })),
+                    );
+                    return (
+                      <div key={stance}>
+                        <b>
+                          {stance === "for"
+                            ? "Possible support"
+                            : "Contrary evidence"}
+                        </b>
+                        {matches.length === 0 && (
+                          <p>Unknown · no flagged passage</p>
+                        )}
+                        {matches.map(({ doc, mention }, i) => (
+                          <button key={i} onClick={() => setSelected(doc)}>
+                            “{mention.excerpt}”
+                            <small>
+                              {mention.clue} · {doc.title} · #{doc.id}
+                            </small>
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })}
+                </div>
+                <details>
+                  <summary>All saved pages · {docs.length}</summary>
+                  {docs.map((d) => (
+                    <button key={d.id} onClick={() => setSelected(d)}>
+                      #{d.id} · {d.title}
+                    </button>
+                  ))}
+                </details>
+              </article>
+            );
+          })}
+      {tab === "Documents" &&
+        data.documents.map((doc) => (
+          <button
+            className="surface"
+            key={doc.id}
+            onClick={() => setSelected(doc)}
+          >
+            #{doc.id} · {doc.title}
+            <small>
+              {doc.source} ·{" "}
+              {doc.kind === "result" ? "search result only" : doc.kind} ·{" "}
+              {doc.url}
+            </small>
+          </button>
+        ))}
+      {tab === "Company numbers" &&
+        data.companies.map((c) => {
+          const doc = byId.get(c.document);
+          return (
+            <button
+              className="surface"
+              key={c.number}
+              disabled={!doc}
+              onClick={() => setSelected(doc)}
+            >
+              {c.number} · {c.name} ·{" "}
+              {c.basis === "register"
+                ? "registry record"
+                : "unverified number on page"}
+              <small>
+                {c.excerpt} · #{c.document}
+              </small>
+            </button>
+          );
+        })}
+      {selected && (
+        <DocumentDialog row={selected} close={() => setSelected(undefined)} />
+      )}
+    </section>
+  );
+}
+
+function DocumentDialog({
+  row,
+  close,
+}: {
+  row: DocumentRow;
+  close: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [detail, setDetail] = useState<DocumentDetail>();
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    let cancelled = false;
+    call<DocumentDetail>("document", { id: row.id })
+      .then((doc) => {
+        if (cancelled) return;
+        if (
+          doc.id !== row.id ||
+          doc.hash !== row.hash ||
+          doc.source !== row.source ||
+          doc.url !== row.url
+        )
+          setError(true);
+        else setDetail(doc);
+      })
+      .catch(() => {
+        if (!cancelled) setError(true);
+      });
+    return () => {
+      cancelled = true;
+      node.close();
+    };
+  }, [row]);
+  return (
+    <dialog
+      className="document"
+      ref={dialog}
+      aria-labelledby="document-title"
+      onClose={close}
+    >
+      <div className="line wrap">
+        <h2 id="document-title">
+          #{row.id} · {row.title}
+        </h2>
+        <button className="push" onClick={() => dialog.current?.close()}>
           Close
         </button>
       </div>
-      {detail ? (
-        <section className="document">
+      {error ? (
+        <p role="alert">
+          Could not verify this saved document. Close and reopen it to retry.
+        </p>
+      ) : !detail ? (
+        <p role="status">Opening saved document…</p>
+      ) : (
+        <>
+          <SourceLink url={detail.url} />
           <p>
-            <a href={detail.url} target="_blank">
-              {detail.url} <ExternalLink size={12} />
-            </a>
+            {detail.source} · {detail.origin} ·{" "}
+            {detail.kind === "result" ? "search result only" : detail.kind} ·{" "}
+            {detail.change}
           </p>
-          <small>
-            Published {detail.dated ?? "unknown"} · observed {detail.observed} ·
-            {detail.origin} · {detail.change}
-          </small>
+          <p>
+            Source date · {detail.dated ?? "unknown"}{" "}
+            {detail.dateBasis && "(" + detail.dateBasis + ")"}
+          </p>
+          <p>Observed · {detail.observed}</p>
+          <small>Raw SHA-256 · {detail.hash}</small>
           {detail.mentions.map((m, i) => (
             <blockquote key={i}>
               <b>
-                {m.stance === "for" ? "Possible evidence" : "Evidence against"}:{" "}
-                {m.clue}
+                {m.stance === "for" ? "Possible support" : "Contrary evidence"}{" "}
+                · {m.clue}
               </b>
-              <br />“{m.excerpt}”
+              <p>“{m.excerpt}”</p>
             </blockquote>
           ))}
+          <details>
+            <summary>Source receipt</summary>
+            <pre>{JSON.stringify(detail.receipt, null, 2)}</pre>
+          </details>
+          <details>
+            <summary>Raw preview · up to 200,000 characters</summary>
+            <pre>{detail.raw}</pre>
+          </details>
+          <h3>Saved text</h3>
           <pre>{detail.text}</pre>
-        </section>
-      ) : (
-        <>
-          <div className="line tabs">
-            <button
-              aria-pressed={tab === "firms"}
-              onClick={() => setTab("firms")}
-            >
-              Firms · {data.firms.length}
-            </button>
-            <button
-              aria-pressed={tab === "documents"}
-              onClick={() => setTab("documents")}
-            >
-              Documents · {data.documents.length}
-            </button>
-            <button
-              aria-pressed={tab === "companies"}
-              onClick={() => setTab("companies")}
-            >
-              Company numbers · {data.companies.length}
-            </button>
-          </div>
-          <div className="tablebox evidence-table">
-            <table>
-              <thead>
-                <tr>
-                  {tab === "firms" ? (
-                    <>
-                      <th>Firm</th>
-                      <th>Pages</th>
-                      <th>Possible evidence</th>
-                      <th>Against</th>
-                      <th>Number on page</th>
-                    </>
-                  ) : tab === "documents" ? (
-                    <>
-                      <th>Document</th>
-                      <th>Source</th>
-                      <th>Published</th>
-                      <th>Clues</th>
-                      <th>Observed</th>
-                    </>
-                  ) : (
-                    <>
-                      <th>Company</th>
-                      <th>Number</th>
-                      <th>Basis</th>
-                      <th>Evidence</th>
-                    </>
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {tab === "firms" &&
-                  data.firms.map((f) => (
-                    <tr key={f.site}>
-                      <td>{f.site}</td>
-                      <td>{f.documents}</td>
-                      <td>
-                        {f.support.map((m) => (
-                          <button
-                            key={m.document + m.clue}
-                            onClick={() => open(m.document)}
-                          >
-                            {m.clue}
-                          </button>
-                        ))}
-                      </td>
-                      <td>
-                        {f.against.map((m) => (
-                          <button
-                            key={m.document + m.clue}
-                            onClick={() => open(m.document)}
-                          >
-                            {m.clue}
-                          </button>
-                        ))}
-                      </td>
-                      <td>{f.numbers.join(", ") || "unknown"}</td>
-                    </tr>
-                  ))}
-                {tab === "documents" &&
-                  data.documents.map((d) => (
-                    <tr key={d.id}>
-                      <td>
-                        <button onClick={() => open(d.id)}>{d.title}</button>
-                      </td>
-                      <td>{d.source}</td>
-                      <td>{d.dated ?? "unknown"}</td>
-                      <td>{d.mentions.length}</td>
-                      <td>{d.observed}</td>
-                    </tr>
-                  ))}
-                {tab === "companies" &&
-                  data.companies.map((c) => (
-                    <tr key={c.number + c.document}>
-                      <td>{c.name}</td>
-                      <td>{c.number}</td>
-                      <td>{c.basis}</td>
-                      <td>
-                        <button onClick={() => open(c.document)}>Open</button>
-                      </td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          </div>
         </>
       )}
     </dialog>
