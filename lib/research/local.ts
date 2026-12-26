@@ -36,6 +36,15 @@ const formats = {
 const negative =
   /n['’]t\b|\b(no|not|never|without|cannot|neither|nor|unable to)\b/i;
 
+function requiresAbstention(text: string) {
+  return (
+    negative.test(text) ||
+    /[?]|\b(if|unless|could|would|may|might|should|will|can)\b/i.test(text) ||
+    !/\S\s+\S/.test(text.slice(text.indexOf(" ") + 1)) ||
+    !text.includes(" ")
+  );
+}
+
 export function workflowProposal(quote: Passage, output: unknown) {
   const { actor, action } = step.parse(output);
   const text = quote.excerpt.trim().replace(/[.!]$/, "");
@@ -44,8 +53,7 @@ export function workflowProposal(quote: Passage, output: unknown) {
     !actor.trim() ||
     !/\S\s+\S/.test(action) ||
     actor + " " + action !== text ||
-    negative.test(text) ||
-    /[?]|\b(if|unless|could|would|may|might|should|will|can)\b/i.test(text)
+    requiresAbstention(text)
   )
     return {
       state: "unknown",
@@ -160,10 +168,11 @@ export function fitsWorkflowCheck(
   const sentence = quote.trim().replace(/[.!]$/, "");
   return (
     localPrompt("reader", accountName, publisher, context, quote).fits &&
-    localPrompt("verifier", accountName, publisher, context, quote, {
-      actor: "",
-      action: sentence.replace(" ", ""),
-    }).fits
+    (requiresAbstention(sentence) ||
+      localPrompt("verifier", accountName, publisher, context, quote, {
+        actor: "",
+        action: sentence.replace(" ", ""),
+      }).fits)
   );
 }
 
