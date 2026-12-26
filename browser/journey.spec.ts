@@ -126,6 +126,50 @@ test("market to saved evidence, nested rule, replay and frozen input comparison"
   await btn("Close").press("Enter");
   expect(errors).toEqual([]);
 });
+test("a hold keeps the current source page and clamps an emptied review page", async ({
+  page,
+}) => {
+  const btn = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.goto("/");
+  await expect(page.getByText("Opening workspace…")).toHaveCount(0);
+  if (!(await btn("Add card").count()))
+    await page.getByLabel("Saved workflows").selectOption("0");
+  await btn("Add card").click();
+  await page.getByRole("button", { name: /Discover companies/ }).click();
+  await page.getByLabel("Workflow name").fill("Hold queue");
+  const rows = Array.from(
+    { length: 52 },
+    (_, i) =>
+      `Test firm ${100 + i},GB,,64191,active,test:${i},2025-01-01T00:00:00Z`,
+  );
+  await page
+    .getByLabel("Upload CSV")
+    .setInputFiles({
+      name: "holds.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from([header, ...rows].join("\n")),
+    });
+  await btn("Run").click();
+  await expect(page.getByText(/Run \d+ · complete/)).toBeVisible();
+  await btn("View results").click();
+  await btn("Source rows").click();
+  const hold = async () => {
+    await btn("Next").click();
+    await page.locator("tbody button").first().click();
+    await page.getByLabel(/Review note/).fill("No company number");
+    await btn("Record hold").click();
+    await expect(page.getByText(/Held.*No company number/)).toBeVisible();
+    await btn("Rows").click();
+  };
+  await hold();
+  await expect(page.locator("tbody tr")).toHaveCount(2);
+  await btn("Which need review?").click();
+  await page.locator(".bar").click();
+  await hold();
+  await expect(page.locator("tbody tr")).toHaveCount(50);
+  await expect(btn("Previous")).toBeDisabled();
+});
+
 test("bulk import, checkpoint, stop and reprocess", async ({ page }, info) => {
   await page.goto("/");
   const btn = (name: string) => page.getByRole("button", { name, exact: true });

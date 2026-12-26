@@ -27,7 +27,7 @@ export function Sheet({
     runs.find((r) => r.id < run.id && r.dest === run.dest)?.id ?? 0,
   );
   const [filter, setFilter] = useState<Filter>({ q: "", sic: "" }),
-    [page, setPage] = useState(0),
+    [requestedPage, setPage] = useState(0),
     [sort, setSort] = useState("company_name");
   const [selected, select] = useState<Evidence>(),
     [error, fail] = useState(""),
@@ -119,6 +119,10 @@ export function Sheet({
         return Number.isNaN(y) ? -1 : x - y;
       });
   }, [changes, records, filter, mode, bar, sort]);
+  const page = Math.min(
+    requestedPage,
+    Math.max(0, Math.ceil(rows.length / 50) - 1),
+  );
   async function ask(question: string) {
     const seq = ++sequence.current;
     try {
@@ -386,7 +390,6 @@ export function Sheet({
                           : b;
                       drill((b) => b && removeHeld(b));
                       setBars((bars) => bars?.map(removeHeld));
-                      setPage(0);
                       setRecords((prev) =>
                         prev.map((r) => (r.id === next.id ? next : r)),
                       );
