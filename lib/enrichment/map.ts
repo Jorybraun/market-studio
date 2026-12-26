@@ -72,6 +72,10 @@ const role = z.strictObject({
   team: businessText.optional(),
 });
 
+export function roleItemKey(urlHash: string, fields: z.infer<typeof role>) {
+  return "role:" + digest([urlHash, fields.title, fields.team]);
+}
+
 function record(doc: DocumentDetail) {
   if (doc.kind !== "record" || doc.raw.length > 200000)
     throw Error("Expected bounded record");
@@ -111,7 +115,7 @@ function projection(doc: DocumentDetail, permission: Grant) {
     // forward a person's name, contact, profile URL, title metadata or prose.
     const fields = role.parse(record(doc));
     return {
-      itemKey: digest(doc.url),
+      itemKey: roleItemKey(digest(doc.url), fields),
       value: { type: "role" as const, ...fields },
     };
   }

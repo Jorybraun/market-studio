@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { digest } from "../../lib/enrichment/map";
 import type { DocumentDetail } from "../../lib/ingest/plan";
 import {
   asOf,
@@ -335,6 +336,43 @@ it("enrichment_person_role_requires_public_business_purpose", async () => {
     /contact@|7123|Manager|https:|original/,
   );
 });
+
+it.each(["current", "legacy"])(
+  "tracks each role on a shared page across reordered reads with %s history",
+  async (history) => {
+    const input = plan(source("role", "monid"));
+    const { gateway } = fixture(input, async ({ scope }) => {
+      if (scope.runId === input.runId)
+        return page(
+          record("role", 1, { title: "Analyst", team: "Research" }),
+          record("role", 2, { title: "Analyst", team: "Operations" }),
+          record("role", 3, { title: "Team Lead", team: "Research" }),
+        );
+      return page(
+        record("role", 4, { title: "Team  Lead", team: "Research" }),
+        record("role", 5, { title: "Analyst", team: "Operations" }),
+        record("role", 6, { title: "Analyst", team: "Research" }),
+      );
+    });
+    const [first] = await enrich(input, gateway);
+    if (history === "legacy") {
+      for (const field of first.observations)
+        field.itemKey = digest("https://example.test/acme");
+    }
+    const [second] = await enrich(
+      { ...input, runId: "run-2" },
+      gateway,
+      [],
+      first.observations,
+    );
+    expect(second.observations.map((o) => o.change)).toEqual([
+      "unchanged",
+      "unchanged",
+      "unchanged",
+    ]);
+    expect(new Set(second.observations.map((o) => o.itemKey)).size).toBe(3);
+  },
+);
 
 it("enrichment_second_run_marks_changed_and_unchanged", async () => {
   const input = plan(source("jobs", "monid"));

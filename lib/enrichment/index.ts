@@ -10,7 +10,7 @@ import {
   type ReadSource,
   type Scope,
 } from "./contracts";
-import { digest, mapCoverage, mapDocument } from "./map";
+import { digest, mapCoverage, mapDocument, roleItemKey } from "./map";
 
 export { enrichmentPlan, grant } from "./contracts";
 export type {
@@ -115,12 +115,17 @@ function group(plan: EnrichmentPlan, journal: readonly Receipt[]) {
 }
 
 function fieldKey(field: Observation) {
+  // Older role receipts stored only the URL digest. Match them without rewriting history.
+  const itemKey =
+    field.value.type === "role" && !field.itemKey.startsWith("role:")
+      ? roleItemKey(field.itemKey, field.value)
+      : field.itemKey;
   return JSON.stringify([
     field.accountId,
     field.sourceId,
     field.field,
     field.fieldRevision,
-    field.itemKey,
+    itemKey,
     field.origin,
   ]);
 }
