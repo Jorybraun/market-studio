@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "id": "discover",
+  "revision": 1,
+  "kind": "workflow",
+  "name": "Discover companies",
+  "input": "MarketSpec/v1",
+  "output": "DiscoveryReceipt/v1",
+  "child": {
+    "id": "registry_import",
+    "revision": 1
+  },
+  "entry": "market",
+  "nodes": [
+    {
+      "id": "market",
+      "operation": "market.bind",
+      "revision": 1,
+      "exits": {
+        "pass": "read",
+        "fail": "stop"
+      }
+    },
+    {
+      "id": "read",
+      "operation": "source.read",
+      "revision": 1,
+      "exits": {
+        "pass": "match",
+        "fail": "stop"
+      }
+    },
+    {
+      "id": "match",
+      "operation": "account.match",
+      "revision": 1,
+      "exits": {
+        "pass": "check",
+        "unknown": "review",
+        "fail": "stop"
+      }
+    },
+    {
+      "id": "check",
+      "operation": "evidence.check",
+      "revision": 1,
+      "exits": {
+        "pass": "commit",
+        "unknown": "review",
+        "fail": "stop"
+      }
+    },
+    {
+      "id": "commit",
+      "operation": "list.commitReviewed",
+      "revision": 1,
+      "exits": {
+        "pass": "done",
+        "fail": "stop"
+      }
+    },
+    {
+      "id": "review",
+      "operation": "review.identity",
+      "revision": 1,
+      "exits": {
+        "done": "done",
+        "stop": "stop"
+      }
+    },
+    {
+      "id": "stop",
+      "operation": "exit.stop",
+      "revision": 1,
+      "exits": {}
+    },
+    {
+      "id": "done",
+      "operation": "exit.done",
+      "revision": 1,
+      "exits": {}
+    }
+  ],
+  "tools": [
+    "registry.search",
+    "csv.read",
+    "companies.preview",
+    "companies.commitReviewed"
+  ],
+  "limits": {
+    "attempts": 3,
+    "paidCalls": 0,
+    "pageRows": 100
+  },
+  "evals": [
+    "scope",
+    "identity",
+    "lineage",
+    "restart",
+    "child_isolation"
+  ]
+}

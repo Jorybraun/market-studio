@@ -1,0 +1,29 @@
+# Market Studio · Discover companies
+
+This standalone local app needs Node.js 24 (tested on 24.16) and npm. In the directory containing package.json, run:
+
+    npm run studio
+
+This installs the pinned dependencies from the npm registry, builds, and serves on loopback port 4180. Use the address printed by Next. On subsequent launches with the same build use `npm start`. Use one process per workspace. No other app, model or registry credentials are required. Do not expose this single-operator workspace on the network.
+
+## First run
+
+1. Choose **Add card → Discover companies**. Keep CSV, Banks (64191) and Deep coal mines (05101). The two industries are examples, not recommendations.
+2. Choose the fictional CSV from the handoff. Preview is bounded to 25 input records and does not add accounts. Run saves a revision and processes the input. Step handles one page; edit the batch size on Read source to pause between pages.
+3. Open results. Accounts is the set accepted in this run; Source rows includes every disposition. For an unresolved row, record a hold or submit a single corrected CSV row with a reason. A correction is a separate run, not an edit. Use a new import for subsequent corrections.
+4. Replay reads the journal. After exiting, select Config, reuse the frozen CSV, remove Banks and run again. Compare shows who left the run view. Saved list is cumulative by destination, including only committed pages when stopped; leaving a view does not delete a company. Use a new destination for independent lists. Use the history selector to reopen earlier runs.
+5. Open workflow to inspect routes or insert a typed segment. Notes are documentation, not executable prompts. Import/export JSON from Config. The schema at /schema documents structure; runtime checks also enforce routes, permissions and valid SIC codes.
+
+CSV: preserve text and leading zeroes. Use ISO 8601 timestamps with offsets. Use semicolons between multiple SICs. Optional region is matched by case-insensitive substring, not geocoding. Use registration_number or company_number; select an explicit mapping if both occur. Limits: 12 MB, 50,000 rows. For real files, inspect Preview before Run. Registration number syntax is a screen, not proof of existence.
+
+## Storage and backup
+
+The default database is .studio/workspace.sqlite3 in this directory. STUDIO_DIRECTORY selects another directory. Pause any active run and stop the process before copying the whole directory, including any SQLite sidecars, to private storage. Restore into a fresh directory and point STUDIO_DIRECTORY at it before starting; keep the prior copy. Running jobs resume on startup. Browser theme and saved filters live separately in local storage. Never commit the database or operator exports.
+
+## Evidence boundary
+
+Local CSV and read-only questions work without AI. Eve is not connected. Companies House requires separate authorization, a server-only COMPANIES_HOUSE_KEY and the market checkbox. Preview also makes external requests when that source is enabled. Reads are capped at 1,000 records per SIC; result counts are not TAM. The [SIC catalogue](https://resources.companieshouse.gov.uk/sic/) is bundled. There is no score, outreach, scheduled agent or deployment.
+
+## Repeat verification
+
+After installation: `npm run check`, `npm test`, `npm audit`. For browser tests run `npx playwright install chromium` if needed, then `npm run build` and `npm run browser`. Stop the interactive server before rebuilding. Playwright uses a separate database under .studio/tests and port 4189. It clears the registry key. Screenshots go under test-results.
