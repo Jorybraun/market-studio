@@ -460,6 +460,7 @@ test("managed planner records its visible model and structured request", async (
         model: "planner-pro",
         response_format: { type: "json_object" },
         reasoning_effort: "high",
+        max_completion_tokens: 2500,
       });
       return new Response(
         JSON.stringify({
@@ -480,8 +481,26 @@ test("managed planner records its visible model and structured request", async (
       planner: "managed-agent-v1",
       plannerModel: "planner-pro",
     });
+    const localWorkflow = await buildWorkflow(
+      "Find UK customs brokers",
+      async () => logistics,
+    );
+    expect(localWorkflow.brief).toMatchObject({ planner: "local-rules-v1" });
+    expect(localWorkflow.brief.plannerModel).toBeUndefined();
   } finally {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
+test("managed planner refuses plaintext provider URLs", async () => {
+  vi.stubEnv("STUDIO_AGENT_BASE_URL", "http://agent.example/v1");
+  vi.stubEnv("STUDIO_AGENT_API_KEY", "test-key");
+  vi.stubEnv("STUDIO_AGENT_MODEL", "planner-pro");
+  try {
+    await expect(buildWorkflow("Find UK customs brokers")).rejects.toThrow(
+      "must use HTTPS",
+    );
+  } finally {
     vi.unstubAllEnvs();
   }
 });

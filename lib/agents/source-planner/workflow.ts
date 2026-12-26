@@ -40,8 +40,11 @@ function provider() {
   if (!baseUrl && !apiKey && !model) return;
   if (!baseUrl || !apiKey || !model)
     throw Error("Configure the agent base URL, API key and model together.");
+  const url = new URL(baseUrl);
+  if (url.protocol !== "https:")
+    throw Error("The agent provider URL must use HTTPS.");
   return {
-    baseUrl: baseUrl.replace(/\/+$/, ""),
+    baseUrl: url.toString().replace(/\/+$/, ""),
     apiKey,
     model,
     reasoning: process.env.STUDIO_AGENT_REASONING || "high",
@@ -74,6 +77,7 @@ async function agentModel(
         ],
         response_format: { type: "json_object" },
         reasoning_effort: configured.reasoning,
+        max_completion_tokens: 2500,
       }),
       signal: AbortSignal.timeout(60000),
     });
@@ -353,9 +357,10 @@ export async function buildWorkflow(
   const catalog = publicCatalog(goal);
   const seller =
     company === undefined ? undefined : companyDescription(company);
+  const managed = !generate && Boolean(provider());
   const model =
     generate ??
-    (provider()
+    (managed
       ? (topic: string) =>
           seller
             ? agentModel(
@@ -406,8 +411,8 @@ export async function buildWorkflow(
       clues,
       against: [p.against],
       reviewQuestion: p.check,
-      planner: model ? "managed-agent-v1" : "local-rules-v1",
-      plannerModel: model ? provider()?.model : undefined,
+      planner: managed ? "managed-agent-v1" : "local-rules-v1",
+      plannerModel: managed ? provider()?.model : undefined,
     },
     sources,
     limits: { attempts: 1, paidCalls: 0 },
