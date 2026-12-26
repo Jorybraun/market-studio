@@ -1,0 +1,185 @@
+import { z } from "zod";
+import { guarded } from "../../../api/guard";
+import { ingest } from "../../../../lib/ingest/worker";
+import { summarizeCoverage } from "../../../../lib/ingest/market";
+import { searchQueries } from "../../../../lib/ingest/plan";
+import { checkedPage, nextCheck, workflowEvidence } from "./evidence";
+import { resolveCompanies } from "../../../../lib/registry/identity";
+
+const selection = {
+  run: z.int().positive(),
+  site: z.string().min(1).max(500),
+};
+const correction = z.strictObject({
+  ...selection,
+  epoch: z.int().positive(),
+  previous: z.int().nonnegative(),
+  note: z.string().trim().min(1).max(2000),
+  assessment: z
+    .strictObject({
+      citation: z.string().regex(/^[a-f0-9]{64}$/),
+      verdict: z.enum(["supported", "contradicted", "unknown"]),
+    })
+    .optional(),
+});
+const request = z.discriminatedUnion("op", [
+  z.strictObject({ op: z.literal("read"), ...selection }),
+  correction.extend({ op: z.literal("review") }),
+]);
+const label = "Site review saved";
+const index = z.strictObject({
+  op: z.literal("reviewIndex"),
+  run: selection.run,
+  epoch: correction.shape.epoch,
+});
+function reviewedSites(input: z.infer<typeof index>) {
+  const store = ingest();
+  const snapshot = store.run(input.run);
+  if (
+    snapshot.epoch !== input.epoch ||
+    ["running", "stepping"].includes(snapshot.status)
+  )
+    throw Error();
+  const sites = new Set<string>();
+  for (const event of store.events(input.run, 0)) {
+    if (event.label !== label) continue;
+    const review = correction.parse(JSON.parse(event.detail));
+    if (review.epoch === snapshot.epoch && review.run === snapshot.id)
+      sites.add(review.site);
+  }
+  return [...sites];
+}
+
+function packet(input: z.infer<typeof request>) {
+  const store = ingest();
+  const { run, site } = input;
+  const snapshot = store.run(run);
+  if (["running", "stepping"].includes(snapshot.status)) throw Error();
+  const plan = store.version(snapshot.version);
+  const pages = store
+    .documents(run)
+    .filter((d) => d.kind === "page" && store.site(d.url) === site);
+  if (!pages.length) throw Error();
+  const evidence = workflowEvidence(
+    pages.map((page) => checkedPage(store.s, run, page)),
+  );
+  const pageIds = new Set(pages.map((p) => p.id));
+  const identities = resolveCompanies(
+    store
+      .companies(run)
+      .filter((c) => c.basis === "number on page" && pageIds.has(c.document)),
+  );
+  const events = store.events(run, 0);
+  const start = events.find((e) => e.label === "Run started");
+  const revisions = z
+    .record(z.string(), z.int().positive())
+    .optional()
+    .parse(start && JSON.parse(start.detail).connectors);
+  const history = events
+    .filter((e) => e.label === label)
+    .map((e) => ({
+      ...correction.parse(JSON.parse(e.detail)),
+      id: e.id,
+      at: e.at,
+    }))
+    .filter((e) => e.site === site && e.run === run);
+  const reviews = history.filter((e) => e.epoch === snapshot.epoch);
+  const branches = store.branches(run);
+  const { sources } = summarizeCoverage({
+    ...snapshot,
+    branches,
+    name: plan.name,
+    revision: plan.revision,
+    created: start?.at ?? "",
+    documents: pages.length,
+  });
+  const coverage = plan.sources.map((s) => {
+    const result = sources.find((r) => r.source === s.id);
+    const scope =
+      s.kind === "search"
+        ? searchQueries(plan, s)
+        : s.kind === "website"
+          ? s.seeds
+          : s.kind === "registry"
+            ? s.sic
+            : [s.provider];
+    const unfinished =
+      s.kind === "search" &&
+      result?.reportedStatus === "complete" &&
+      result.cursor < scope.length;
+    return {
+      source: s.id,
+      scope,
+      connectorRevision: revisions?.[s.id] ?? null,
+      status: unfinished ? "partial" : (result?.coverage ?? "unknown"),
+      gap: unfinished ? "Unfinished queries" : (result?.reason ?? null),
+      requests: result?.requests ?? null,
+      usd: result?.usd ?? null,
+      credits: result?.credits ?? null,
+    };
+  });
+  if (input.op === "review") {
+    const { op: _, ...entry } = input;
+    if (
+      entry.assessment &&
+      !evidence.some((q) => q.id === entry.assessment?.citation)
+    )
+      throw Error();
+    if (
+      entry.epoch !== snapshot.epoch ||
+      entry.previous !== (reviews.at(-1)?.id ?? 0)
+    )
+      return Response.json(
+        { error: "This review changed. Reload before saving." },
+        { status: 409 },
+      );
+    store.event(run, null, label, entry);
+    const event = store.events(run, events.at(-1)?.id ?? 0).at(-1);
+    if (!event) throw Error();
+    reviews.push({ ...entry, id: event.id, at: event.at });
+  }
+  return {
+    run,
+    site,
+    epoch: snapshot.epoch,
+    planRevision: plan.revision,
+    question: plan.brief.question,
+    identity: "unverified",
+    identityChecks: identities.reviews.map(
+      ({ observation }) => observation.company,
+    ),
+    verification:
+      "Saved bytes and text checked. No independent claim verification.",
+    evalDestination: "Local review only",
+    pages,
+    evidence,
+    nextCheck: nextCheck(evidence),
+    coverage,
+    reviews,
+    priorReviews: history.filter((e) => e.epoch !== snapshot.epoch),
+  };
+}
+export type SavedPacket = Exclude<ReturnType<typeof packet>, Response>;
+
+export async function POST(req: Request) {
+  if (!guarded(req, 16000)) return new Response(null, { status: 403 });
+  try {
+    const body = await req.json();
+    if (body?.op === "reviewIndex")
+      return Response.json(reviewedSites(index.parse(body)));
+    const input = request.parse(body);
+    const result =
+      input.op === "review"
+        ? ingest().s.tx(() => packet(input))
+        : packet(input);
+    return result instanceof Response ? result : Response.json(result);
+  } catch {
+    return Response.json(
+      {
+        error:
+          "Could not open or save this review. Check the selected run and site.",
+      },
+      { status: 400 },
+    );
+  }
+}

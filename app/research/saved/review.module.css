@@ -1,0 +1,136 @@
+.review {
+  overflow: auto;
+  background: #f7f8f6;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  color: #1c2d2a;
+}
+.review > div {
+  width: min(100%, 940px);
+  margin-inline: auto;
+  padding: clamp(16px, 4vw, 44px);
+}
+.review header {
+  margin-bottom: 32px;
+}
+.review h1 {
+  margin: 6px 0;
+  font-size: clamp(26px, 4vw, 40px);
+  letter-spacing: -0.04em;
+}
+.review h2,
+.review label {
+  font-weight: 650;
+  font-size: 17px;
+}
+.review h2 {
+  margin: 18px 0 10px;
+}
+.review section h2 {
+  margin: 0;
+}
+.review section,
+.review form {
+  padding: 20px;
+  border-radius: 14px;
+  background: white;
+  border: 1px solid #dce3df;
+  margin: 8px 0;
+}
+.review p {
+  margin: 8px 0;
+}
+.review span,
+.kicker {
+  color: #506660;
+  font-size: 13px;
+}
+.kicker {
+  font-weight: 600;
+}
+.review .question {
+  font-size: 18px;
+  max-width: 64ch;
+  margin-bottom: 22px;
+}
+.review section.decision {
+  border-left: 4px solid #2d7463;
+}
+.decision h2 {
+  font-size: 21px;
+}
+.assessment {
+  margin-bottom: 16px;
+}
+.assessment select {
+  display: block;
+  margin: 8px 0;
+  width: 100%;
+  min-height: 42px;
+  font-size: 15px;
+}
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: 12px;
+}
+.review button {
+  white-space: normal;
+  min-height: 42px;
+}
+.review .quote {
+  display: block;
+  text-align: left;
+  border: none;
+  border-left: 3px solid #30816d;
+  background: #f2f7f5;
+  width: 100%;
+  margin-top: 14px;
+  padding: 14px;
+  font-size: 17px;
+}
+.review .quote:hover {
+  background: #e5eee9;
+}
+.columns section + section .quote {
+  border-color: #b37325;
+  background: #fcf5ea;
+}
+.columns section + section .quote:hover {
+  background: #f7ebd7;
+}
+.quote span {
+  display: block;
+  margin-top: 8px;
+}
+.review textarea {
+  display: block;
+  width: 100%;
+  margin: 12px 0;
+  resize: vertical;
+}
+.review dialog button {
+  position: sticky;
+  top: 0;
+}
+.review dialog {
+  width: min(760px, 95vw);
+  max-height: 90dvh;
+  overflow: auto;
+}
+.review pre {
+  white-space: pre-wrap;
+  font-size: 14px;
+}
+.review dialog::backdrop {
+  background: #18251f60;
+}
+@media (max-width: 700px) {
+  .columns {
+    gap: 0;
+  }
+  .review section,
+  .review form {
+    padding: 14px;
+  }
+}
