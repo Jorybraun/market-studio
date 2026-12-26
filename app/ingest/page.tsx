@@ -229,9 +229,14 @@ export default function DataIngestion() {
       ? "Eve · " + plannerLabel(index.planner, plannerModel)
       : "Drafted by " + draftOrigin(config.brief);
 
-  function build(text: string, existing = index.versions, idea?: IndustryIdea) {
+  function build(
+    text: string,
+    existing = index.versions,
+    idea?: IndustryIdea,
+    model = plannerModel,
+  ) {
     setDrafting(true);
-    setGoal({ text, model: plannerModel });
+    setGoal({ text, model });
     action(async () => {
       try {
         const proposal = plan.parse(
@@ -239,7 +244,7 @@ export default function DataIngestion() {
             goal: text,
             idea,
             company: savedCompany()?.description,
-            model: plannerModel,
+            model,
           }),
         );
         const name = proposal.name;
@@ -267,9 +272,13 @@ export default function DataIngestion() {
       sessionStorage.removeItem("studio:request");
       if (request) {
         try {
-          const { text, idea } = JSON.parse(request);
-          if (typeof text !== "string") throw Error();
-          build(text, next.versions, idea);
+          const { text, idea, model } = JSON.parse(request);
+          if (
+            typeof text !== "string" ||
+            (model !== undefined && typeof model !== "string")
+          )
+            throw Error();
+          build(text, next.versions, idea, model);
           return;
         } catch {
           setError("Could not open that goal. Please enter it again.");

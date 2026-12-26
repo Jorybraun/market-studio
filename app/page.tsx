@@ -31,16 +31,24 @@ import {
 import type { Run, Version, Preview, Event } from "../lib/store";
 import { api, download } from "./client";
 import { Flow, Editor } from "./flow";
+import type { PlannerRuntime } from "../lib/ingest/plan";
 import { Goal } from "./components/research/Goal";
 import { Sheet } from "./results";
-type Index = { versions: Version[]; runs: Run[]; connected: boolean };
+type Index = {
+  versions: Version[];
+  runs: Run[];
+  connected: boolean;
+  planner?: PlannerRuntime;
+};
 const blank: Index = { versions: [], runs: [], connected: false };
 const live = (r?: Run) => r && ["running", "stepping"].includes(r.status);
 const open = (r?: Run) =>
   live(r) || r?.status === "paused" || r?.status === "blocked";
 export default function Studio() {
   const router = useRouter();
-  const [goal, setGoal] = useState("");
+  const [goal, setGoal] = useState<{ text: string; model?: string }>({
+    text: "",
+  });
   const [index, setIndex] = useState(blank),
     [ready, setReady] = useState(false),
     [busy, setBusy] = useState(false);
@@ -624,13 +632,22 @@ export default function Studio() {
               ) : (
                 <>
                   <Goal
-                    value={goal}
-                    change={setGoal}
+                    gateway={
+                      index.planner?.kind === "vercel-ai-gateway"
+                        ? {
+                            workspace: index.planner.model,
+                            model: goal.model,
+                            choose: (model) => setGoal({ ...goal, model }),
+                          }
+                        : undefined
+                    }
+                    value={goal.text}
+                    change={(text) => setGoal({ ...goal, text })}
                     busy={busy}
                     submit={(text, idea) => {
                       sessionStorage.setItem(
                         "studio:request",
-                        JSON.stringify({ text, idea }),
+                        JSON.stringify({ text, idea, model: goal.model }),
                       );
                       router.push("/ingest?new");
                     }}

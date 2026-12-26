@@ -1019,6 +1019,25 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
     ["propose", sol],
     ["propose", undefined],
   ]);
+  await page.route("**/api", (route) =>
+    route.fulfill({
+      json: {
+        versions: [],
+        runs: [],
+        connected: false,
+        planner: { kind: "vercel-ai-gateway", model: luna },
+      },
+    }),
+  );
+  await page.goto("/");
+  await expect(model.locator("option:checked")).toContainText(luna);
+  await model.selectOption(sol);
+  await page
+    .getByLabel("What should we research?")
+    .fill("Find fictional UK trade banks");
+  await button(page, "Build workflow").click();
+  await expect(status).toContainText("Drafted by Vercel AI Gateway · " + sol);
+  expect(requests.at(-1)).toMatchObject({ op: "propose", model: sol });
 });
 
 test("rejected goal stays editable without saving or starting a search", async ({
