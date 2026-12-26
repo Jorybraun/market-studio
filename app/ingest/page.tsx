@@ -200,7 +200,7 @@ export default function DataIngestion() {
   }
   function load(next?: IngestVersion, id = 0) {
     edit(next?.config ?? marketSearch());
-    setMode(!next ? "goal" : "graph");
+    setMode(!next ? "goal" : next.config.brief.planner ? "graph" : "manual");
     select("");
     setGoal(next?.config.brief.question ?? "");
     setVersion(next?.id ?? 0);
