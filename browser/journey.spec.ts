@@ -48,6 +48,12 @@ test("market to saved evidence, nested rule, replay and frozen input comparison"
     "Fictional River",
   );
   await expect(page.locator('option[value="invalid"]')).toHaveCount(0);
+  const sector = page.getByLabel("Sector filter");
+  const options = sector.locator("option");
+  const order = await options.allTextContents();
+  await sector.selectOption({ index: 2 });
+  await expect(options).toHaveText(order);
+  await sector.selectOption("");
   await btn("Companies by sector").click();
   await expect(page.locator(".bar")).toHaveCount(2);
   await shot("list");
