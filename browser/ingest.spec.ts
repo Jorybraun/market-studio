@@ -81,12 +81,12 @@ test("website scope needs a starting address within the allowed path", async ({
   await button(page, "Add website").click();
   const addresses = page.getByLabel(/Website addresses/);
   await addresses.fill(
-    "https://juniper.example/\nhttps://fir.example/services-old",
+    "https://juniper.example/services\nhttps://fir.example/services-old",
   );
   await page.getByLabel("Allowed path prefix").fill("/services/");
   await button(page, "Save plan").click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText(
-    "website1 — Add a website address within /services/",
+    "website1 — Keep every website address within /services/",
   );
   const allow = page.getByLabel("Allow website1 once");
   await expect(allow).toBeDisabled();
