@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { open } from "../lib/ingest/collect";
 import {
@@ -317,7 +318,7 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
   });
   try {
     await newSearch(page, "Keyless workflow");
-    await expect(page.getByText("Local fixture mode")).toBeVisible();
+    await expect(page.getByText("Demo · fictional data")).toBeVisible();
     await page.getByLabel(/Search queries/).fill("UK buy-side");
     await page.getByLabel("Results per query").fill(String(documents.length));
     await button(page, "Add search").click();
@@ -339,6 +340,16 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await button(page, "Step").click();
     await expect(page.getByRole("status")).toContainText("paused");
     await button(page, "Resume").click();
+    const details = button(page, "Search details");
+    const findings = button(page, "Back to findings");
+    await expect(
+      page.getByRole("heading", { name: "Search results" }),
+    ).toBeVisible();
+    await expect(page.getByText(/3 of 3 sources incomplete/)).toBeVisible();
+    await expect(page.getByRole("complementary")).toHaveCount(0);
+    await expect(page.getByLabel("search1 coverage")).toHaveCount(0);
+    await expect(page.locator("details")).toHaveCount(0);
+    await details.click();
     await expect(page.getByLabel("search2 coverage")).toContainText("HTTP 503");
     await expect(page.getByLabel("website1 coverage")).toContainText(
       "not allowed",
@@ -349,7 +360,9 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
       name: "juniper.example",
       exact: true,
     });
-    await expect(firm).toContainText("Unverified numbers · 01234567");
+    await expect(page.getByText(/Run history ·/)).toBeVisible();
+    await findings.click();
+    await expect(firm).toContainText("Our analysts");
     await expect(firm).not.toContainText("Another team");
     await page.screenshot({
       path: test.info().outputPath("fixture-evidence.png"),
@@ -398,15 +411,131 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     const before = calls.slice();
     expect(before).toHaveLength(6);
     await page.reload();
-    await expect(firm).toContainText("01234567");
+    await expect(firm).toContainText("Our analysts");
+    await expect(firm).toContainText("Not reviewed");
+    const openPacket = firm.getByRole("link", { name: "Open research packet" });
+    await openPacket.click();
+    await expect(
+      page.getByRole("heading", { name: "juniper.example" }),
+    ).toBeVisible();
+    await expect(page.getByText(/3 of 3 sources incomplete/)).toBeVisible();
+    await expect(page.getByText(/Another team/)).toHaveCount(0);
+    await expect(page.locator("details,aside")).toHaveCount(0);
+    await page.screenshot({
+      path: test.info().outputPath("site-review-phone.png"),
+    });
+    await expect(page.getByText("Check the contrary evidence")).toBeVisible();
+    await expect(
+      page.getByText(/Claims not independently verified/),
+    ).toBeVisible();
+    const first = page.getByRole("button", { name: /Our analysts/ });
+    await first.focus();
+    await page.keyboard.press("Enter");
+    await expect(dialog).toContainText(documents[0].text);
+    await expect(dialog.locator("mark")).toHaveText(
+      "Our analysts build target lists.",
+    );
+    await page.keyboard.press("Escape");
+    await expect(first).toBeFocused();
+    await page.getByRole("button", { name: /We offer automated/ }).click();
+    await expect(dialog).toContainText(documents[1].text);
+    await button(page, "Close").click();
+    const note = page.getByLabel("What needs checking next?");
+    const citation = (
+      await page.getByLabel("Review a passage").selectOption({ index: 1 })
+    )[0];
+    await page
+      .getByLabel("Does it support the market question?")
+      .selectOption("supported");
+    await expect(button(page, "Export packet")).toBeDisabled();
+    await note.fill("Confirm which steps are manual.");
+    await button(page, "Save review").click();
+    await expect(page.getByRole("status")).toContainText("Confirm which steps");
+    await note.fill("Check whether list building is automated.");
+    await button(page, "Save review").click();
+    await expect(page.getByRole("status")).toContainText("Check whether");
+    await page.reload();
+    await expect(first).toContainText("Human review: supported");
+    await button(page, "Sources & history").click();
+    await expect(
+      page.getByText("Confirm which steps are manual."),
+    ).toBeVisible();
+    await expect(page.getByText(/HTTP 503/)).toBeVisible();
+    await button(page, "Back to review").click();
+    await page.setViewportSize({ width: 1360, height: 864 });
+    await page.screenshot({ path: test.info().outputPath("site-review.png") });
+    const download = page.waitForEvent("download");
+    await button(page, "Export packet").click();
+    const packet = JSON.parse(
+      await readFile(await (await download).path(), "utf8"),
+    );
+    expect(packet.pages).toHaveLength(2);
+    expect(packet.pages[0].hash).toBe(
+      createHash("sha256").update(documents[0].text).digest("hex"),
+    );
+    expect(packet.reviews[1].previous).toBe(packet.reviews[0].id);
+    expect(packet.reviews[0].assessment).toEqual({
+      citation,
+      verdict: "supported",
+    });
+    expect(packet.evidence).toContainEqual(
+      expect.objectContaining({
+        id: citation,
+        excerpt: "Our analysts build target lists.",
+      }),
+    );
+    const invalid = await page.request.post("/research/saved/packet", {
+      headers: { Origin: new URL(page.url()).origin },
+      data: {
+        op: "review",
+        run: packet.run,
+        epoch: packet.epoch,
+        site: packet.site,
+        previous: packet.reviews[1].id,
+        note: "wrong citation",
+        assessment: { citation: "0".repeat(64), verdict: "supported" },
+      },
+    });
+    expect(invalid.status()).toBe(400);
+    const conflict = await page.request.post("/research/saved/packet", {
+      headers: { Origin: new URL(page.url()).origin },
+      data: {
+        op: "review",
+        run: packet.run,
+        epoch: packet.epoch,
+        site: packet.site,
+        previous: 0,
+        note: "stale",
+      },
+    });
+    expect(conflict.status()).toBe(409);
+    await page.getByRole("link", { name: /Search results/ }).click();
+    await expect(firm).toContainText("Review saved");
+    await expect(firm).toContainText("Our analysts");
     expect(calls).toEqual(before);
     failing = false;
     await button(page, "Retry search2").click();
+    await expect(button(page, "Retry search2")).toHaveCount(0);
+    await details.click();
     await expect(page.getByLabel("search2 coverage")).toContainText(
       "Query exhaustion unverified",
     );
     await expect(page.getByText(/3 of 3 sources incomplete/)).toBeVisible();
-    await expect(firm).toContainText("01234567");
+    await findings.click();
+    await expect(firm).toContainText("Our analysts");
+    await expect(firm).toContainText("Not reviewed");
+    await openPacket.click();
+    await expect(page.getByRole("status")).toContainText(
+      "Check the quoted pages",
+    );
+    await button(page, "Sources & history").click();
+    await expect(page.getByText(/Earlier snapshots/)).toBeVisible();
+    await expect(
+      page.getByText("Check whether list building is automated."),
+    ).toBeVisible();
+    await expect(page.getByText("stale", { exact: true })).toHaveCount(0);
+    await page.getByRole("link", { name: /Search results/ }).click();
+    await expect(firm).toContainText("Our analysts");
     expect(calls).toEqual([...before, "UK jobs"]);
 
     const original = await history(page).inputValue();
@@ -416,22 +545,26 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await button(page, "Save plan").click();
     await allow.check();
     await button(page, "Run").click();
+    await details.click();
     const capped = page.getByLabel("search1 coverage");
     await expect(capped).toContainText("6 saved");
     await expect(capped).toContainText("0 queued");
     await expect(capped).toContainText("partial");
     await expect(capped).toContainText("Query exhaustion unverified");
     await expect(page.getByText(/1 of 1 sources incomplete/)).toBeVisible();
-    await expect(firm).toContainText("01234567");
+    await findings.click();
+    await expect(firm).toContainText("Our analysts");
     expect(calls.slice(before.length + 1)).toEqual([
       "UK buy-side",
       ...documents.map((doc) => doc.url),
     ]);
     await history(page).selectOption(original);
+    await details.click();
     await expect(page.getByLabel("website1 coverage")).toContainText(
       "not allowed",
     );
-    await expect(firm).toContainText("01234567");
+    await findings.click();
+    await expect(firm).toContainText("Our analysts");
     expect(calls).toHaveLength(before.length + 5);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -485,11 +618,11 @@ test("stepping keeps history and source scope open for the same run", async ({
     return route.fulfill({ json: { firms: [], companies: [], documents: [] } });
   });
   await page.goto("/ingest");
-  await page.getByText(/Run history ·/).click();
-  const scope = page.locator("details").filter({ hasText: "Scope ·" }).first();
-  await scope.locator("summary").click();
+  await expect(page.getByText(/Run history ·/)).toBeVisible();
+  const scope = page.getByRole("heading", { name: /Scope ·/ }).first();
+  await expect(scope).toBeVisible();
   await button(page, "Step").click();
   await expect(page.getByText("Checkpoint 2", { exact: false })).toBeVisible();
   await expect(page.getByText("Checkpoint 1", { exact: false })).toBeVisible();
-  await expect(scope).toHaveAttribute("open", "");
+  await expect(scope).toBeVisible();
 });

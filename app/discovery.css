@@ -282,6 +282,43 @@ aside,
   background: var(--card);
   padding: 16px;
 }
+.ingestion.results-view {
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--paper);
+}
+.results-view .ingestion-stage {
+  width: min(100%, 980px);
+  margin-inline: auto;
+  font-size: 15px;
+}
+.results-view .market-question {
+  font-size: 18px;
+  max-width: 70ch;
+  margin: 12px 0;
+}
+.results-view .coverage-note {
+  border-left: 3px solid #b67621;
+  padding-left: 10px;
+  font-size: 14px;
+}
+.results-view .saved-evidence article {
+  padding: clamp(16px, 2vw, 24px);
+  margin-bottom: 16px;
+}
+.results-view .saved-evidence strong {
+  font-size: 18px;
+}
+.results-view .saved-evidence small {
+  font: inherit;
+  font-size: 13px;
+}
+.results-view .passages {
+  margin: 18px 0 0;
+}
+.results-view .passages b {
+  font-size: 13px;
+  color: var(--muted);
+}
 .ingestion-stage > .surface {
   margin-top: 18px;
 }
