@@ -151,7 +151,7 @@ function alternative(idea: IndustryIdea) {
   const subject = (idea.clue
     .replace(/\bmanual(ly)?\b/gi, "")
     .trim()
-    .match(/[\p{L}\p{N}]{3,}/gu) ?? [])[0];
+    .match(/[\p{L}\p{N}]{2,}/gu) ?? [])[0];
   const fallback = subject ? "automated " + subject.toLowerCase() : "";
   if (fallback && distinct(fallback)) return fallback;
   throw Error("Choose a distinct competing solution.");
