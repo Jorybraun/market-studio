@@ -407,6 +407,13 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await rules.getByLabel("Variant").selectOption("1");
     await expect(firm).toContainText("Joined · 1 of 2");
     await expect(rules).toContainText("Joined 1");
+    await details.click();
+    await expect(rules).not.toBeVisible();
+    await findings.click();
+    await expect(rules.getByLabel("Baseline")).toHaveValue("2");
+    await expect(rules.getByLabel("Variant")).toHaveValue("1");
+    await expect(rules.getByLabel("Changes only")).toBeChecked();
+    await expect(firm).toContainText("Joined · 1 of 2");
     await expect(
       firm.getByRole("link", { name: documents[0].url }),
     ).toBeVisible();

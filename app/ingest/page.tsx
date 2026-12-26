@@ -1763,19 +1763,20 @@ function RunReport({
           ))}
         </section>
       )}
-      {!showAudit &&
-        run.documents > 0 &&
+      {run.documents > 0 &&
         (data ? (
-          <SavedEvidence
-            key={run.epoch}
-            clues={config.brief.clues}
-            sources={config.sources}
-            data={data}
-            runId={run.id}
-            epoch={run.epoch}
-          />
+          <div hidden={showAudit}>
+            <SavedEvidence
+              key={run.epoch}
+              clues={config.brief.clues}
+              sources={config.sources}
+              data={data}
+              runId={run.id}
+              epoch={run.epoch}
+            />
+          </div>
         ) : (
-          !error && <p>Loading findings…</p>
+          !showAudit && !error && <p>Loading findings…</p>
         ))}
     </>
   );
