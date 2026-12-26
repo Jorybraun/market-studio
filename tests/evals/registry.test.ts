@@ -503,6 +503,27 @@ test("a competing promotion invalidates a stale review", () => {
   expect(registry.current("reader")?.id).toBe("next");
 });
 
+test("a new comparator cannot clear a candidate's development safety failure", () => {
+  const s = suite();
+  const { registry, key, current, candidate } = setup(s);
+  const failed = run(s, "candidate", [yes], "development");
+  failed.grades[0].prediction = null;
+  registry.shadow(key, run(s, "current", [unknown], "development"), failed);
+  promoteCompetitor(registry);
+  registry.shadow(
+    key,
+    run(s, "next", [unknown], "development"),
+    run(s, "candidate", [yes], "development"),
+  );
+  const report = registry.review(
+    key,
+    { ...current, versionId: "next" },
+    candidate,
+  );
+  expect(report.blocks).toContain("development: execution failure");
+  expect(() => registry.decide(key, "promote", "unsafe")).toThrow();
+});
+
 test("a competing promotion allows a new shadow for an unopened holdout", () => {
   const s = suite();
   const { registry, key, shadow, current, candidate } = setup(s);

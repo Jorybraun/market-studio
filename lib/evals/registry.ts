@@ -254,6 +254,19 @@ export class EvalRegistry {
         throw Error("Stale shadow");
       if (!shadow && this.read("review", suiteKey))
         throw Error("Holdout already opened");
+      // A new comparator cannot erase failures of the same frozen candidate.
+      const shadowSafety = shadow
+        ? this.db
+            .prepare(
+              `SELECT DISTINCT failure.value AS reason FROM eval_events,
+             json_each(payload, '$.report.candidate.safety') AS failure
+             WHERE eval_events.kind='shadow'
+               AND json_extract(payload, '$.challenger.versionId')=?
+               AND json_extract(payload, '$.report.suiteHash')=?`,
+            )
+            .all(agent.id, shadow.report.suiteHash)
+            .map((row) => String(row.reason))
+        : [];
       const report = compare(
         suite,
         stage === "shadow" ? "development" : "test",
@@ -261,7 +274,7 @@ export class EvalRegistry {
         agent,
         baseline,
         challenger,
-        shadow?.report.candidate.safety,
+        shadowSafety,
       );
       this.append(stage, key, suite.role, actor, {
         report,
