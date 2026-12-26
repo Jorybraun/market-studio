@@ -174,6 +174,51 @@ it("enrichment_source_failure_isolated", async () => {
   expect(calls).toHaveLength(4);
 });
 
+it("recovers coverage on retry while preserving the failed attempt for replay", async () => {
+  const input = plan(source("news"));
+  const { gateway, journal } = fixture(input, async ({ attempt }) => {
+    if (attempt === 1)
+      return {
+        ...page(evidence("news", { text: "" })),
+        status: "failed",
+        exhausted: false,
+      };
+    return page(evidence("news"));
+  });
+  const [failed] = await enrich(input, gateway);
+  expect(failed.coverage).toBe("failed");
+  expect(failed.reviews).toEqual([
+    { documentId: 1, reason: "invalid evidence" },
+  ]);
+
+  const [recovered] = await enrich(input, gateway, journal);
+  expect(recovered.coverage).toBe("complete");
+  expect(recovered.observations).toMatchObject([
+    { documentId: 1, coverage: "complete" },
+  ]);
+  expect(journal[0].reviews).toEqual(failed.reviews);
+  expect(replayEnrichment(input, journal, now)).toEqual([recovered]);
+});
+
+it("keeps gaps from earlier committed pages after a later page recovers", async () => {
+  const input = plan(source("news"));
+  const { gateway, journal } = fixture(input, async ({ cursor, attempt }) => {
+    if (!cursor)
+      return {
+        ...page(evidence("news", { kind: "result" })),
+        status: "open",
+        next: "c2",
+        exhausted: false,
+      };
+    if (attempt === 1) return { ...page(), status: "failed", exhausted: false };
+    return page(evidence("news", { id: 2 }));
+  });
+  await enrich(input, gateway);
+  const [result] = await enrich(input, gateway, journal);
+  expect(result.coverage).toBe("limited");
+  expect(result.discovery).toHaveLength(1);
+});
+
 it("enrichment_unknown_is_not_zero", async () => {
   const input = plan(
     source("jobs"),

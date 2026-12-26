@@ -212,8 +212,9 @@ function projectPage(
       }
     }
   }
+  // A retry supersedes the failed attempt's gaps for the same cursor.
   const gap = [...previous, entry].some(
-    (r) => r.reviews.length || r.discovery.length,
+    (r) => !r.retryable && (r.reviews.length || r.discovery.length),
   );
   const canContinue =
     previous.filter((r) => r.status === "open").length + 1 < source.maxPages &&
