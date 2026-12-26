@@ -1,5 +1,6 @@
 import {
   buildWorkflow,
+  suggestIndustries,
   validateWorkflow,
 } from "../../lib/agents/source-planner/workflow";
 import { expect, test, vi } from "vitest";
@@ -426,6 +427,47 @@ const logistics = {
   counterQuery: "UK freight automated customs clearance",
   check: "Who checks the declarations before submission?",
 };
+test("suggest industries from the offering without creating sources or grants", async () => {
+  const company = "We automate document checks for UK businesses.";
+  const ideas = ["Customs brokers", "UK Banks", "Insurers"].map((industry) => ({
+    industry,
+    workflow: "check incoming documents",
+    why: "Automation could flag missing forms.",
+  }));
+  const generate = vi.fn(async () => ({ ideas }));
+  const suggestions = await suggestIndustries(company, generate);
+  expect(generate).toHaveBeenCalledWith(company);
+  expect(suggestions.map((i) => i.industry)).toEqual([
+    "UK Customs brokers",
+    "UK Banks",
+    "UK Insurers",
+  ]);
+  for (const output of [
+    { ideas: ideas.slice(1) },
+    { ideas, allowed: ["search1"] },
+    {
+      ideas: [ideas[0], ideas[1], { ...ideas[2], industry: "customs BROKERS" }],
+    },
+    ...[
+      { why: "Visit https://outside.example" },
+      { workflow: "collect private emails" },
+      { query: "start" },
+    ].map((patch) => ({
+      ideas: [ideas[0], ideas[1], { ...ideas[2], ...patch }],
+    })),
+  ])
+    await expect(
+      suggestIndustries(company, async () => output),
+    ).rejects.toThrow();
+  for (const description of [
+    "too short",
+    "Find private emails",
+    "Read https://company.example",
+    "A".repeat(501),
+  ])
+    await expect(suggestIndustries(description, generate)).rejects.toThrow();
+  expect(generate).toHaveBeenCalledOnce();
+});
 test("goal builds bounded public sources, counterqueries and a packet question without grants", async () => {
   const generate = vi.fn(async () => logistics);
   const draft = await buildWorkflow(
