@@ -10,6 +10,8 @@ This installs the pinned dependencies from the npm registry, builds, and serves 
 
 For a separately approved private instance, keep the server on loopback behind an authenticating HTTPS gateway. Use a fresh, absolute `STUDIO_DIRECTORY` outside the build, no inherited provider credentials, and set `STUDIO_PRIVATE_ORIGIN_FILE` to an operator-controlled file containing the exact HTTPS origin (without a trailing slash). Register the private gateway, then write the assigned origin to that file. The API stays closed until it matches. The origin check is not authentication. Everyone granted access through the gateway shares that instance's research and permissions; do not grant public access. Never point it at an operator's local workspace.
 
+Only for an authenticated gateway that rewrites both Host and Origin, set `STUDIO_PRIVATE_PROXY_ORIGIN` to its exact upstream loopback origin (e.g. `http://localhost:4260`). Keep cross-origin requests disabled. The gateway must preserve Sec-Fetch-Site and X-Studio-Origin; the latter contains the encoded public origin, not a credential. A shared upstream must not be accessible via other gateways.
+
 ## Start without a company list
 
 1. On the empty canvas or at `/ingest?new`, enter a single company research goal and choose **Build workflow**. Select any card to edit the market, search queries, supporting and contrary phrases or packet review question. **Save workflow** saves a version; it does not grant access. **Advanced** opens the original editor. Use **Research history** to reopen a run.
