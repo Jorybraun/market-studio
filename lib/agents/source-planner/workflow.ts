@@ -129,15 +129,24 @@ function companyDescription(input: string) {
 
 export async function suggestIndustries(
   input: string,
-  generate: (description: string) => Promise<unknown> = (description) =>
-    localModel(
-      description,
-      industryPrompt,
-      JSON.stringify(z.toJSONSchema(industries)),
-    ),
+  generate?: (description: string) => Promise<unknown>,
 ): Promise<IndustryIdea[]> {
   const description = companyDescription(input);
-  const result = industries.safeParse(await generate(description));
+  if (
+    !generate &&
+    !process.env.STUDIO_PLANNER_GGUF &&
+    !process.env.STUDIO_LLAMA_COMPLETION
+  )
+    return [];
+  const result = industries.safeParse(
+    await (generate
+      ? generate(description)
+      : localModel(
+          description,
+          industryPrompt,
+          JSON.stringify(z.toJSONSchema(industries)),
+        )),
+  );
   if (
     !result.success ||
     privateData.test(JSON.stringify(result.data)) ||

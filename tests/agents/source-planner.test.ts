@@ -428,6 +428,18 @@ const logistics = {
   counterQuery: "UK freight automated customs clearance",
   check: "Who checks the declarations before submission?",
 };
+test("without a model a validated profile can be saved without inventing ideas", async () => {
+  vi.stubEnv("STUDIO_PLANNER_GGUF", undefined);
+  vi.stubEnv("STUDIO_LLAMA_COMPLETION", undefined);
+  try {
+    await expect(
+      suggestIndustries("We compare invoices with orders."),
+    ).resolves.toEqual([]);
+    await expect(suggestIndustries("Find private emails")).rejects.toThrow();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
 test("suggest industries from the offering without creating sources or grants", async () => {
   const company = "We automate document checks for UK businesses.";
   const ideas = ["Customs brokers", "UK Banks", "Insurers"].map((industry) => ({

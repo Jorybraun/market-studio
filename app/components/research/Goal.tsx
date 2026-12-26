@@ -71,6 +71,10 @@ export function Goal({
       localStorage.setItem(key, JSON.stringify(company));
       setProfile(company);
       setIdeas(result);
+      if (!result.length)
+        setError(
+          "Profile saved. Industry suggestions need a local model. Enter a goal to build with local rules.",
+        );
       setDraft(undefined);
       if (address) change("");
     } catch (e) {
