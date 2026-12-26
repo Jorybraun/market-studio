@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { readiness } from "../../../lib/ingest/collect";
+import { readCompanyPage } from "../../../lib/ingest/company";
 import { summarizeCoverage } from "../../../lib/ingest/market";
 import { fixtureOrigin, Skip } from "../../../lib/ingest/net";
 import { plan } from "../../../lib/ingest/plan";
@@ -7,13 +8,23 @@ import { ingest, interrupt, wakeIngest } from "../../../lib/ingest/worker";
 import { guarded } from "../guard";
 import {
   buildWorkflow,
+  industryIdea,
+  planIndustry,
+  suggestIndustries,
   validateWorkflow,
 } from "../../../lib/agents/source-planner/workflow";
 const id = z.int().positive(),
   allowed = z.array(z.string().max(40)).max(8);
 const request = z.discriminatedUnion("op", [
   z.strictObject({
+    op: z.literal("companyPage"),
+    approvedPage: z.string().trim().min(1).max(500),
+  }),
+  z.strictObject({ op: z.literal("industries"), company: z.string().max(500) }),
+  z.strictObject({
     op: z.literal("propose"),
+    idea: industryIdea.optional(),
+    company: z.string().max(500).optional(),
     goal: z
       .string()
       .trim()
@@ -55,7 +66,16 @@ export async function POST(req: Request) {
     const parsed = request.safeParse(await req.json());
     if (!parsed.success) throw Error(parsed.error.issues[0].message);
     const q = parsed.data;
-    if (q.op === "propose") return Response.json(await buildWorkflow(q.goal));
+    if (q.op === "companyPage")
+      return Response.json(await readCompanyPage(q.approvedPage, req.signal));
+    if (q.op === "industries")
+      return Response.json(await suggestIndustries(q.company));
+    if (q.op === "propose")
+      return Response.json(
+        q.idea
+          ? await planIndustry(q.idea)
+          : await buildWorkflow(q.goal, undefined, q.company),
+      );
     if ("config" in q) validateWorkflow(q.config);
     const s = ingest();
     switch (q.op) {

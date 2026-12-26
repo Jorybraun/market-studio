@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initialPlan, newSource, type Plan } from "../../lib/ingest/plan";
 import { collect, open } from "../../lib/ingest/collect";
+import { readCompanyPage } from "../../lib/ingest/company";
 import { isPublic, read, Skip } from "../../lib/ingest/net";
 import { Ingest } from "../../lib/ingest/store";
 import { Store } from "../../lib/store";
@@ -29,6 +30,9 @@ beforeAll(async () => {
           '<a href="/manual">Process</a><a href="/private">Private</a>' +
           '<a href="/large">Large</a><a href="https://elsewhere.example/">Outside</a>',
       );
+    }
+    if (path === "/redirect") {
+      return res.writeHead(302, { Location: "/manual" }).end();
     }
     if (path === "/manual") {
       res.setHeader("Content-Type", "text/html");
@@ -87,6 +91,39 @@ afterAll(async () => {
 });
 
 describe("acquisition controls", () => {
+  it("reads just the approved company page and robots, omitting contact details", async () => {
+    const signal = AbortSignal.timeout(5000);
+    const before = requests;
+    for (const address of [
+      "https://127.0.0.1",
+      "http://firm.example",
+      "https://firm.local",
+      "https://user@firm.example",
+      "https://firm.example:9443",
+      "https://firm.example/?id=x",
+      "https://firm.example/#team",
+    ])
+      await expect(readCompanyPage(address, signal)).rejects.toThrow(
+        /public HTTPS/,
+      );
+    expect(requests).toBe(before);
+    await expect(readCompanyPage(origin + "/private", signal)).rejects.toThrow(
+      /robots.txt/,
+    );
+    expect(requests).toBe(before + 1);
+    await expect(readCompanyPage(origin + "/redirect", signal)).rejects.toThrow(
+      /redirected/,
+    );
+    expect(requests).toBe(before + 3);
+    await expect(readCompanyPage(origin + "/missing", signal)).rejects.toThrow(
+      /404/,
+    );
+    await expect(readCompanyPage(origin + "/manual", signal)).resolves.toEqual({
+      site: origin + "/manual",
+      description: "Our analysts do the research and build target lists.",
+    });
+    expect(requests).toBe(before + 7);
+  });
   it("ingest_paid_unknown_never_repeats_the_call", async () => {
     const plan = fixturePlan(),
       source = newSource("monid", []);

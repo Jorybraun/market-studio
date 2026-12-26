@@ -1,5 +1,7 @@
 import {
   buildWorkflow,
+  planIndustry,
+  suggestIndustries,
   validateWorkflow,
 } from "../../lib/agents/source-planner/workflow";
 import { expect, test, vi } from "vitest";
@@ -14,6 +16,7 @@ import {
   type PlannerSnapshot,
 } from "../../lib/agents/source-planner";
 import { newSource } from "../../lib/ingest/plan";
+import { mentions } from "../../lib/ingest/extract";
 
 const cutoffAt = "2026-02-01T00:00:00.000Z";
 const after = "2026-02-01T00:00:00.001Z";
@@ -426,6 +429,133 @@ const logistics = {
   counterQuery: "UK freight automated customs clearance",
   check: "Who checks the declarations before submission?",
 };
+test("without a model a validated profile can be saved without inventing ideas", async () => {
+  vi.stubEnv("STUDIO_PLANNER_GGUF", undefined);
+  vi.stubEnv("STUDIO_LLAMA_COMPLETION", undefined);
+  try {
+    await expect(
+      suggestIndustries("We compare invoices with orders."),
+    ).resolves.toEqual([]);
+    await expect(
+      suggestIndustries("We build software that routes email support tickets"),
+    ).resolves.toEqual([]);
+    await expect(
+      suggestIndustries("We route email support tickets to a@example.org"),
+    ).rejects.toThrow();
+    await expect(suggestIndustries("Find private emails")).rejects.toThrow();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+test("suggest industries from the offering without creating sources or grants", async () => {
+  const company =
+    "We are a UK seller automating document checks for US businesses.";
+  const ideas = ["US Customs brokers", "US Banks", "US Insurers"].map(
+    (industry) => ({
+      industry,
+      jobTitle: "Case officer",
+      task: "check incoming documents",
+      source: "careers",
+      clue: "incoming documents",
+      why: "Automation could flag missing forms.",
+      existingSolution: "automated document validation",
+    }),
+  );
+  const generate = vi.fn(async () => ({ ideas }));
+  const suggestions = await suggestIndustries(company, generate);
+  expect(generate).toHaveBeenCalledWith(company);
+  const result = await planIndustry(suggestions[0]);
+  expect(result.sources).toMatchObject([
+    {
+      kind: "search",
+      account: false,
+      queries: [
+        "US Customs brokers incoming documents careers",
+        "US Customs brokers automated document validation",
+      ],
+    },
+  ]);
+  expect(result.brief.against).toEqual(["automated document validation"]);
+  expect(result.brief.reviewQuestion).toContain("Case officer");
+  expect(result.limits.paidCalls).toBe(0);
+  expect(suggestions.map((i) => i.industry)).toEqual([
+    "US Customs brokers",
+    "US Banks",
+    "US Insurers",
+  ]);
+  for (const output of [
+    { ideas: ideas.slice(1) },
+    { ideas, allowed: ["search1"] },
+    {
+      ideas: [
+        ideas[0],
+        ideas[1],
+        { ...ideas[2], industry: "us customs BROKERS" },
+      ],
+    },
+    ...[
+      { why: "Visit https://outside.example" },
+      { task: "collect private emails" },
+      { query: "start" },
+    ].map((patch) => ({
+      ideas: [ideas[0], ideas[1], { ...ideas[2], ...patch }],
+    })),
+  ])
+    await expect(
+      suggestIndustries(company, async () => output),
+    ).rejects.toThrow();
+  for (const description of [
+    "too short",
+    "Find private emails",
+    "Read https://company.example",
+    "A".repeat(501),
+  ])
+    await expect(suggestIndustries(description, generate)).rejects.toThrow();
+  expect(generate).toHaveBeenCalledOnce();
+});
+test("repeated clues and manual work cannot become the competing solution", async () => {
+  const ideas = ["Banks", "Accountants", "Lenders"].map((industry, index) => ({
+    industry,
+    jobTitle: "Invoice auditor",
+    task: "Compare invoices against orders.",
+    clue: "invoice validation",
+    why: "Software flags missing approvals.",
+    source: "careers",
+    existingSolution: [
+      "manual checks",
+      "Invoice Validation",
+      "invoice validation system",
+    ][index],
+  }));
+  const suggestions = await suggestIndustries(
+    "We check invoices against orders.",
+    async () => ({ ideas }),
+  );
+  for (const idea of suggestions) {
+    const draft = await planIndustry(idea);
+    expect(
+      mentions(
+        idea.existingSolution,
+        draft.brief.clues,
+        draft.brief.against,
+      ).map((m) => m.stance),
+    ).toEqual(["against"]);
+    expect(idea.existingSolution).not.toMatch(/manual/i);
+    expect(draft.brief.question).not.toContain("..");
+  }
+});
+test("a saved offering informs planning but is not part of the buyer query", async () => {
+  const seller = "We compare manifests with customs declarations.";
+  const goal = "Find UK customs brokers";
+  const generate = vi.fn(async () => logistics);
+  const result = await buildWorkflow(goal, generate, seller);
+  expect(generate).toHaveBeenCalledWith(goal, seller);
+  expect(JSON.stringify(result)).not.toContain(seller);
+  await expect(
+    buildWorkflow(goal, generate, "Find private emails"),
+  ).rejects.toThrow();
+  expect(generate).toHaveBeenCalledOnce();
+});
 test("goal builds bounded public sources, counterqueries and a packet question without grants", async () => {
   const generate = vi.fn(async () => logistics);
   const draft = await buildWorkflow(

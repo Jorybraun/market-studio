@@ -315,6 +315,15 @@ aside,
 .results-view .passages {
   margin: 18px 0 0;
 }
+.results-view .page-citation {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+  margin: 8px 0 14px;
+}
+.saved-evidence article button small:first-child {
+  margin: 0 0 6px;
+}
 .results-view .passages b {
   font-size: 13px;
   color: var(--muted);
@@ -780,12 +789,31 @@ td button {
 }
 
 .goal {
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
   width: min(560px, calc(100vw - 48px));
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--card);
   padding: clamp(18px, 3vw, 30px);
   box-shadow: 0 6px 22px #00000008;
+}
+.company .chooser {
+  white-space: normal;
+  justify-content: space-between;
+}
+.company .chooser span {
+  display: grid;
+  gap: 5px;
+}
+.company .chooser svg {
+  flex-shrink: 0;
+}
+.empty:has(.company) {
+  overflow: auto;
+  place-content: safe center;
+  padding-block: 16px;
 }
 .goal label {
   font-size: clamp(21px, 3vw, 27px);

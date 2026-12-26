@@ -370,6 +370,15 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await expect(page.getByText(/Run history ·/)).toBeVisible();
     await findings.click();
     await expect(firm).toContainText("Our analysts");
+    await expect(firm).toContainText("Matched “build target lists”");
+    await expect(firm).toContainText("Source date 2026-01-02");
+    await expect(firm).toContainText(/Via context.dev · Read \d{4}-/);
+    for (const { url } of documents.slice(0, 2)) {
+      await expect(firm.getByRole("link", { name: url })).toHaveAttribute(
+        "href",
+        url,
+      );
+    }
     await expect(firm).not.toContainText("Another team");
     await page.screenshot({
       path: test.info().outputPath("fixture-evidence.png"),
@@ -682,7 +691,7 @@ test("one goal builds editable cards and requires approval before packet review"
     await expect(page.getByLabel("Saved workflows")).toBeEnabled();
     if (!(await button(page, "Build workflow").count()))
       await page.getByLabel("Saved workflows").selectOption("0");
-    const input = page.getByLabel("What should we research?");
+    const input = page.getByLabel("Your company website or research goal");
     await expect(page.getByRole("textbox")).toHaveCount(1);
     await page.screenshot({ path: info.outputPath("goal.png") });
     await input.fill(
@@ -818,11 +827,124 @@ test("a rate limit keeps the plan and requires fresh approval after the retry bu
   }
 });
 
+test("a company website needs approval and an edited profile guides the workflow without prospect searches", async ({
+  page,
+}, info) => {
+  const origin = process.env.STUDIO_FIXTURE_ORIGIN;
+  test.skip(!origin, "Requires loopback fixture");
+  if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))
+    throw Error("Expected loopback");
+  test.setTimeout(125000);
+  const calls: string[] = [];
+  const server = createServer((req, res) => {
+    calls.push(req.url!);
+    if (req.url === "/robots.txt")
+      return res
+        .writeHead(200, { "Content-Type": "text/plain" })
+        .end("User-agent: *\nDisallow: /denied");
+    res
+      .writeHead(200, { "Content-Type": "text/html" })
+      .end(
+        "<title>Fictional Studio</title><nav>Home</nav><p>We automate document processing for small businesses.</p><a href='/about'>About</a>",
+      );
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(Number(new URL(origin).port), "127.0.0.1", resolve);
+  });
+  try {
+    const company =
+      "We build software for UK businesses to check invoices against purchase orders and flag missing approvals.";
+    const ops: string[] = [];
+    const prompts: { company: string; goal: string }[] = [];
+    await page.route("**/api/ingest", async (route) => {
+      const data = route.request().postDataJSON();
+      ops.push(data.op);
+      if (data.op === "propose") prompts.push(data);
+      if (data.op === "industries" && !process.env.STUDIO_PLANNER_GGUF)
+        return route.fulfill({
+          json: ["UK distributors", "UK manufacturers", "UK retailers"].map(
+            (industry) => ({
+              industry,
+              jobTitle: "Accounts clerk",
+              task: "match invoices with orders",
+              clue: "match invoices",
+              source: "careers",
+              why: "Matching software could surface missing approvals.",
+              existingSolution: "automatic invoice matching",
+            }),
+          ),
+        });
+      return route.continue();
+    });
+    await page.goto("/ingest?new");
+    const goal = page.getByLabel("Your company website or research goal");
+    await goal.fill(origin + "/denied");
+    const read = button(page, "Read my website");
+    await expect(read).toBeVisible();
+    expect(calls).toEqual([]);
+    await read.click();
+    await expect(page.getByText(/Blocked by robots.txt/)).toBeVisible();
+    await goal.fill(origin + "/services");
+    await read.click();
+    const profile = page.getByLabel("What does your company offer?");
+    await expect(profile).toHaveValue(
+      "We automate document processing for small businesses.",
+    );
+    expect(calls).toEqual(["/robots.txt", "/robots.txt", "/services"]);
+    expect(ops).not.toContain("industries");
+    await profile.fill(company);
+    await button(page, "Save & suggest industries").click();
+    const ideas = page.locator(".company .chooser");
+    await expect(ideas).toHaveCount(3, { timeout: 52000 });
+    await page.screenshot({ path: info.outputPath("industries.png") });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(ideas.last()).toBeVisible();
+    await page.screenshot({
+      path: info.outputPath("industries-mobile.png"),
+      fullPage: true,
+    });
+    const market = await ideas.first().locator("strong").innerText();
+    const evidence = await ideas.first().locator("small").first().innerText();
+    const alternative = await ideas.first().locator("small").last().innerText();
+    await ideas.first().click();
+    await expect(button(page, "Save workflow")).toBeVisible({ timeout: 52000 });
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0].company).toBe(company);
+    expect(prompts[0].goal).toContain(market);
+    expect(prompts[0].goal).not.toContain(origin);
+    await expect(page.locator(".react-flow__node")).toHaveCount(4);
+    await expect(
+      page
+        .getByRole("listitem")
+        .filter({ hasText: evidence.split("“")[1].split("”")[0] })
+        .first(),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByRole("listitem")
+        .filter({ hasText: alternative.split(": ")[1] })
+        .first(),
+    ).toBeVisible();
+    expect(ops).not.toContain("start");
+    await page.reload();
+    await button(page, "Edit company").click();
+    await expect(profile).toHaveValue(company);
+    await button(page, "Forget company").click();
+    await page.reload();
+    await expect(button(page, "Describe my company")).toBeVisible();
+    expect(calls).toHaveLength(3);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
 test("rejected goal stays editable without saving or starting a search", async ({
   page,
 }) => {
   await page.goto("/ingest?new");
-  const input = page.getByLabel("What should we research?");
+  const input = page.getByLabel("Your company website or research goal");
   await input.fill("Get personal emails for company directors");
   await button(page, "Build workflow").click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText(
