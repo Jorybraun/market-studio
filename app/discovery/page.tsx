@@ -27,12 +27,14 @@ import {
   card,
   type Definition,
   type Market,
+  type Result,
 } from "../../lib/contracts";
 import type { Run, Version, Preview, Event } from "../../lib/store";
 import { api, download } from "../client";
 import { Flow, Editor } from "../flow";
 import type { PlannerRuntime } from "../../lib/ingest/plan";
 
+import { Sample, RuleTest, Receipt, exampleCSV } from "./Inspection";
 import { Sheet } from "../results";
 type Index = {
   versions: Version[];
@@ -65,6 +67,8 @@ export default function Studio() {
     [reuse, setReuse] = useState(0),
     [grant, allow] = useState(false),
     [preview, sample] = useState<Preview>(),
+    [example, setExample] = useState<Preview>(),
+    [comparison, compare] = useState<Result[]>(),
     [error, fail] = useState(""),
     [sheet, showSheet] = useState(false);
   const token = useRef(0);
@@ -80,6 +84,7 @@ export default function Studio() {
     setSeek(null);
     play(false);
     setEvents([]);
+    compare(undefined);
   }
   function load(v?: Version, id = 0) {
     setRun(id);
@@ -90,6 +95,7 @@ export default function Studio() {
     showTrace(false);
     select("parent");
     sample(undefined);
+    setExample(undefined);
     allow(false);
     upload("");
     setFile("");
@@ -102,6 +108,7 @@ export default function Studio() {
     allow(false);
     setD(next);
     sample(undefined);
+    setExample(undefined);
     fail("");
   }
   function patch(changes: Partial<Market>) {
@@ -230,10 +237,16 @@ export default function Studio() {
         grant,
         reuse: m.source === "csv" && reuse ? reuse : undefined,
       });
+      if (m.source === "csv") {
+        upload("");
+        setFile("");
+        setReuse(run);
+      }
       setRun(run);
       showTrace(true);
       showDrawer(true);
       sample(undefined);
+      setExample(undefined);
       await refresh();
     });
   }
@@ -246,6 +259,12 @@ export default function Studio() {
     seek !== null ||
     (!open(r) && needsInput) ||
     (open(r) && m.source === "registry" && !grant);
+  function moveTo(index: number) {
+    showTrace(true);
+    showDrawer(true);
+    setSeek(index);
+    play(false);
+  }
   const config = (
     <div className="form">
       <label>
@@ -273,6 +292,23 @@ export default function Studio() {
       </label>
       {m.source === "csv" ? (
         <>
+          {!csv && !reuse && !r && !example && (
+            <button
+              onClick={() =>
+                action(async () => {
+                  setExample(
+                    await api<Preview>("preview", {
+                      config: initial(),
+                      text: exampleCSV,
+                      grant: false,
+                    }),
+                  );
+                })
+              }
+            >
+              Preview fictional example
+            </button>
+          )}
           <label className="file">
             <FileUp size={15} />
             {file || "Choose CSV"}
@@ -291,6 +327,7 @@ export default function Studio() {
                     setFile(f.name);
                     setReuse(0);
                     sample(undefined);
+                    setExample(undefined);
                   });
               }}
             />
@@ -311,6 +348,7 @@ export default function Studio() {
                   upload("");
                   setFile("");
                   sample(undefined);
+                  setExample(undefined);
                 }}
               >
                 <option value={0}>New upload</option>
@@ -535,6 +573,7 @@ export default function Studio() {
                 disabled={locked || needsInput}
                 onClick={() =>
                   action(async () => {
+                    setExample(undefined);
                     sample(
                       await api<Preview>("preview", {
                         config: d,
@@ -680,6 +719,27 @@ export default function Studio() {
                       (r.pages === 1 ? " page" : " pages")
                     : "Not run"}
                 </small>
+                {r?.status === "complete" &&
+                  m.source === "csv" &&
+                  m.sic.length > 1 &&
+                  !csv &&
+                  (!reuse || reuse === r.id) && (
+                    <button
+                      disabled={locked}
+                      onClick={() =>
+                        action(async () => {
+                          compare(
+                            await api<Result[]>("records", {
+                              run: r.id,
+                              list: false,
+                            }),
+                          );
+                        })
+                      }
+                    >
+                      Test a change
+                    </button>
+                  )}
                 <button
                   className="push"
                   disabled={!r || !!open(r) || seek !== null}
@@ -724,7 +784,7 @@ export default function Studio() {
                 <input
                   type="checkbox"
                   checked={!!live(r) || grant}
-                  disabled={busy}
+                  disabled={busy || seek !== null}
                   onChange={(e) => {
                     const checked = e.target.checked;
                     allow(checked);
@@ -753,49 +813,49 @@ export default function Studio() {
                           {b.issue}
                         </div>
                       ))}
-                      {events
-                        .slice(0, seek === null ? undefined : seek + 1)
-                        .reverse()
-                        .map((ev) => (
-                          <details
-                            key={ev.id}
-                            className="surface"
-                            open={events[seek ?? -1]?.id === ev.id}
-                          >
-                            <summary>
-                              {ev.label}
-                              <small>{ev.at}</small>
-                            </summary>
-                            <pre>
-                              {JSON.stringify(JSON.parse(ev.detail), null, 2)}
-                            </pre>
-                          </details>
-                        ))}
+                      {seek !== null && events[seek] ? (
+                        <Receipt
+                          key={events[seek].id}
+                          event={events[seek]}
+                          replay
+                          config={d}
+                        />
+                      ) : (
+                        events
+                          .slice()
+                          .reverse()
+                          .map((ev) => (
+                            <Receipt key={ev.id} event={ev} config={d} />
+                          ))
+                      )}
                     </>
                   )}
                 </div>
               ) : (
                 <>
-                  {preview && (
-                    <section className="surface">
-                      <b>Sample only · no writes</b>
-                      {preview.map((p, i) => (
-                        <div key={i}>
-                          <p>
-                            {p.params} · {p.results.length} of {p.total} rows
-                          </p>
-                          {p.results.map((v, j) => (
-                            <p key={j}>
-                              {v.row.company_name} · <b>{v.decision}</b> ·{" "}
-                              {v.reason}
-                            </p>
-                          ))}
-                        </div>
-                      ))}
-                      <button onClick={() => sample(undefined)}>
-                        Close sample
+                  {example && (
+                    <>
+                      <button
+                        disabled={locked}
+                        onClick={() =>
+                          compare(example.flatMap((p) => p.results))
+                        }
+                      >
+                        Test a change
                       </button>
-                    </section>
+                      <Sample
+                        preview={example}
+                        example
+                        close={() => setExample(undefined)}
+                      />
+                    </>
+                  )}
+                  {preview && (
+                    <Sample
+                      preview={preview}
+                      example={false}
+                      close={() => sample(undefined)}
+                    />
                   )}
                   <fieldset disabled={locked}>
                     {child ? (
@@ -816,7 +876,7 @@ export default function Studio() {
         )}
       </div>
       {hasCard && (
-        <footer className="line">
+        <footer className="line wrap">
           <button
             disabled={!events.length || !!open(r)}
             onClick={() => {
@@ -837,25 +897,49 @@ export default function Studio() {
             max={Math.max(0, events.length - 1)}
             value={seek ?? Math.max(0, events.length - 1)}
             onChange={(e) => {
-              showTrace(true);
-              showDrawer(true);
-              setSeek(+e.target.value);
-              play(false);
+              moveTo(+e.target.value);
             }}
           />
           {seek !== null ? (
-            <button
-              onClick={() => {
-                setSeek(null);
-                play(false);
-              }}
-            >
-              Exit replay
-            </button>
+            <>
+              <button disabled={seek === 0} onClick={() => moveTo(seek - 1)}>
+                Previous
+              </button>
+              <small aria-live="polite">
+                Step {seek + 1} of {events.length}
+              </small>
+              <button
+                disabled={seek >= events.length - 1}
+                onClick={() => moveTo(seek + 1)}
+              >
+                Next
+              </button>
+              <button
+                onClick={() => {
+                  setSeek(null);
+                  play(false);
+                }}
+              >
+                Exit replay
+              </button>
+            </>
           ) : (
             <small>{events.length} events</small>
           )}
         </footer>
+      )}
+      {comparison && (
+        <RuleTest
+          rows={comparison}
+          config={example ? initial() : d}
+          run={example ? undefined : r}
+          close={() => compare(undefined)}
+          apply={(code) => {
+            setReuse(runId);
+            patch({ sic: [code] });
+            choose("parent");
+          }}
+        />
       )}
       {sheet && r && (
         <Sheet
