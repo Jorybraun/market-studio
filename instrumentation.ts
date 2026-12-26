@@ -5,7 +5,8 @@ export async function register() {
   ) {
     const { wake } = await import("./lib/worker");
     wake();
-    const { wakeIngest } = await import("./lib/ingest/worker");
+    const { wakeIngest, wakeWatch } = await import("./lib/ingest/worker");
     wakeIngest();
+    wakeWatch();
   }
 }

@@ -21,6 +21,20 @@ Only for an authenticated gateway that rewrites both Host and Origin, set `STUDI
 
 [Product and scope](product/PRODUCT_BRIEF.md) · [Execution and storage](docs/ARCHITECTURE.md) · [Ticket stack and hour plan](TICKETS.md)
 
+## Signal watch · local research only
+
+1. Configure an authorized local export to write `company-events.jsonl` next to the workspace database. Use one UTF-8 JSON object per line, up to 512 KiB per file. Example (fictional):
+
+   ```json
+   {"number":"00123456","name":"Example Advisory","kind":"hiring","date":"2025-02-04","url":"https://example.test/jobs","quote":"Analysts compile acquisition target lists."}
+   ```
+
+2. In **Signal watch** (`/ingest?new&watch`), choose **Allow local reads**. Studio checks the file every 10 seconds while the server runs, including after a restart. The tab can be closed. The export must supply exact GB numbers, public company quotes, HTTPS citations and event dates (UTC, not in the future). Use `hiring`, `mandate` or `service`. These are candidate signals, not verified facts. Studio does not visit citations or contact anyone.
+3. Append new lines or atomically replace the file. Keep unseen rows until a successful read. A GB number, date, kind and citation identify one event and research proposal. Conflicting rewrites, invalid rows and missing files fail the whole check; correct the source and use **Retry now** or wait 30 seconds. See **Live trace** for changes and recovery. Pausing stops reads, not access to prior evidence.
+4. Inspect a company's history, approve or dismiss each manual research action, then record the finding and evidence after review. A recorded decision and outcome are final. These are not commercial labels. Rows and feedback are retained in the private workspace.
+
+After a build, `node evals/signal-watch.mjs` runs a separate fictional workspace for 20 consecutive real timer checks (about four minutes). It prints a JSON ledger to stdout. One invalid batch tests rollback and later automatic recovery. The harness simulates research decisions and separately exercises a **test-only** outbound proposal, explicit simulated approval and synthetic result in an isolated database. This adapter has no transport, does not contact anyone and is not part of Studio.
+
 ## Optional CSV / registry baseline
 
 1. Choose **Add card → Discover companies**. Keep CSV, Banks (64191) and Deep coal mines (05101). The two industries are examples, not recommendations.

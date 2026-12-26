@@ -6,6 +6,11 @@ const observed = z.iso.datetime({ offset: true });
 export const label = z.string().trim().min(1);
 export const localId = z.int().positive();
 const registration = /^(?:\d{8}|[A-Z]\d{7}|[A-Z]{2}\d{6})$/;
+export function gbAccountId(number: string) {
+  return typeof number === "string" && registration.test(number)
+    ? "GB:" + number
+    : null;
+}
 export const resolverRevision = 1;
 
 export type Citation = Pick<
@@ -65,7 +70,8 @@ export function observe(
   const { document, number, basis, name } = company;
   localId.parse(document);
   observed.parse(company.observed);
-  const valid = typeof number === "string" && registration.test(number);
+  const key = gbAccountId(number);
+  const valid = !!key;
   const exact = trusted && basis === "register" && valid && !!name.trim();
   const reason = () => {
     if (exact) return "register";
@@ -79,7 +85,7 @@ export function observe(
     company: { ...company },
     citation,
     recordedAt,
-    accountId: exact ? "GB:" + number : null,
+    accountId: exact ? key : null,
     disposition: exact ? "exact" : "review",
     reason: reason(),
     revision: 1,

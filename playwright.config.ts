@@ -1,5 +1,12 @@
 import { defineConfig } from "@playwright/test";
 import { resolve } from "node:path";
+// The server and Playwright workers evaluate this config in separate processes.
+process.env.STUDIO_TEST_ID ??= String(Date.now());
+const workspace = resolve(
+  ".studio",
+  "tests",
+  String(Number(process.env.STUDIO_TEST_ID)),
+);
 export default defineConfig({
   testDir: "browser",
   workers: 1,
@@ -15,7 +22,7 @@ export default defineConfig({
     url: "http://127.0.0.1:4189",
     reuseExistingServer: false,
     env: {
-      STUDIO_DIRECTORY: resolve(".studio", "tests", String(Date.now())),
+      STUDIO_DIRECTORY: workspace,
       COMPANIES_HOUSE_KEY: "",
       NEXT_TELEMETRY_DISABLED: "1",
     },
