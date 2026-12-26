@@ -1,5 +1,22 @@
 import { mentions } from "./extract";
-import { newSource, searchQueries, type Mention, type Plan } from "./plan";
+import {
+  DEFAULT_GATEWAY_MODEL,
+  GTM_STAGE_TEMPLATES,
+  newSource,
+  searchQueries,
+  type GtmStage,
+  type GtmStageId,
+  type Mention,
+  type Plan,
+} from "./plan";
+
+export const GTM_STAGE_ORDER: GtmStageId[] = [
+  "source-planner",
+  "identity",
+  "enrichment",
+  "qualification",
+  "outcome",
+];
 
 export type StepHandoff = {
   receivesFrom: string;
@@ -9,6 +26,7 @@ export type StepHandoff = {
 };
 
 export type NodeContract = {
+  runtime: string;
   permission: string;
   inputSchema: string;
   outputSchema: string;
@@ -20,12 +38,56 @@ export type NodeContract = {
 
 export type DryRunResult = {
   market: string;
+  stages: { id: string; title: string; runtime: string }[];
   plannedSources: { id: string; kind: string; targets: string[] }[];
   supporting: Mention[];
   contrary: Mention[];
   missingClues: string[];
   reviewQuestion: string;
 };
+
+export function activeStages(config: Plan): GtmStage[] {
+  const byId = new Map((config.stages ?? []).map((s) => [s.id, s]));
+  return GTM_STAGE_ORDER.map((id) => byId.get(id)).filter((s): s is GtmStage =>
+    Boolean(s),
+  );
+}
+
+export function addGtmStage(
+  config: Plan,
+  id: GtmStageId,
+): { plan: Plan; nodeId: GtmStageId } {
+  const existing = activeStages(config);
+  if (existing.some((s) => s.id === id)) return { plan: config, nodeId: id };
+  const template = GTM_STAGE_TEMPLATES[id];
+  const created: GtmStage =
+    template.kind === "agent"
+      ? {
+          ...template,
+          model: config.brief.plannerModel || DEFAULT_GATEWAY_MODEL,
+        }
+      : { ...template };
+  const stages = GTM_STAGE_ORDER.map((key) =>
+    key === id ? created : existing.find((s) => s.id === key),
+  ).filter((s): s is GtmStage => Boolean(s));
+  return { plan: { ...config, stages }, nodeId: id };
+}
+
+export function removeGtmStage(config: Plan, id: GtmStageId): Plan {
+  const stages = activeStages(config).filter((s) => s.id !== id);
+  return { ...config, stages };
+}
+
+export function updateGtmStage(
+  config: Plan,
+  id: GtmStageId,
+  patch: Partial<Pick<GtmStage, "objective" | "model">>,
+): Plan {
+  const stages = activeStages(config).map((s) =>
+    s.id === id ? { ...s, ...patch } : s,
+  );
+  return { ...config, stages };
+}
 
 export function addSourceStep(
   config: Plan,
@@ -51,75 +113,247 @@ export function removeSourceStep(config: Plan, sourceId: string): Plan {
   return { ...config, sources };
 }
 
+function stageRuntime(stage: GtmStage): string {
+  if (stage.kind === "agent")
+    return "Vercel AI Gateway · " + (stage.model || DEFAULT_GATEWAY_MODEL);
+  if (stage.kind === "gate") return "Human review gate · no model";
+  return "Deterministic application function";
+}
+
 export function stepHandoff(config: Plan, nodeId: string): StepHandoff {
   const sourceIds = config.sources.map((s) => s.id);
+  const stages = new Set(activeStages(config).map((s) => s.id));
+  const afterSources = stages.has("identity")
+    ? "Identity & cohort"
+    : stages.has("enrichment")
+      ? "Enrich cohort"
+      : "Check passages";
+  const beforeCriteria = stages.has("enrichment")
+    ? "Enrich cohort"
+    : stages.has("identity")
+      ? "Identity & cohort"
+      : sourceIds.join(", ");
   if (nodeId === "market")
     return {
       receivesFrom: "Operator or Eve",
       inputName: "Research goal",
-      outputName: "Market scope",
+      outputName: "MarketSpec/v1",
+      passesTo: stages.has("source-planner")
+        ? "Source planner"
+        : sourceIds.join(", "),
+    };
+  if (nodeId === "source-planner")
+    return {
+      receivesFrom: "Define market",
+      inputName: "MarketSpec/v1",
+      outputName: "SourcePlan[]/v1",
       passesTo: sourceIds.join(", "),
+    };
+  if (nodeId === "identity")
+    return {
+      receivesFrom: sourceIds.join(", "),
+      inputName: "SavedPages/v1",
+      outputName: "FrozenCohort/v1",
+      passesTo: stages.has("enrichment") ? "Enrich cohort" : "Check passages",
+    };
+  if (nodeId === "enrichment")
+    return {
+      receivesFrom: stages.has("identity")
+        ? "Identity & cohort"
+        : sourceIds.join(", "),
+      inputName: stages.has("identity") ? "FrozenCohort/v1" : "SavedPages/v1",
+      outputName: "CohortEnrichment/v1",
+      passesTo: "Check passages",
     };
   if (nodeId === "criteria")
     return {
-      receivesFrom: sourceIds.join(", "),
-      inputName: "Saved pages",
-      outputName: "Cited passages",
-      passesTo: "Research packet · Unknowns",
+      receivesFrom: beforeCriteria,
+      inputName: stages.has("enrichment")
+        ? "CohortEnrichment/v1"
+        : stages.has("identity")
+          ? "FrozenCohort/v1"
+          : "SavedPages/v1",
+      outputName: "VerifiedFacts/v1",
+      passesTo: stages.has("qualification")
+        ? "Qualification rule"
+        : "Research packet · Unknowns",
+    };
+  if (nodeId === "qualification")
+    return {
+      receivesFrom: "Check passages",
+      inputName: "VerifiedFacts/v1",
+      outputName: "RuleComparison/v1",
+      passesTo: "Research packet",
     };
   if (nodeId === "packet")
     return {
-      receivesFrom: "Check passages",
-      inputName: "Cited passages",
-      outputName: "Reviewed packet",
-      passesTo: "Human review & export",
+      receivesFrom: stages.has("qualification")
+        ? "Qualification rule"
+        : "Check passages",
+      inputName: stages.has("qualification")
+        ? "RuleComparison/v1"
+        : "VerifiedFacts/v1",
+      outputName: "ReviewedPacket/v1",
+      passesTo: stages.has("outcome")
+        ? "Outcome evaluation"
+        : "Human review & export",
+    };
+  if (nodeId === "outcome")
+    return {
+      receivesFrom: "Research packet",
+      inputName: "ReviewedPacket/v1",
+      outputName: "OutcomeEval/v1",
+      passesTo: "Signal & policy evaluation",
     };
   return {
-    receivesFrom: "Define market",
-    inputName: "Market scope",
-    outputName: "Saved pages",
-    passesTo: "Check passages",
+    receivesFrom: stages.has("source-planner")
+      ? "Source planner"
+      : "Define market",
+    inputName: stages.has("source-planner")
+      ? "SourcePlan[]/v1"
+      : "MarketSpec/v1",
+    outputName: "SavedPages/v1",
+    passesTo: afterSources,
   };
 }
 
 export function nodeContract(config: Plan, nodeId: string): NodeContract {
+  const stage = activeStages(config).find((s) => s.id === nodeId);
   if (nodeId === "market")
     return {
+      runtime:
+        config.brief.planner === "vercel-ai-gateway"
+          ? "Vercel AI Gateway · " +
+            (config.brief.plannerModel || DEFAULT_GATEWAY_MODEL)
+          : config.brief.planner === "managed-agent-v1"
+            ? "Managed agent · " + (config.brief.plannerModel || "configured")
+            : "Local rules · no model",
       permission: "Local edit only",
       inputSchema: "ResearchGoal/v1",
-      outputSchema: "MarketScope/v1",
-      limits: ["One geography", "Up to 8 observable clues"],
+      outputSchema: "MarketSpec/v1",
+      limits: ["One geography", "Up to 12 observable clues"],
       identityRule: "No company identity is created at this step.",
-      evidenceRule: "A market rule is a hypothesis, not evidence.",
+      evidenceRule:
+        "A market/TAM rule is a versioned hypothesis, distinct from observed source coverage.",
       failureRoutes: ["Incomplete scope → operator review"],
+    };
+  if (stage?.id === "source-planner")
+    return {
+      runtime: stageRuntime(stage),
+      permission: "Proposal only · catalog read only",
+      inputSchema: "MarketSpec/v1 + SourceCatalog/v1",
+      outputSchema: "SourcePlan[]/v1",
+      limits: [
+        "Max 8 sources",
+        "Max 45 total requests",
+        "0 paid calls without grant",
+      ],
+      identityRule:
+        "Never fabricates company lists or private contact targets.",
+      evidenceRule:
+        "Every proposed source names expected fields, counterexample queries and access caveats.",
+      failureRoutes: [
+        "Source absent from catalog → refuse",
+        "Personal contact data requested → refuse",
+        "Unknown paid cost → hold for approval",
+      ],
+    };
+  if (stage?.id === "identity")
+    return {
+      runtime: stageRuntime(stage),
+      permission: "Local canonical registry write",
+      inputSchema: "SavedPages/v1",
+      outputSchema: "FrozenCohort/v1",
+      limits: ["Exact registry ID first", "Immutable cutoff timestamp"],
+      identityRule:
+        "A hostname or brand is not a legal entity; parent and subsidiary stay separate until verified.",
+      evidenceRule:
+        "Preserves leading zeroes, jurisdiction and raw observation timestamps.",
+      failureRoutes: [
+        "Fuzzy name match only → abstain & hold for human review",
+        "Late observation → exclude from frozen cohort",
+      ],
+    };
+  if (stage?.id === "enrichment")
+    return {
+      runtime: stageRuntime(stage),
+      permission: "Frozen cohort only · scoped source grants required",
+      inputSchema: "FrozenCohort/v1",
+      outputSchema: "CohortEnrichment/v1",
+      limits: ["Frozen members only", "Public business purpose only"],
+      identityRule:
+        "Enrichment attaches to canonical account IDs, never raw domains.",
+      evidenceRule:
+        "Every field stores event time, observation time, source receipt and connector revision; unknown is never zero.",
+      failureRoutes: [
+        "Source unavailable → isolate failure & mark coverage gap",
+        "Private contact data → drop & block",
+      ],
+    };
+  if (stage?.id === "qualification")
+    return {
+      runtime: stageRuntime(stage),
+      permission: "Read frozen cohort & verified facts only",
+      inputSchema: "VerifiedFacts/v1 + TypedRule/v1",
+      outputSchema: "RuleComparison/v1",
+      limits: ["One changed rule per comparison", "No predictive score"],
+      identityRule:
+        "Companies leaving a segment remain in the cumulative All leads list.",
+      evidenceRule:
+        "Reports exact joined, left, changed, retained, unresolved and unknown records with cited reasons.",
+      failureRoutes: [
+        "Partial coverage → keep unknown, never negative evidence",
+        "Unverified fact → exclude from rule match",
+      ],
+    };
+  if (stage?.id === "outcome")
+    return {
+      runtime: stageRuntime(stage),
+      permission: "Human-verified commercial outcomes only",
+      inputSchema: "ReviewedPacket/v1 + OutcomeLedger/v1",
+      outputSchema: "OutcomeEval/v1",
+      limits: ["No booked-call proxy", "Held-out evaluation split"],
+      identityRule: "Outcomes bind to canonical account ID and cutoff date.",
+      evidenceRule:
+        "Prevents future-data leakage; null or worse rule versions are recorded, not discarded.",
+      failureRoutes: [
+        "Unverified outcome → hold",
+        "Leakage detected → invalidate eval run",
+      ],
     };
   if (nodeId === "criteria")
     return {
+      runtime:
+        config.brief.planner === "vercel-ai-gateway"
+          ? "Vercel AI Gateway · " +
+            (config.brief.plannerModel || DEFAULT_GATEWAY_MODEL)
+          : "Deterministic passage check · independent verifier ready",
       permission: "Read saved passages only",
       inputSchema: "SavedPage[]/v1",
-      outputSchema: "CitedPassage[]/v1",
+      outputSchema: "VerifiedFacts/v1",
       limits: [
         config.brief.clues.length + " supporting phrases",
         config.brief.against.length + " contrary phrases",
       ],
       identityRule: "Passages remain attached to their source page and firm.",
       evidenceRule:
-        "Exact dated passages only; missing evidence stays unknown.",
+        "Exact dated passages only; missing evidence stays unknown and verifier cannot self-confirm.",
       failureRoutes: [
         "No match → unknown",
         "Contrary match → retain for review",
-        "Parse failure → stop",
+        "Wrong citation → reject claim",
       ],
     };
   if (nodeId === "packet")
     return {
+      runtime: "Human review gate · append-only corrections",
       permission: "Human review required",
-      inputSchema: "CitedPassage[]/v1",
+      inputSchema: "VerifiedFacts/v1",
       outputSchema: "ReviewedPacket/v1",
       limits: ["No outreach", "No automatic qualification"],
       identityRule: "Packets group evidence by canonical firm identity.",
       evidenceRule:
-        "Corrections append review state and never rewrite evidence.",
+        "Corrections append review state and never rewrite source evidence.",
       failureRoutes: [
         "Unresolved identity → hold",
         "Rejected claim → retain reason",
@@ -129,8 +363,9 @@ export function nodeContract(config: Plan, nodeId: string): NodeContract {
   if (!source) throw Error("Unknown workflow node.");
   if (source.kind === "search")
     return {
+      runtime: "Bounded collector · context.dev keyless search",
       permission: "Explicit one-run approval",
-      inputSchema: "MarketScope/v1",
+      inputSchema: "SourcePlan[]/v1",
       outputSchema: "SearchResult[]/v1",
       limits: [
         source.results + " results per query",
@@ -138,7 +373,7 @@ export function nodeContract(config: Plan, nodeId: string): NodeContract {
         "0 paid calls",
       ],
       identityRule:
-        "URLs are observations, not company identities; canonical matching happens later.",
+        "URLs are observations, not company identities; canonical matching happens in Identity & cohort.",
       evidenceRule:
         "Save URL, title, retrieval time and exact passage before interpretation.",
       failureRoutes: [
@@ -149,8 +384,9 @@ export function nodeContract(config: Plan, nodeId: string): NodeContract {
     };
   if (source.kind === "website")
     return {
+      runtime: "Bounded collector · robots-compliant reader",
       permission: "Explicit one-run approval",
-      inputSchema: "MarketScope/v1 + ApprovedURL[]",
+      inputSchema: "SourcePlan[]/v1 + ApprovedURL[]",
       outputSchema: "SavedPage[]/v1",
       limits: [
         source.pages + " pages",
@@ -169,8 +405,9 @@ export function nodeContract(config: Plan, nodeId: string): NodeContract {
       ],
     };
   return {
+    runtime: "Gated connector · disabled until approved",
     permission: "Disabled until separately approved",
-    inputSchema: "MarketScope/v1",
+    inputSchema: "SourcePlan[]/v1",
     outputSchema: "SourceObservation[]/v1",
     limits: ["No paid calls"],
     identityRule: "Provider records require canonical identity resolution.",
@@ -189,6 +426,11 @@ export function dryRunFlow(config: Plan, sampleText: string): DryRunResult {
   const matched = new Set(supporting.map((m) => m.clue));
   return {
     market: config.brief.question || config.name || "Draft market",
+    stages: activeStages(config).map((s) => ({
+      id: s.id,
+      title: s.title,
+      runtime: stageRuntime(s),
+    })),
     plannedSources: config.sources.map((s) => ({
       id: s.id,
       kind: s.kind,

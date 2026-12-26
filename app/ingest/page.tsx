@@ -20,14 +20,20 @@ import { WorkflowGraph } from "../components/research/WorkflowGraph";
 import { api, download } from "../client";
 import { summarizeCoverage } from "../../lib/ingest/market";
 import {
+  activeStages,
+  addGtmStage,
   addSourceStep,
   dryRunFlow,
   nodeContract,
+  removeGtmStage,
   removeSourceStep,
   stepHandoff,
+  updateGtmStage,
 } from "../../lib/ingest/ops";
 import {
   connectors,
+  DEFAULT_GATEWAY_MODEL,
+  GATEWAY_MODELS,
   hasRetryBudget,
   newSource,
   plan,
@@ -478,11 +484,15 @@ export default function DataIngestion() {
           ) : mode === "graph" || mode === "goal" ? (
             <>
               <small>
-                {config.brief.planner === "managed-agent-v1"
-                  ? "Eve · " + (config.brief.plannerModel || "managed model")
-                  : config.brief.planner === "local-model-v1"
-                    ? "Legacy local model"
-                    : "Local rules · no model"}
+                {config.brief.planner === "vercel-ai-gateway"
+                  ? "Vercel AI Gateway · " +
+                    (config.brief.plannerModel || DEFAULT_GATEWAY_MODEL)
+                  : config.brief.planner === "managed-agent-v1"
+                    ? "Managed · " +
+                      (config.brief.plannerModel || "configured model")
+                    : config.brief.planner === "local-model-v1"
+                      ? "Legacy local model"
+                      : "Local rules · no model"}
               </small>
               <button
                 className="push"
@@ -597,6 +607,13 @@ export default function DataIngestion() {
                   );
                 }
               }}
+              onAddStage={(id) => {
+                const next = addGtmStage(config, id);
+                edit(next.plan);
+                setTesting(false);
+                setMode("graph");
+                select(next.nodeId);
+              }}
               positions={positions}
               setPositions={setPositions}
             />
@@ -661,6 +678,18 @@ export default function DataIngestion() {
                         <b>01 · Market scope</b>
                         <p>{dry.market}</p>
                       </section>
+                      {dry.stages.length > 0 && (
+                        <section className="surface">
+                          <b>GTM specialist cards</b>
+                          <ul>
+                            {dry.stages.map((s) => (
+                              <li key={s.id}>
+                                {s.title} · {s.runtime}
+                              </li>
+                            ))}
+                          </ul>
+                        </section>
+                      )}
                       <section className="surface">
                         <b>02 · Planned sources (not called)</b>
                         <ul>
@@ -704,18 +733,21 @@ export default function DataIngestion() {
                 (() => {
                   const handoff = stepHandoff(config, node);
                   const contract = nodeContract(config, node);
+                  const stage = activeStages(config).find((s) => s.id === node);
                   const isSource = config.sources.some((s) => s.id === node);
                   return (
                     <>
                       <div className="line wrap">
                         <h2>
-                          {node === "market"
-                            ? "Market"
-                            : node === "criteria"
-                              ? "Evidence checks"
-                              : node === "packet"
-                                ? "Research packet"
-                                : "Source"}
+                          {stage
+                            ? stage.title
+                            : node === "market"
+                              ? "Market"
+                              : node === "criteria"
+                                ? "Evidence checks"
+                                : node === "packet"
+                                  ? "Research packet"
+                                  : "Source"}
                         </h2>
                         <button
                           className="push"
@@ -725,12 +757,59 @@ export default function DataIngestion() {
                           Done
                         </button>
                       </div>
-                      <PlanEditor
-                        config={config}
-                        edit={edit}
-                        disabled={busy}
-                        node={node}
-                      />
+                      {stage ? (
+                        <fieldset disabled={busy} className="form">
+                          <small>{stage.role}</small>
+                          {stage.kind === "agent" && (
+                            <label>
+                              Vercel AI Gateway model
+                              <select
+                                value={stage.model || DEFAULT_GATEWAY_MODEL}
+                                onChange={(e) =>
+                                  edit(
+                                    updateGtmStage(config, stage.id, {
+                                      model: e.target.value,
+                                    }),
+                                  )
+                                }
+                              >
+                                {[
+                                  ...new Set([
+                                    ...GATEWAY_MODELS,
+                                    ...(stage.model ? [stage.model] : []),
+                                  ]),
+                                ].map((m) => (
+                                  <option key={m} value={m}>
+                                    {m}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          )}
+                          <label>
+                            Card objective
+                            <textarea
+                              rows={3}
+                              maxLength={240}
+                              value={stage.objective}
+                              onChange={(e) =>
+                                edit(
+                                  updateGtmStage(config, stage.id, {
+                                    objective: e.target.value,
+                                  }),
+                                )
+                              }
+                            />
+                          </label>
+                        </fieldset>
+                      ) : (
+                        <PlanEditor
+                          config={config}
+                          edit={edit}
+                          disabled={busy}
+                          node={node}
+                        />
+                      )}
                       <section className="surface handoff-box">
                         <b>Handoff</b>
                         <small>
@@ -743,6 +822,11 @@ export default function DataIngestion() {
                       </section>
                       <section className="surface contract">
                         <b>Execution contract</b>
+                        <p>
+                          <strong>Runtime</strong>
+                          <br />
+                          {contract.runtime}
+                        </p>
                         <p>
                           <strong>Permission</strong>
                           <br />
@@ -777,6 +861,18 @@ export default function DataIngestion() {
                           </ul>
                         </div>
                       </section>
+                      {stage && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            edit(removeGtmStage(config, stage.id));
+                            select("");
+                          }}
+                        >
+                          <Trash2 size={14} /> Remove card
+                        </button>
+                      )}
                       {isSource && config.sources.length > 1 && (
                         <button
                           type="button"

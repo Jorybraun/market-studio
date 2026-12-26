@@ -1,12 +1,16 @@
 import { expect, test } from "vitest";
 import {
+  activeStages,
+  addGtmStage,
   addSourceStep,
   dryRunFlow,
   nodeContract,
+  removeGtmStage,
   removeSourceStep,
   stepHandoff,
+  updateGtmStage,
 } from "../../lib/ingest/ops";
-import { initialPlan } from "../../lib/ingest/plan";
+import { DEFAULT_GATEWAY_MODEL, initialPlan } from "../../lib/ingest/plan";
 
 test("workflow operations add and remove bounded source steps and compute handoffs", () => {
   const base = initialPlan();
@@ -16,7 +20,7 @@ test("workflow operations add and remove bounded source steps and compute handof
   expect(stepHandoff(added.plan, "market").passesTo).toBe("search1, website1");
   expect(stepHandoff(added.plan, "website1")).toMatchObject({
     receivesFrom: "Define market",
-    outputName: "Saved pages",
+    outputName: "SavedPages/v1",
     passesTo: "Check passages",
   });
   expect(stepHandoff(added.plan, "criteria").receivesFrom).toBe(
@@ -24,7 +28,7 @@ test("workflow operations add and remove bounded source steps and compute handof
   );
   expect(nodeContract(added.plan, "search1")).toMatchObject({
     permission: "Explicit one-run approval",
-    inputSchema: "MarketScope/v1",
+    inputSchema: "SourcePlan[]/v1",
     outputSchema: "SearchResult[]/v1",
   });
   expect(nodeContract(added.plan, "search1").failureRoutes).toContain(
@@ -36,21 +40,63 @@ test("workflow operations add and remove bounded source steps and compute handof
   expect(() => removeSourceStep(removed, "search1")).toThrow(/at least one/i);
 });
 
+test("GTM specialist cards compose in scientific order with visible Vercel AI Gateway models", () => {
+  let config = initialPlan();
+  config = addGtmStage(config, "enrichment").plan;
+  config = addGtmStage(config, "source-planner").plan;
+  config = addGtmStage(config, "identity").plan;
+  config = addGtmStage(config, "qualification").plan;
+  config = addGtmStage(config, "outcome").plan;
+
+  expect(activeStages(config).map((s) => s.id)).toEqual([
+    "source-planner",
+    "identity",
+    "enrichment",
+    "qualification",
+    "outcome",
+  ]);
+  expect(nodeContract(config, "enrichment").runtime).toContain(
+    DEFAULT_GATEWAY_MODEL,
+  );
+  config = updateGtmStage(config, "enrichment", {
+    model: "openai/gpt-6.3-astra",
+  });
+  expect(nodeContract(config, "enrichment").runtime).toBe(
+    "Vercel AI Gateway · openai/gpt-6.3-astra",
+  );
+  expect(stepHandoff(config, "identity")).toMatchObject({
+    inputName: "SavedPages/v1",
+    outputName: "FrozenCohort/v1",
+    passesTo: "Enrich cohort",
+  });
+  expect(stepHandoff(config, "qualification")).toMatchObject({
+    inputName: "VerifiedFacts/v1",
+    outputName: "RuleComparison/v1",
+    passesTo: "Research packet",
+  });
+  config = removeGtmStage(config, "outcome");
+  expect(activeStages(config).map((s) => s.id)).not.toContain("outcome");
+});
+
 test("dryRunFlow checks supporting, contrary and missing clues without network calls", () => {
-  const config = {
-    ...initialPlan(),
-    brief: {
-      question: "Find UK customs brokers checking declarations",
-      geography: "GB" as const,
-      clues: ["checks customs declarations", "manual filing"],
-      against: ["automated clearance"],
-      reviewQuestion: "Which steps still require manual review?",
+  const config = addGtmStage(
+    {
+      ...initialPlan(),
+      brief: {
+        question: "Find UK customs brokers checking declarations",
+        geography: "GB" as const,
+        clues: ["checks customs declarations", "manual filing"],
+        against: ["automated clearance"],
+        reviewQuestion: "Which steps still require manual review?",
+      },
     },
-  };
+    "identity",
+  ).plan;
   const result = dryRunFlow(
     config,
     "Our brokerage team checks customs declarations daily. Larger shipments use automated clearance.",
   );
+  expect(result.stages.map((s) => s.id)).toEqual(["identity"]);
   expect(result.supporting.map((m) => m.clue)).toEqual([
     "checks customs declarations",
   ]);

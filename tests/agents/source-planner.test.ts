@@ -492,6 +492,30 @@ test("managed planner records its visible model and structured request", async (
     vi.unstubAllEnvs();
   }
 });
+test("Vercel AI Gateway planner rejects malformed model IDs and seeds default GTM stages", async () => {
+  vi.stubEnv("AI_GATEWAY_API_KEY", "test-gateway-key");
+  vi.stubEnv("STUDIO_AGENT_BASE_URL", "");
+  try {
+    await expect(
+      buildWorkflow(
+        "Find UK customs brokers",
+        undefined,
+        undefined,
+        "badmodel",
+      ),
+    ).rejects.toThrow("provider/model");
+    const seeded = await buildWorkflow(
+      "Find UK customs brokers",
+      async () => logistics,
+    );
+    expect(seeded.stages?.map((s) => s.id)).toEqual([
+      "source-planner",
+      "identity",
+    ]);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
 test("managed planner refuses plaintext provider URLs", async () => {
   vi.stubEnv("STUDIO_AGENT_BASE_URL", "http://agent.example/v1");
   vi.stubEnv("STUDIO_AGENT_API_KEY", "test-key");

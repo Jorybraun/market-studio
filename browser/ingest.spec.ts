@@ -972,9 +972,21 @@ test("new workflow opens on the live canvas with editable sources, handoffs and 
   await page.getByRole("button", { name: "Website" }).click();
   await expect(page.locator(".react-flow__node")).toHaveCount(5);
   await expect(page.getByText("Handoff")).toBeVisible();
-  await expect(page.getByText(/Passes Saved pages/)).toBeVisible();
+  await expect(page.getByText(/Passes SavedPages\/v1/)).toBeVisible();
 
   await page.getByRole("button", { name: "Remove source" }).click();
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+
+  await page.getByRole("button", { name: "Enrich cohort" }).click();
+  await expect(page.locator(".react-flow__node")).toHaveCount(5);
+  await expect(page.getByLabel("Vercel AI Gateway model")).toBeVisible();
+  await page
+    .getByLabel("Vercel AI Gateway model")
+    .selectOption("openai/gpt-6.3-astra");
+  await expect(
+    page.getByText("Vercel AI Gateway · openai/gpt-6.3-astra"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Remove card" }).click();
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
 
   await page.getByRole("button", { name: "Test flow" }).click();

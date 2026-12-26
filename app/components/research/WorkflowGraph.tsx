@@ -7,7 +7,33 @@ import {
 } from "@xyflow/react";
 import { Lock, Plus, Sparkles } from "lucide-react";
 import { nodeTypes } from "../../flow";
-import { connectors, searchQueries, type Plan } from "../../../lib/ingest/plan";
+import { activeStages, GTM_STAGE_ORDER } from "../../../lib/ingest/ops";
+import {
+  connectors,
+  GTM_STAGE_TEMPLATES,
+  searchQueries,
+  type GtmStage,
+  type GtmStageId,
+  type Plan,
+} from "../../../lib/ingest/plan";
+
+type CardSpec = {
+  id: string;
+  tag: string;
+  title: string;
+  info: string;
+  caption: string;
+  row: number;
+  col: number;
+  cols: number;
+};
+
+function stageTag(stage: GtmStage) {
+  if (stage.kind === "agent")
+    return "Agent · " + (stage.model?.split("/").pop() || "gateway");
+  if (stage.kind === "gate") return "Human gate";
+  return "Function";
+}
 
 export function WorkflowGraph({
   config,
@@ -17,6 +43,7 @@ export function WorkflowGraph({
   drafting = false,
   onGenerate,
   onAddSource,
+  onAddStage,
   positions,
   setPositions,
 }: {
@@ -27,6 +54,7 @@ export function WorkflowGraph({
   drafting?: boolean;
   onGenerate?: () => void;
   onAddSource?: (kind: "search" | "website") => void;
+  onAddStage?: (id: GtmStageId) => void;
   positions: Record<string, { x: number; y: number }>;
   setPositions: (
     next: (
@@ -36,14 +64,45 @@ export function WorkflowGraph({
 }) {
   const { brief, sources } = config;
   const status = drafting ? "Drafting" : dirty ? "Draft" : "Idle";
-  const cards = [
+  const stages = activeStages(config);
+  const byId = new Map(stages.map((s) => [s.id, s]));
+  const missingStages = GTM_STAGE_ORDER.filter((id) => !byId.has(id));
+
+  const rows: {
+    id: string;
+    tag: string;
+    title: string;
+    info: string;
+    caption: string;
+  }[][] = [];
+
+  rows.push([
     {
       id: "market",
-      tag: "Workflow",
+      tag:
+        brief.planner === "vercel-ai-gateway" && brief.plannerModel
+          ? "Agent · " + brief.plannerModel.split("/").pop()
+          : "Workflow",
       title: "Define market",
       info: brief.question || "Describe the market to investigate",
+      caption: "Edit market",
     },
-    ...sources.map((s) => ({
+  ]);
+
+  const planner = byId.get("source-planner");
+  if (planner)
+    rows.push([
+      {
+        id: planner.id,
+        tag: stageTag(planner),
+        title: planner.title,
+        info: planner.objective,
+        caption: "Edit source planner",
+      },
+    ]);
+
+  rows.push(
+    sources.map((s) => ({
       id: s.id,
       tag: "Source",
       title: connectors[s.kind].title,
@@ -53,7 +112,35 @@ export function WorkflowGraph({
           : s.kind === "website"
             ? s.seeds.join(" · ") || "Add website addresses"
             : "Requires separate access",
+      caption: "Edit " + connectors[s.kind].title.toLowerCase(),
     })),
+  );
+
+  const identity = byId.get("identity");
+  if (identity)
+    rows.push([
+      {
+        id: identity.id,
+        tag: stageTag(identity),
+        title: identity.title,
+        info: identity.objective,
+        caption: "Edit identity & cohort",
+      },
+    ]);
+
+  const enrichment = byId.get("enrichment");
+  if (enrichment)
+    rows.push([
+      {
+        id: enrichment.id,
+        tag: stageTag(enrichment),
+        title: enrichment.title,
+        info: enrichment.objective,
+        caption: "Edit enrichment",
+      },
+    ]);
+
+  rows.push([
     {
       id: "criteria",
       tag: "Condition",
@@ -62,71 +149,122 @@ export function WorkflowGraph({
         (brief.clues.join(" · ") || "Add clues") +
         " / Against: " +
         (brief.against.join(" · ") || "Add contrary evidence"),
+      caption: "Edit criteria",
     },
+  ]);
+
+  const qualification = byId.get("qualification");
+  if (qualification)
+    rows.push([
+      {
+        id: qualification.id,
+        tag: stageTag(qualification),
+        title: qualification.title,
+        info: qualification.objective,
+        caption: "Edit qualification rule",
+      },
+    ]);
+
+  rows.push([
     {
       id: "packet",
       tag: "Review",
       title: "Research packet",
       info:
         brief.reviewQuestion ?? "Review quotes, contrary evidence and gaps.",
+      caption: "Edit research packet",
     },
-  ];
-  const n = sources.length;
+  ]);
+
+  const outcome = byId.get("outcome");
+  if (outcome)
+    rows.push([
+      {
+        id: outcome.id,
+        tag: stageTag(outcome),
+        title: outcome.title,
+        info: outcome.objective,
+        caption: "Edit outcome evaluation",
+      },
+    ]);
+
+  const cards: CardSpec[] = rows.flatMap((row, r) =>
+    row.map((card, c) => ({ ...card, row: r, col: c, cols: row.length })),
+  );
+
+  const compact = stages.length === 0 && sources.length === 1;
+  const maxCols = Math.max(...rows.map((r) => r.length), 1);
+  const center = ((maxCols - 1) * 328) / 2;
+
   const nodes = cards.map((c, i) => {
-    const source = i > 0 && i <= n;
-    const top = i <= n;
-    const multi = n > 1;
-    const center = (n - 1) * 164;
-    const right = source || i === n + 1;
-    const fallback = multi
+    const fallback = compact
       ? {
-          x: source ? (i - 1) * 328 : center,
-          y: i === 0 ? 0 : source ? 244 : i === n + 1 ? 488 : 732,
+          x: i === 1 || i === 2 ? 366 : 0,
+          y: i < 2 ? 0 : 236,
         }
       : {
-          x: right ? 366 : 0,
-          y: top ? (source ? (i - 1) * 236 : (n - 1) * 118) : n * 236,
+          x: c.cols > 1 ? c.col * 328 : center,
+          y: c.row * 236,
         };
     return {
       id: c.id,
       type: "tile",
       position: positions[c.id] ?? fallback,
       data: {
-        ...c,
+        id: c.id,
+        tag: c.tag,
+        title: c.title,
+        info: c.info,
         index: i,
         selected: selection === c.id,
-        caption:
-          i === 0
-            ? "Edit market"
-            : i === n + 1
-              ? "Edit criteria"
-              : "Edit " + c.title.toLowerCase(),
+        caption: c.caption,
         state: status,
         open: () => select(c.id),
-        input: multi
-          ? Position.Top
-          : top
+        input: compact
+          ? i < 2
             ? Position.Left
-            : right
+            : i === 2
               ? Position.Top
-              : Position.Right,
-        output: multi
-          ? Position.Bottom
-          : source
-            ? Position.Bottom
-            : top
-              ? Position.Right
-              : Position.Left,
+              : Position.Right
+          : Position.Top,
+        output: compact
+          ? i === 0
+            ? Position.Right
+            : i === 1
+              ? Position.Bottom
+              : Position.Left
+          : Position.Bottom,
       },
     };
   });
-  const edges = [
-    ...sources.flatMap((s) => [
-      { source: "market", target: s.id, label: "MarketSpec" },
-      { source: s.id, target: "criteria", label: "SavedPages" },
-    ]),
-    { source: "criteria", target: "packet", label: "CitedPassages" },
-  ].map(({ source, target, label }) => ({
+
+  const edgeLabel = (from: string, to: string) => {
+    if (from === "market") return "MarketSpec";
+    if (from === "source-planner") return "SourcePlan";
+    if (from === "identity") return "FrozenCohort";
+    if (from === "enrichment") return "CohortEnrichment";
+    if (from === "criteria") return "CitedPassages";
+    if (from === "qualification") return "RuleComparison";
+    if (from === "packet") return "ReviewedPacket";
+    if (to === "identity" || to === "enrichment" || to === "criteria")
+      return "SavedPages";
+    return "Handoff";
+  };
+
+  const rawEdges: { source: string; target: string; label: string }[] = [];
+  for (let r = 0; r < rows.length - 1; r++) {
+    for (const from of rows[r]) {
+      for (const to of rows[r + 1]) {
+        rawEdges.push({
+          source: from.id,
+          target: to.id,
+          label: edgeLabel(from.id, to.id),
+        });
+      }
+    }
+  }
+
+  const edges = rawEdges.map(({ source, target, label }) => ({
     id: source + "-" + target,
     source,
     target,
@@ -138,6 +276,7 @@ export function WorkflowGraph({
     labelBgPadding: [6, 3] as [number, number],
     markerEnd: { type: MarkerType.ArrowClosed, color: "var(--edge)" },
   }));
+
   const moved = Object.keys(positions).length > 0;
   return (
     <div className="canvas study-canvas">
@@ -165,6 +304,17 @@ export function WorkflowGraph({
               </button>
             </>
           )}
+          {onAddStage &&
+            missingStages.map((id) => (
+              <button
+                key={id}
+                type="button"
+                disabled={drafting}
+                onClick={() => onAddStage(id)}
+              >
+                <Plus size={13} /> {GTM_STAGE_TEMPLATES[id].title}
+              </button>
+            ))}
           {onGenerate && (
             <button type="button" disabled={drafting} onClick={onGenerate}>
               <Sparkles size={13} /> Generate
@@ -186,7 +336,7 @@ export function WorkflowGraph({
         ))}
       </div>
       <ReactFlow
-        key={n}
+        key={sources.length + "-" + stages.map((s) => s.id).join(",")}
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
