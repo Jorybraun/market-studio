@@ -12,6 +12,7 @@ import {
 import { readCSV, search } from "./source";
 
 type Batch = {
+  cutoff?: number;
   sector: string;
   cursor: number;
   total?: number;
@@ -19,6 +20,7 @@ type Batch = {
   issue?: string;
 };
 type Job = {
+  created: string;
   id: number;
   version: number;
   dest: string;
@@ -29,7 +31,6 @@ type Job = {
 export type Run = Omit<Job, "plan"> & {
   name: string;
   revision: number;
-  created: string;
   plan: Batch[];
   pages: number;
   rows: number;
@@ -188,6 +189,11 @@ export class Store {
     if (!r) throw Error("Unknown run");
     return r;
   }
+  private csvCutoff(reuse?: number): number {
+    if (!reuse) return Date.now();
+    const job = this.job(reuse);
+    return JSON.parse(job.plan)[0].cutoff ?? Date.parse(job.created);
+  }
   retained(reuse: number) {
     const rows = this.many<{ raw: string }>(
       "select raw from inputs where run=? order by position",
@@ -229,18 +235,24 @@ export class Store {
           ),
         );
     }
+    const cutoff = m.source === "csv" ? this.csvCutoff(reuse) : undefined;
     const seen = new Map<string, string>();
     return pages.map(({ rows, total, params }) => ({
       total,
       params,
       results: rows.map((row) => {
-        const res = classify(row, d, (key) => ({
-          prior: this.one<{ business: string }>(
-            "select business from accounts where key=?",
-            key,
-          )?.business,
-          seen: seen.get(key),
-        }));
+        const res = classify(
+          row,
+          d,
+          (key) => ({
+            prior: this.one<{ business: string }>(
+              "select business from accounts where key=?",
+              key,
+            )?.business,
+            seen: seen.get(key),
+          }),
+          cutoff,
+        );
         if (accepted.includes(res.decision)) seen.set(res.key, res.business);
         return res;
       }),
@@ -300,6 +312,7 @@ export class Store {
         cursor: 0,
         state: "open",
         total: input?.rows.length,
+        cutoff: input ? this.csvCutoff(reuse) : undefined,
       }));
       const run = this.write(
         "insert into runs(version,dest,status,plan,created,nonce) values(?,?,?,?,?,?)",
@@ -515,10 +528,15 @@ export class Store {
         const summary: Record<string, number> = {},
           steps: Record<string, number> = Object.create(null);
         page.rows.forEach((row, i) => {
-          const r = classify(row, d, (key) => ({
-            prior: prior.get(key)?.business as string,
-            seen: seen.get(id, key)?.business as string,
-          }));
+          const r = classify(
+            row,
+            d,
+            (key) => ({
+              prior: prior.get(key)?.business as string,
+              seen: seen.get(id, key)?.business as string,
+            }),
+            batch.cutoff,
+          );
           const obs = insert.run(
             id,
             sector,

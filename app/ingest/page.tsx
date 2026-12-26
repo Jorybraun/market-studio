@@ -213,6 +213,20 @@ export default function DataIngestion() {
 
   const previewPanel = useRef<HTMLElement>(null);
   const focus = node ? cardSummary(config, node) : undefined;
+  function routeLabel(route: string) {
+    return route
+      .split(", ")
+      .map((id) => {
+        const source = config.sources.find((s) => s.id === id);
+        if (!source) return id;
+        const peers = config.sources.filter((s) => s.kind === source.kind);
+        const title = connectors[source.kind].title;
+        return peers.length > 1
+          ? title + " " + (peers.indexOf(source) + 1)
+          : title;
+      })
+      .join(", ");
+  }
   useEffect(() => {
     if (preview) previewPanel.current?.focus();
   }, [preview]);
@@ -869,9 +883,6 @@ export default function DataIngestion() {
                   focus={node}
                   focusLabel={focus?.title}
                   focusDetail={focus?.detail}
-                  nextStep={
-                    node ? stepHandoff(config, node).passesTo : undefined
-                  }
                   open={openCard}
                   review={
                     config.brief.question ? () => openCard("review") : undefined
@@ -1048,8 +1059,8 @@ export default function DataIngestion() {
                               </p>
                               <b>Planned handoff</b>
                               <p>
-                                {handoff.receivesFrom} → {focus?.title} →{" "}
-                                {handoff.passesTo}
+                                {routeLabel(handoff.receivesFrom)} →{" "}
+                                {focus?.title} → {routeLabel(handoff.passesTo)}
                               </p>
                               <b>Permission</b>
                               <p>{contract.permission}</p>
@@ -1109,18 +1120,18 @@ export default function DataIngestion() {
                                 <b>Handoff</b>
                                 <small>
                                   Receives {handoff.inputName} from{" "}
-                                  {handoff.receivesFrom}
+                                  {routeLabel(handoff.receivesFrom)}
                                 </small>
                                 <small>
                                   Passes {handoff.outputName} →{" "}
-                                  {handoff.passesTo}
+                                  {routeLabel(handoff.passesTo)}
                                 </small>
                                 {contract.failureRoutes.map((route) => (
                                   <small key={route}>{route}</small>
                                 ))}
                               </section>
                               <section className="surface contract">
-                                <b>Execution contract</b>
+                                <b>Run settings</b>
                                 <p>
                                   <strong>Runtime</strong>
                                   <br />
@@ -1131,27 +1142,30 @@ export default function DataIngestion() {
                                   <br />
                                   {contract.permission}
                                 </p>
-                                <p>
-                                  <strong>Input → output</strong>
-                                  <br />
-                                  {contract.inputSchema} →{" "}
-                                  {contract.outputSchema}
-                                </p>
-                                <p>
-                                  <strong>Limits</strong>
-                                  <br />
-                                  {contract.limits.join(" · ")}
-                                </p>
-                                <p>
-                                  <strong>Identity & deduplication</strong>
-                                  <br />
-                                  {contract.identityRule}
-                                </p>
-                                <p>
-                                  <strong>Evidence saved</strong>
-                                  <br />
-                                  {contract.evidenceRule}
-                                </p>
+                                <details>
+                                  <summary>Execution details</summary>
+                                  <p>
+                                    <strong>Input → output</strong>
+                                    <br />
+                                    {contract.inputSchema} →{" "}
+                                    {contract.outputSchema}
+                                  </p>
+                                  <p>
+                                    <strong>Limits</strong>
+                                    <br />
+                                    {contract.limits.join(" · ")}
+                                  </p>
+                                  <p>
+                                    <strong>Identity & deduplication</strong>
+                                    <br />
+                                    {contract.identityRule}
+                                  </p>
+                                  <p>
+                                    <strong>Evidence saved</strong>
+                                    <br />
+                                    {contract.evidenceRule}
+                                  </p>
+                                </details>
                               </section>
                               {stage && (
                                 <button
@@ -1432,6 +1446,7 @@ function PlanEditor({
             Market question
             <textarea
               rows={3}
+              placeholder="Which buyers have a workflow we could improve?"
               value={brief.question}
               onChange={(e) => changeBrief({ question: e.target.value })}
             />
@@ -1493,7 +1508,8 @@ function PlanEditor({
           <section key={s.id} className="form surface">
             <div className="line wrap">
               <b>
-                {connectors[s.kind].title} · {s.id}
+                {connectors[s.kind].title}
+                {!node && " · " + s.id}
               </b>
               {!node && (
                 <button

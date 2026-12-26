@@ -1403,6 +1403,35 @@ test("Eve asks, edits the shared canvas, opens a card and undoes without losing 
   await expect(button(page, "Edit company")).toBeVisible();
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
   await page.screenshot({ path: info.outputPath("home.png") });
+  await page.locator('[data-id="market"]').click();
+  const drawer = page.locator(".card-inspector");
+  const editor = drawer.locator(".inspector-scroll");
+  await expect(page.locator(".eve-heading")).toContainText("Define market");
+  await expect(page.locator(".eve-panel")).not.toContainText("search1");
+  await expect(drawer.locator(".handoff-box")).toContainText("Web search");
+  const question = drawer.getByRole("textbox", { name: "Market question" });
+  await expect(question).toBeInViewport({ ratio: 1 });
+  await expect(
+    page.getByLabel("Geography for generated queries"),
+  ).toBeInViewport();
+  await expect(button(page, "Save workflow")).toBeInViewport();
+  await expect(page.locator("#goal")).toBeInViewport();
+  expect((await drawer.boundingBox())!.width).toBe(330);
+  expect((await editor.boundingBox())!.height).toBeGreaterThan(255);
+  await page.screenshot({ path: info.outputPath("narrow.png") });
+  await button(page, "Eve options").click();
+  await expect(button(page, "Edit company")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await question.fill("Who checks customs paperwork?");
+  await expect(page.locator(".eve-selection")).toContainText(
+    "Who checks customs paperwork?",
+  );
+  await button(page, "Live trace").click();
+  await expect(drawer).toContainText("Define market → Web search");
+  await button(page, "Config").click();
+  await expect(question).toHaveValue("Who checks customs paperwork?");
+  await question.fill("");
+  await button(page, "Done").click();
   await page.setViewportSize({ width: 1440, height: 900 });
   await send("I want to study customs brokers");
   await expect(page.getByText("Which region should we test?")).toBeVisible();
