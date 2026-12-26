@@ -20,6 +20,11 @@ import {
   updateGtmStage,
 } from "./ops";
 
+export const firstQuestion = "What does your team sell, in your own words?";
+
+export const unsure =
+  /^(?:i (?:don['’]?t (?:even )?know|have no idea|am not sure)|i['’]?m not sure|not sure|unsure|no idea|idk|don['’]?t (?:even )?know|we (?:don['’]?t (?:even )?know|have no customers(?: yet)?))[.!?]*$/i;
+
 export const chatMessage = z.strictObject({
   role: z.enum(["user", "assistant"]),
   text: z.string().trim().min(1).max(1200),

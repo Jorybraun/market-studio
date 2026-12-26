@@ -19,7 +19,10 @@ import {
   MessageContent,
   PromptInputTextarea,
 } from "../ai-elements/conversation";
-import type { ChatMessage } from "../../../lib/ingest/conversation";
+import {
+  firstQuestion,
+  type ChatMessage,
+} from "../../../lib/ingest/conversation";
 import { api } from "../../client";
 
 type Profile = { site: string; description: string };
@@ -83,6 +86,9 @@ export function GatewayModel({
 }
 
 export function Goal({
+  proposed,
+  interview,
+  skipInterview,
   runtime,
   canPrompt,
   fresh,
@@ -101,6 +107,9 @@ export function Goal({
   open,
   clear,
 }: {
+  proposed: boolean;
+  interview: boolean;
+  skipInterview: () => void;
   runtime?: PlannerRuntime;
   canPrompt: boolean;
   fresh: boolean;
@@ -132,7 +141,11 @@ export function Goal({
   const address =
     !messages.length && !focus && !review ? pageAddress(value) : undefined;
   const locked = busy || !!pending;
-  const sendLabel = local ? "Draft with local rules" : "Send message";
+  const sendLabel = interview
+    ? "Send answer"
+    : local
+      ? "Draft with local rules"
+      : "Send message";
 
   async function readPage(approvedPage: string) {
     setPending("Reading your website…");
@@ -386,16 +399,17 @@ export function Goal({
                 : "Eve is unavailable. You can still edit the cards manually."}
             </p>
           )}
-          {!unavailable && !messages.length && !focus && fresh && (
-            <div>
-              <h2>Explore an industry</h2>
-              <p>
-                These cards are a blank template. Edit them directly or{" "}
-                {local
-                  ? "use local rules to draft searches and evidence checks."
-                  : "work with Eve to plan which companies to research and what evidence to look for."}
-              </p>
-            </div>
+          {!unavailable && interview && !messages.length && (
+            <Message from="assistant">
+              <MessageContent>
+                <strong>Find your first customer</strong>
+                <p>
+                  Let’s turn your offer into a signal you can check on public
+                  company pages.
+                </p>
+                {firstQuestion}
+              </MessageContent>
+            </Message>
           )}
           {focus && (
             <div className="eve-selection" key={focus} title={focusDetail}>
@@ -407,13 +421,27 @@ export function Goal({
               <MessageContent>{text}</MessageContent>
             </Message>
           ))}
+          {proposed && !busy && (
+            <div className="line wrap">
+              <button
+                type="button"
+                className="primary"
+                onClick={() => submit("Use this signal")}
+              >
+                Use this signal
+              </button>
+              <button type="button" onClick={() => submit("Another signal")}>
+                Another signal
+              </button>
+            </div>
+          )}
           {drafting && (
             <span role="status">
               {local ? "Applying local rules…" : "Waiting for Eve’s response…"}
             </span>
           )}
           {local && !fresh && (
-            <p>Local rules can’t chat. Select a card to edit it manually.</p>
+            <p>Local rules only draft once. Select any card to edit it.</p>
           )}
           {!busy && (review || undo) && (
             <div className="line wrap">
@@ -473,15 +501,28 @@ export function Goal({
             </>
           ) : (
             !focus && (
-              <div className="line wrap context-tools">{companyTools}</div>
+              <div className="line wrap context-tools">
+                {interview && !messages.length && (
+                  <button
+                    type="button"
+                    disabled={locked}
+                    onClick={skipInterview}
+                  >
+                    Skip interview
+                  </button>
+                )}
+                {(!interview || !messages.length) && companyTools}
+              </div>
             )
           )}
           <div className="prompt">
             <PromptInputTextarea
               aria-label={
-                profile
-                  ? "What should we research?"
-                  : "Your company website or research goal"
+                interview
+                  ? "Interview answer"
+                  : profile
+                    ? "What should we research?"
+                    : "Your company website or research goal"
               }
               id="goal"
               rows={3}
@@ -489,13 +530,19 @@ export function Goal({
               disabled={locked}
               value={value}
               placeholder={
-                local
-                  ? "Draft with local rules…"
-                  : focus
-                    ? "Ask Eve to edit this card…"
-                    : messages.length
-                      ? "Ask Eve to change a card…"
-                      : "Message Eve…"
+                proposed
+                  ? local
+                    ? "Or name a different buyer…"
+                    : "Or tell Eve what to change…"
+                  : interview
+                    ? "Your answer…"
+                    : local
+                      ? "Draft with local rules…"
+                      : focus
+                        ? "Ask Eve to edit this card…"
+                        : messages.length
+                          ? "Ask Eve to change a card…"
+                          : "Message Eve…"
               }
               onChange={(e) => {
                 change(e.target.value);
@@ -521,8 +568,10 @@ export function Goal({
           </div>
           <small>
             {model
-              ? "The model receives chat, public workflow details and your company profile."
-              : "No sources are read until you approve."}
+              ? "The selected model receives chat, public workflow details and your company profile."
+              : interview
+                ? "Guided interview · No searches or model calls."
+                : "No sources are read until you approve."}
           </small>
         </form>
       )}

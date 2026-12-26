@@ -27,6 +27,8 @@ import { GatewayModel, Goal, savedCompany } from "../components/research/Goal";
 import {
   applyCanvasActions,
   cardSummary,
+  firstQuestion,
+  unsure,
   canvasContext,
   type ChatMessage,
   type Turn,
@@ -145,6 +147,8 @@ export default function DataIngestion() {
   const [goal, setGoal] = useState<{ text: string; model?: string }>({
     text: "",
   });
+  const [proposal, setProposal] = useState<Plan>();
+  const [guided, setGuided] = useState(true);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [undo, setUndo] = useState<{
     plan: Plan;
@@ -245,6 +249,7 @@ export default function DataIngestion() {
     return next;
   }
   function edit(next: Plan) {
+    setProposal(undefined);
     setUndo(undefined);
     setConfig(next);
     setAllowed([]);
@@ -263,6 +268,7 @@ export default function DataIngestion() {
     select("");
     setGoal({ text: "" });
     setMessages([]);
+    setGuided(true);
     setTesting(false);
     setVersion(next?.id ?? 0);
     setRunId(id);
@@ -276,6 +282,7 @@ export default function DataIngestion() {
       ? index.planner.model
       : undefined;
   const fresh = JSON.stringify(config) === JSON.stringify(marketSearch());
+  const interview = fresh && guided && (!node || messages.length > 0);
   const canPrompt =
     !!index.planner &&
     index.planner.kind !== "unavailable" &&
@@ -309,8 +316,16 @@ export default function DataIngestion() {
   function send(text: string, idea?: IndustryIdea) {
     if (busy) return;
     const user: ChatMessage = { role: "user", text };
+    const history: ChatMessage[] =
+      interview && !idea && !messages.length
+        ? [{ role: "assistant", text: firstQuestion }]
+        : messages;
+    const confirmed =
+      interview &&
+      proposal &&
+      /^(yes|confirm|use this signal|looks good|go ahead)[.!]?$/i.test(text);
     setDrafting(true);
-    setMessages([...messages, user]);
+    setMessages([...history, user]);
     action(async () => {
       try {
         const common = {
@@ -321,31 +336,51 @@ export default function DataIngestion() {
           throw Error(
             "Start a new workflow to use an industry instead of replacing this draft.",
           );
-        const turn: Turn = idea
+        const turn: Turn = confirmed
           ? {
-              draft: await call<Plan>("propose", {
-                ...common,
-                idea,
-                goal: text,
-              }),
+              draft: proposal,
               actions: [],
-              reply:
-                "I drafted a source plan for " +
-                idea.industry +
-                ". Check the supporting and contrary searches.",
+              reply: "Signal added to the editable workflow.",
             }
-          : await call<Turn>("converse", {
-              ...common,
-              message: text,
-              history: messages.slice(-12),
-              canvas: JSON.stringify(
-                canvasContext(config, node, index.planner),
-              ),
-              fresh,
-            });
+          : idea
+            ? {
+                draft: await call<Plan>("propose", {
+                  ...common,
+                  idea,
+                  goal: text,
+                }),
+                actions: [],
+                reply:
+                  "I drafted a source plan for " +
+                  idea.industry +
+                  ". Check the supporting and contrary searches.",
+              }
+            : await call<Turn>("converse", {
+                ...common,
+                message: text,
+                history:
+                  interview && index.planner?.kind === "local-rules-v1"
+                    ? history
+                        .filter(
+                          (m) => m.role === "user" && !unsure.test(m.text),
+                        )
+                        .slice(0, 12)
+                    : history.slice(-12),
+                interview,
+                canvas: JSON.stringify(
+                  canvasContext(config, node, index.planner),
+                ),
+                fresh,
+              });
         if (turn.draft && !fresh)
           throw Error("That would replace your current workflow.");
-        const draft = turn.draft ? plan.parse(turn.draft) : undefined;
+        const pending =
+          interview && !idea && !confirmed && turn.draft
+            ? plan.parse(turn.draft)
+            : undefined;
+        const draft =
+          !pending && turn.draft ? plan.parse(turn.draft) : undefined;
+        setProposal(pending);
         if (draft) {
           const name = draft.name;
           let n = 2;
@@ -355,7 +390,7 @@ export default function DataIngestion() {
         const result = applyCanvasActions(
           draft ?? config,
           turn.actions,
-          draft ? "source-planner" : node,
+          draft ? (interview ? "criteria" : "source-planner") : node,
           plannerModel,
         );
         const changed = result.plan !== config;
@@ -366,14 +401,32 @@ export default function DataIngestion() {
         }
         const receipt = [
           ...(draft ? ["Drafted " + draft.name + " · No sources run"] : []),
+          ...(draft && interview
+            ? [
+                "Use Test flow to check sample text. Review dates and timing separately.",
+              ]
+            : []),
           ...result.changes,
         ].join(" · ");
+        if (changed || !interview) setGuided(false);
         setMessages([
-          ...messages,
+          ...history,
           user,
           {
             role: "assistant",
-            text: [turn.reply, receipt]
+            text: [
+              pending
+                ? [
+                    "Hypothesis · " + draftOrigin(pending.brief),
+                    turn.reply.slice(0, 400),
+                    "Buyer: " + pending.name,
+                    "Look for: " + pending.brief.clues.join(" · "),
+                    "Would weaken it: " + pending.brief.against.join(" · "),
+                    "No evidence collected. Use this signal?",
+                  ].join("\n\n")
+                : turn.reply,
+              receipt,
+            ]
               .filter(Boolean)
               .join("\n\n")
               .slice(0, 1200),
@@ -851,6 +904,9 @@ export default function DataIngestion() {
             {mode === "goal" && (
               <aside className="study-review eve-panel" aria-label="Eve chat">
                 <Goal
+                  proposed={interview && !!proposal}
+                  interview={interview}
+                  skipInterview={() => setGuided(false)}
                   runtime={index.planner}
                   canPrompt={canPrompt}
                   fresh={fresh}
@@ -877,6 +933,9 @@ export default function DataIngestion() {
                   submit={send}
                   messages={messages}
                   clear={() => {
+                    setProposal(undefined);
+                    setGuided(true);
+                    setError("");
                     setMessages([]);
                     setGoal({ ...goal, text: "" });
                     setUndo(undefined);

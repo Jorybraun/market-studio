@@ -645,7 +645,7 @@ export default function Studio() {
                     <Search size={18} />
                     <span>
                       Build with Eve
-                      <small>Research goal → workflow → packet</small>
+                      <small>Interview → test a buyer signal</small>
                     </span>
                     <ChevronRight size={15} />
                   </a>
