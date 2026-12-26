@@ -7,6 +7,7 @@ import {
   applyCanvasActions,
   canvasAction,
   canvasContext,
+  firstQuestion,
 } from "../../lib/ingest/conversation";
 import { GTM_STAGE_TEMPLATES, initialPlan } from "../../lib/ingest/plan";
 const request = {
@@ -251,6 +252,15 @@ it("keeps explicit UK-only buyers in the suggested niche and searches", async ()
   expect(draft?.sources[0]).toMatchObject({
     queries: [expect.stringMatching(/^UK /), expect.stringMatching(/^UK /)],
   });
+});
+
+it("asks about placement only for an explicit placement offer", () => {
+  expect(firstQuestion("We sell software that screens candidates")).toContain(
+    "specific task",
+  );
+  expect(firstQuestion("We're selling candidates")).toContain(
+    "kind of candidate",
+  );
 });
 
 it("interviews a first-time seller without counting uncertainty as a buyer or evidence", async () => {

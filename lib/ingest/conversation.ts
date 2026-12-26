@@ -21,7 +21,9 @@ import {
 } from "./ops";
 
 export function placesCandidates(offer: string) {
-  return /\b(candidates?|recruit\w*|staffing|placements?)\b/i.test(offer);
+  return /\b(?:we (?:place|recruit)|(?:sell(?:ing)?|plac(?:e|ing)|supply(?:ing)?) candidates?|(?:staffing|recruitment) (?:agency|services?)|candidate placements?)\b/i.test(
+    offer,
+  );
 }
 
 export function firstQuestion(offer?: string) {
