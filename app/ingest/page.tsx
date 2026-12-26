@@ -222,7 +222,6 @@ export default function DataIngestion() {
     if (query.has("new")) {
       const request = sessionStorage.getItem("studio:request");
       sessionStorage.removeItem("studio:request");
-      window.history.replaceState(null, "", window.location.pathname);
       if (request) {
         try {
           const { text, idea } = JSON.parse(request);
