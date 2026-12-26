@@ -60,6 +60,31 @@ test("research_journey_starts_without_company_input · market_plan_invalidates_g
   expect(dispatches).toEqual([]);
 });
 
+test("website scope needs a starting address within the allowed path", async ({
+  page,
+}) => {
+  await newSearch(page, "Named section");
+  await button(page, "Add website").click();
+  const addresses = page.getByLabel(/Website addresses/);
+  await addresses.fill(
+    "https://juniper.example/\nhttps://fir.example/services-old",
+  );
+  await page.getByLabel("Allowed path prefix").fill("/services/");
+  await button(page, "Save plan").click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    "website1 — Add a website address within /services/",
+  );
+  const allow = page.getByLabel("Allow website1 once");
+  await expect(allow).toBeDisabled();
+  await addresses.fill(
+    "https://juniper.example/services\nhttps://fir.example/services/buyers",
+  );
+  await button(page, "Save plan").click();
+  await allow.check();
+  for (const name of ["Run", "Step", "Preview"])
+    await expect(button(page, name)).toBeEnabled();
+});
+
 test("coverage_truth · incomplete history keeps gaps and paid sources disabled", async ({
   page,
 }) => {
