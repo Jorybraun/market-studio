@@ -42,7 +42,7 @@ export function fixture(path = ":memory:", sic = ["64191"]) {
     );
     for (const source of config.sources)
       store.write(
-        "insert into ingest_sources(run,source,state) values(?,?,?)",
+        "insert into ingest_sources(run,source,state,requests) values(?,?,?,1)",
         id,
         source.id,
         JSON.stringify({
