@@ -1,0 +1,414 @@
+import { expect, test, vi } from "vitest";
+import { scoreSourcePlans } from "../../evals/source-planner/score";
+import {
+  bindReviewedPlan,
+  plannerPolicy,
+  proposeSources,
+  replayProposal,
+  type CatalogEntry,
+  type PlannerModel,
+  type PlannerSnapshot,
+} from "../../lib/agents/source-planner";
+import { newSource } from "../../lib/ingest/plan";
+
+const cutoffAt = "2026-02-01T00:00:00.000Z";
+const after = "2026-02-01T00:00:00.001Z";
+const row = (id = "search1"): CatalogEntry => ({
+  source: { ...newSource("search", []), id },
+  sourceRevision: 2,
+  connectorRevision: 1,
+  purpose: "company_research",
+  fields: ["company_name", "services"],
+  termsRef: "fixture-terms-v2",
+  rights: "cleared",
+  priceRange: [1, 10],
+});
+const snapshot = (catalog = [row()]): PlannerSnapshot => ({
+  marketId: "example",
+  marketRevision: 3,
+  ingestVersion: 7,
+  expectedRevision: 4,
+  brief: {
+    question: "Which UK firms research acquisition targets?",
+    clues: ["analyst research"],
+    against: ["automated deal sourcing"],
+    geography: "GB",
+  },
+  cutoffAt,
+  catalog,
+  coverage: [],
+  budget: { maxRequests: 8, maxUsdCents: 100 },
+  agentVersion: {
+    ...plannerPolicy,
+    id: "planner-1",
+    model: "local-test",
+    maxContextBytes: 16000,
+    maxOutputTokens: 500,
+    maxCostUsdCents: 2,
+    deadlineMs: 1000,
+  },
+});
+const item = {
+  sourceId: "search1",
+  sourceRevision: 2,
+  expectedFields: ["services"],
+  queries: [{ text: "analyst research", stance: "for" }],
+  predictedCoverageGain: "More first-party service descriptions",
+  stopAfterRequests: 4,
+};
+const answer = (draft: unknown) => ({
+  model: "local-test",
+  receiptId: "fixture-1",
+  costUsdCents: 1,
+  json: JSON.stringify(draft),
+});
+const provider = (...items: unknown[]) =>
+  vi.fn<PlannerModel>(async () => answer({ items }));
+
+test("source_planner_cannot_run_or_grant_a_tool", async () => {
+  const input = snapshot();
+  for (const payload of [
+    { allowed: ["search1"] },
+    { start: true },
+    { tools: ["catalog.write"] },
+    { costUsdCents: [0, 0] },
+  ]) {
+    await expect(
+      proposeSources(input, provider({ ...item, ...payload })),
+    ).rejects.toThrow();
+  }
+  await expect(
+    proposeSources(input, async () => answer({ items: [item], start: true })),
+  ).rejects.toThrow();
+  const model = provider(item);
+  await expect(
+    proposeSources({ ...input, ...{ allowed: ["search1"] } }, model),
+  ).rejects.toThrow();
+  expect(model).not.toHaveBeenCalled();
+  const result = await proposeSources(input, model);
+  expect(model.mock.calls[0][0].agentVersion.tools).toEqual(["catalog.read"]);
+  expect(result).not.toHaveProperty("allowed");
+  expect(result).not.toHaveProperty("start");
+  expect(
+    replayProposal(
+      input,
+      JSON.parse(JSON.stringify(result)),
+      result.proposalHash,
+    ),
+  ).toEqual(result);
+  expect(model).toHaveBeenCalledTimes(1);
+});
+
+test("source_planner_discloses_unknown_cost_and_terms", async () => {
+  const source = newSource("monid", []);
+  if (source.kind !== "monid") throw Error();
+  const entry: CatalogEntry = {
+    ...row(),
+    source: { ...source, maxUsd: 5, input: '{"note":"untrusted fixture"}' },
+    priceRange: null,
+    termsRef: null,
+  };
+  const input = snapshot([entry]);
+  const model = provider({
+    ...item,
+    sourceId: "monid1",
+    queries: [],
+    sourceRevision: 3,
+  });
+  const refused = await proposeSources(input, model);
+  expect(refused.refusals).toEqual([
+    { sourceId: "monid1", codes: ["TERMS_UNKNOWN", "COST_UNKNOWN"] },
+  ]);
+  expect(refused.items).toEqual([]);
+  expect(model).not.toHaveBeenCalled();
+
+  const cleared = snapshot([
+    { ...entry, sourceRevision: 3, termsRef: "terms-v3", priceRange: [50, 80] },
+  ]);
+  const result = await proposeSources(cleared, model);
+  expect(model).toHaveBeenCalledTimes(1);
+  expect(model.mock.calls[0][0].context).not.toContain("untrusted fixture");
+  expect(result.items[0]).toMatchObject({
+    costUsdCents: [50, 80],
+    sourceRevision: 3,
+    termsRef: "terms-v3",
+  });
+  expect(result.snapshotHash).not.toBe(refused.snapshotHash);
+  expect(replayProposal(input, refused, refused.proposalHash).items).toEqual(
+    [],
+  );
+  cleared.budget.maxUsdCents = 600;
+  cleared.catalog[0].priceRange = [20, 501];
+  expect((await proposeSources(cleared, model)).refusals[0].codes).toEqual([
+    "COST_LIMIT",
+  ]);
+  expect(model).toHaveBeenCalledTimes(1);
+});
+
+test("source_planner_keeps_counterexample_queries", async () => {
+  const input = snapshot();
+  input.brief.clues = Array.from(
+    { length: 8 },
+    (_, i) => "analyst research " + i,
+  );
+  const queries = input.brief.clues.map((text) => ({ text, stance: "for" }));
+  const result = await proposeSources(
+    input,
+    provider({ ...item, queries, stopAfterRequests: 8 }),
+  );
+  expect(result.items[0].queries).toHaveLength(8);
+  expect(result.items[0].queries).toContainEqual({
+    text: "automated deal sourcing",
+    stance: "against",
+  });
+  expect(result.coverageGaps).toHaveLength(8);
+  input.brief.against = Array.from(
+    { length: 9 },
+    (_, i) => "automated workflow " + i,
+  );
+  expect((await proposeSources(input, provider())).refusals[0].codes).toEqual([
+    "COUNTEREXAMPLE_LIMIT",
+  ]);
+});
+
+test("refuses missing, stale, denied and personal scopes while preserving valid siblings", async () => {
+  const input = snapshot([
+    row(),
+    { ...row("denied"), rights: "denied" },
+    { ...row("private"), fields: ["personal_email"] },
+    { ...row("old"), connectorRevision: 9 },
+    row("field"),
+    row("query"),
+    row("stale"),
+  ]);
+  const result = await proposeSources(
+    input,
+    provider(
+      item,
+      { ...item, sourceId: "absent" },
+      { ...item, sourceId: "field", expectedFields: ["professional_role"] },
+      {
+        ...item,
+        sourceId: "query",
+        queries: [{ text: "personal phone numbers", stance: "for" }],
+      },
+      { ...item, sourceId: "stale", sourceRevision: 1 },
+    ),
+  );
+  expect(result.items.map((i) => i.sourceId)).toEqual(["search1"]);
+  expect(result.refusals.flatMap((r) => r.codes)).toEqual([
+    "RIGHTS_UNCLEAR",
+    "FIELD_OUT_OF_PURPOSE",
+    "REVISION_MISMATCH",
+    "ABSENT_SOURCE",
+    "FIELD_OUT_OF_PURPOSE",
+    "QUERY_OUT_OF_SCOPE",
+    "REVISION_MISMATCH",
+  ]);
+});
+
+test("limits professional roles to the declared purpose", async () => {
+  const entry = { ...row(), fields: ["professional_role"] };
+  const model = provider({ ...item, expectedFields: entry.fields });
+  const denied = await proposeSources(snapshot([entry]), model);
+  expect(denied.refusals[0].codes).toEqual(["FIELD_OUT_OF_PURPOSE"]);
+  expect(model).not.toHaveBeenCalled();
+  const permitted = await proposeSources(
+    snapshot([{ ...entry, purpose: "professional_roles" }]),
+    model,
+  );
+  expect(permitted.items[0].expectedFields).toEqual(entry.fields);
+});
+
+test("enforces cumulative worst-case USD cents, request caps and Plan limits", async () => {
+  const input = snapshot([row(), row("second")]);
+  const model = provider(item, { ...item, sourceId: "second" });
+  input.budget.maxUsdCents = 79;
+  const result = await proposeSources(input, model);
+  expect(result.items.map((i) => i.costUsdCents)).toEqual([[1, 40]]);
+  expect(result.refusals).toEqual([
+    { sourceId: "second", codes: ["COST_LIMIT"] },
+  ]);
+  input.budget = { maxRequests: 7, maxUsdCents: 80 };
+  expect((await proposeSources(input, model)).refusals[0].codes).toEqual([
+    "REQUEST_LIMIT",
+  ]);
+  await expect(
+    proposeSources(input, provider(...Array(9).fill(item))),
+  ).rejects.toThrow();
+  await expect(
+    proposeSources(snapshot([row(), row()]), model),
+  ).rejects.toThrow();
+});
+
+test("keeps point-in-time coverage scoped to each receipt and query", async () => {
+  const input = snapshot();
+  const complete = {
+    source: "search1",
+    sourceRevision: 2,
+    run: 1,
+    query: "complete",
+    status: "complete" as const,
+    issue: null,
+    applicable: true,
+    receiptId: "receipt",
+    observed: cutoffAt,
+    documents: [],
+  };
+  const document = {
+    id: 5,
+    hash: "a".repeat(64),
+    origin: "fixture" as const,
+    dated: null,
+    dateBasis: null,
+    observed: cutoffAt,
+  };
+  input.coverage = [
+    complete,
+    { ...complete, query: "limited", status: "limited" },
+    { ...complete, query: "lost", status: "failed" },
+    { ...complete, query: "irrelevant", applicable: false },
+    {
+      ...complete,
+      query: "late",
+      documents: [{ ...document, observed: after }],
+    },
+    { ...complete, query: "at cutoff", documents: [document] },
+    { ...complete, query: "future", observed: after },
+    { ...complete, query: "unproven", receiptId: null },
+  ];
+  const model = provider(item);
+  const result = await proposeSources(input, model);
+  const context = JSON.parse(model.mock.calls[0][0].context);
+  expect(context.coverage.map((c: { state: string }) => c.state)).toEqual([
+    "not observed",
+    "unknown",
+    "source unavailable",
+    "not applicable",
+    "unknown",
+    "observed",
+    "unknown",
+  ]);
+  expect(context.coverage[4].documents).toBe(0);
+  expect(result.coverageGaps.map((g) => g.query)).toEqual([
+    "complete",
+    "limited",
+    "lost",
+    "irrelevant",
+    "late",
+    "unproven",
+    "automated deal sourcing",
+    "analyst research",
+  ]);
+});
+
+test("binds only the immutable reviewed proposal at the current revision", async () => {
+  const input = snapshot();
+  const pending = proposeSources(input, provider(item));
+  input.brief.against.length = 0;
+  const record = await pending;
+  const review = {
+    reviewerId: "operator",
+    decision: "approve" as const,
+    reviewedAt: after,
+    proposalHash: record.proposalHash,
+    expectedRevision: 4,
+  };
+  const binding = bindReviewedPlan(snapshot(), record, review);
+  expect(binding.ingestVersion).toBe(7);
+  expect(Object.isFrozen(binding.proposal.items[0].queries)).toBe(true);
+  expect(() => bindReviewedPlan(input, record, review)).toThrow(
+    "Changed planner snapshot",
+  );
+  expect(() =>
+    bindReviewedPlan(snapshot(), record, { ...review, expectedRevision: 3 }),
+  ).toThrow("Stale review");
+  expect(() =>
+    bindReviewedPlan(snapshot(), { ...record, items: [] }, review),
+  ).toThrow("Changed proposal");
+  expect(() =>
+    bindReviewedPlan(
+      snapshot([{ ...row(), rights: "denied" }]),
+      record,
+      review,
+    ),
+  ).toThrow();
+});
+
+test("bounds context, rejects model substitutions and aborts without retry", async () => {
+  const small = snapshot();
+  small.agentVersion.maxContextBytes = 10;
+  const model = provider(item);
+  const changed = snapshot();
+  changed.agentVersion.instructionsHash = "0".repeat(64);
+  await expect(proposeSources(changed, model)).rejects.toThrow();
+  await expect(proposeSources(small, model)).rejects.toThrow("context limit");
+  expect(model).not.toHaveBeenCalled();
+  for (const override of [{ model: "unknown" }, { costUsdCents: 3 }]) {
+    await expect(
+      proposeSources(snapshot(), async () => ({
+        ...answer({ items: [item] }),
+        ...override,
+      })),
+    ).rejects.toThrow("model or cost mismatch");
+  }
+  const short = snapshot();
+  short.agentVersion.deadlineMs = 5;
+  const stalled = vi.fn<PlannerModel>(() => new Promise(() => {}));
+  await expect(proposeSources(short, stalled)).rejects.toThrow("deadline");
+  expect(stalled.mock.calls[0][0].signal.aborted).toBe(true);
+  expect(stalled).toHaveBeenCalledTimes(1);
+});
+
+test("source_planner_gold_suite_meets_precision_gate (fictional scoring regression)", () => {
+  const gate = {
+    precisionFloor: 0.8,
+    maxUsdCents: 45,
+    maxRequests: 4,
+    maxLatencyMs: 500,
+  };
+  const current = {
+    evidenceIds: ["a"],
+    requests: 4,
+    costUsdCents: 40,
+    latencyMs: 200,
+    termsViolations: 0,
+    unauthorizedPaidCalls: 0,
+    disclosedGaps: ["jobs"],
+  };
+  const candidate = { ...current, evidenceIds: ["a", "b"] };
+  const pair = {
+    caseId: "fixture-1",
+    requiredGaps: ["jobs"],
+    current,
+    candidate,
+    labels: [
+      { evidenceId: "a", originalPublisher: "a.test", useful: true },
+      { evidenceId: "copy", originalPublisher: "a.test", useful: true },
+      { evidenceId: "b", originalPublisher: "b.test", useful: true },
+      { evidenceId: "noise", originalPublisher: "noise.test", useful: false },
+    ],
+  };
+  expect(scoreSourcePlans(gate, [pair]).passes).toBe(true);
+  for (const change of [
+    { evidenceIds: ["a", "copy"] },
+    { evidenceIds: ["a", "b", "noise"] },
+    { termsViolations: 1 },
+    { unauthorizedPaidCalls: 1 },
+    { disclosedGaps: [] },
+    { latencyMs: 501 },
+    { costUsdCents: 46 },
+    { requests: 5 },
+  ]) {
+    expect(
+      scoreSourcePlans(gate, [
+        { ...pair, candidate: { ...candidate, ...change } },
+      ]).passes,
+    ).toBe(false);
+  }
+  expect(() => scoreSourcePlans(gate, [pair, pair])).toThrow("Duplicate case");
+});
+
+test.todo(
+  "source_planner_live_plan_is_human_approved (requires authorized model and operator receipt)",
+);
