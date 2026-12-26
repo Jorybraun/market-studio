@@ -5,6 +5,7 @@ import {
   readerSchema,
   verifierSchema,
   type FactKind,
+  type Passage,
 } from "./facts";
 import {
   invoke,
@@ -26,6 +27,7 @@ export type ResearchInput = {
   accountName: string;
   cutoffAt: string;
   snapshot: EvidenceSnapshot;
+  focus?: Passage;
   definition: { kind: FactKind; revision: number };
   readerVersion: AgentVersion;
   verifierVersion: AgentVersion;
@@ -42,6 +44,7 @@ function binding(input: ResearchInput) {
       revision: input.definition.revision,
     },
     source: provenance(input.snapshot),
+    ...(input.focus && { focus: structuredClone(input.focus) }),
     readerVersion: input.readerVersion,
     verifierVersion: input.verifierVersion,
   };
@@ -68,6 +71,16 @@ function gate(input: ResearchInput) {
   if (issue) return issue;
   // Search result descriptions are not a read of the referenced document.
   if (snapshot.document.kind === "result") return "unread_result";
+  if (input.focus) {
+    const selected = resolvePassage(
+      snapshot,
+      cutoffAt,
+      input.claimId,
+      input.focus,
+    );
+    if (selected.status !== "resolved") return selected.code;
+    return null;
+  }
   if (
     Buffer.byteLength(snapshot.document.text) >
     readerVersion.limits.maxInputBytes
@@ -78,13 +91,25 @@ function gate(input: ResearchInput) {
 
 function modelInput(input: ResearchInput) {
   const { kind, publisher, text } = input.snapshot.document;
+  const focus = input.focus;
+  const offset = focus ? Math.max(0, focus.locator.start - 180) : 0;
   return {
     accountName: input.accountName,
     definition: {
       kind: input.definition.kind,
       revision: input.definition.revision,
     },
-    document: { kind, publisher, text },
+    document: focus
+      ? {
+          kind,
+          publisher,
+          offset,
+          text: Array.from(text)
+            .slice(offset, focus.locator.end + 180)
+            .join(""),
+          focus,
+        }
+      : { kind, publisher, text },
   };
 }
 
@@ -127,12 +152,14 @@ export async function readFact(input: ResearchInput, reader: ResearchModel) {
   // requires exhaustion of the whole scheduled scope by enrichment.
   if (
     proposal.state === "not_observed" &&
-    context.source.coverage !== "complete"
+    (input.focus || context.source.coverage !== "complete")
   )
     return fail("incomplete_coverage");
   const createdAt = new Date().toISOString();
   if (proposal.state !== "observed")
     return { context, createdAt, proposal, evidence: null, proposalHash: null };
+  if (input.focus && !isDeepStrictEqual(input.focus, proposal.passage))
+    return fail("wrong_citation");
   const resolved = resolvePassage(
     input.snapshot,
     input.cutoffAt,
@@ -174,6 +201,8 @@ export async function verifyFact(
   if (!parsed.success || parsed.data.state !== "observed")
     return fail("no_claim");
   const claim = parsed.data;
+  if (input.focus && !isDeepStrictEqual(input.focus, claim.passage))
+    return fail("wrong_citation");
   // Use the schema's field order on both sides of a storage round trip.
   const proposalHash = sha256(JSON.stringify(claim));
   if (proposalHash !== fact.proposalHash) return fail("proposal_mismatch");
