@@ -251,8 +251,14 @@ it("interviews a first-time seller without counting uncertainty as a buyer or ev
     expect(turn.draft).toBeUndefined();
     expect(turn.actions).toEqual([]);
   }
-  const suggested = await send("I don't know");
-  expect(suggested.draft?.name).toBe("freight forwarders");
+  for (const answer of [
+    "I don't know",
+    "I don’t know yet",
+    "We're not sure yet.",
+  ]) {
+    const suggested = await send(answer);
+    expect(suggested.draft?.name).toBe("freight forwarders");
+  }
   const { draft } = await send("UK freight firms");
   expect(draft?.brief).toMatchObject({
     planner: "local-rules-v1",

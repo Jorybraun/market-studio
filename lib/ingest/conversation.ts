@@ -23,7 +23,7 @@ import {
 export const firstQuestion = "What does your team sell, in your own words?";
 
 export const unsure =
-  /^(?:i (?:don['’]?t (?:even )?know|have no idea|am not sure)|i['’]?m not sure|not sure|unsure|no idea|idk|don['’]?t (?:even )?know|we (?:don['’]?t (?:even )?know|have no customers(?: yet)?))[.!?]*$/i;
+  /^(?:(?:(?:i|we) )?(?:(?:don['’]?t|do not) (?:even )?know|have no idea)|(?:i['’]?m |i am |we['’]?re |we are )?(?:not sure|unsure)|no idea|idk|we have no customers)(?: yet)?[.!?]*$/i;
 
 export const chatMessage = z.strictObject({
   role: z.enum(["user", "assistant"]),
