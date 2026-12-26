@@ -1,4 +1,6 @@
-# Market Studio · Discover companies
+# Market Studio · Research a market
+
+An internal research tool for Algo Soup. Choose a market and inspect what companies actually say about their work. A mention is not evidence of pain, purchase intent or a qualified lead.
 
 This standalone local app needs Node.js 24 (tested on 24.16) and npm. In the directory containing package.json, run:
 
@@ -6,7 +8,16 @@ This standalone local app needs Node.js 24 (tested on 24.16) and npm. In the dir
 
 This installs the pinned dependencies from the npm registry, builds, and serves on loopback port 4180. Use the address printed by Next. On subsequent launches with the same build use `npm start`. Use one process per workspace. No other app, model or registry credentials are required. Do not expose this single-operator workspace on the network.
 
-## First run
+## Start without a company list
+
+1. Open **Add card → Data ingestion** or go to `/ingest`. UK acquisition advisers are a replaceable example. Edit the question, supporting clues, contrary clues and search queries together.
+2. Review the sources. For unseeded discovery, allow keyless web search only. A website branch reads named sites within its limits; it does not discover those firms independently. Both preview and run can make real requests. Paid calls are disabled.
+3. Inspect source status and saved evidence, including original URL, observation time, hash and passages. Search snippets are not visited pages. A printed number is not registry confirmation. A rate limit or a skipped page is missing coverage, not a negative finding.
+4. Reopen the saved run rather than starting a new one to inspect evidence offline. The database contains the original bytes; keep the entire workspace private.
+
+[Product and scope](product/PRODUCT_BRIEF.md) · [Execution and storage](docs/ARCHITECTURE.md) · [Ticket stack and hour plan](TICKETS.md)
+
+## Optional CSV / registry baseline
 
 1. Choose **Add card → Discover companies**. Keep CSV, Banks (64191) and Deep coal mines (05101). The two industries are examples, not recommendations.
 2. Choose the fictional CSV from the handoff. Preview is bounded to 25 input records and does not add accounts. Run saves a revision and processes the input. Step handles one page; edit the batch size on Read source to pause between pages.

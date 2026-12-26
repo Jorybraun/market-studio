@@ -578,20 +578,30 @@ export default function Studio() {
               {!ready ? (
                 <small>Opening workspace…</small>
               ) : menu ? (
-                <button
-                  className="chooser"
-                  onClick={() => {
-                    showCard(true);
-                    showMenu(false);
-                  }}
-                >
-                  <Building2 size={18} />
-                  <span>
-                    Discover companies
-                    <small>UK registry or CSV → account list</small>
-                  </span>
-                  <ChevronRight size={15} />
-                </button>
+                <div className="form">
+                  <a className="chooser" href="/ingest">
+                    <Search size={18} />
+                    <span>
+                      Data ingestion
+                      <small>Market problem → live evidence → companies</small>
+                    </span>
+                    <ChevronRight size={15} />
+                  </a>
+                  <button
+                    className="chooser"
+                    onClick={() => {
+                      showCard(true);
+                      showMenu(false);
+                    }}
+                  >
+                    <Building2 size={18} />
+                    <span>
+                      Discover companies
+                      <small>CSV or Companies House → account list</small>
+                    </span>
+                    <ChevronRight size={15} />
+                  </button>
+                </div>
               ) : (
                 <>
                   <button className="primary" onClick={() => showMenu(true)}>
