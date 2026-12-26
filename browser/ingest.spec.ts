@@ -343,7 +343,7 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     const details = button(page, "Search details");
     const findings = button(page, "Back to findings");
     await expect(
-      page.getByRole("heading", { name: "Findings by source" }),
+      page.getByRole("heading", { name: "Search results" }),
     ).toBeVisible();
     await expect(page.getByText(/3 of 3 sources incomplete/)).toBeVisible();
     await expect(page.getByRole("complementary")).toHaveCount(0);
@@ -412,7 +412,9 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     expect(before).toHaveLength(6);
     await page.reload();
     await expect(firm).toContainText("Our analysts");
-    await firm.getByRole("link", { name: "Review findings" }).click();
+    await expect(firm).toContainText("Not reviewed");
+    const openPacket = firm.getByRole("link", { name: "Open research packet" });
+    await openPacket.click();
     await expect(
       page.getByRole("heading", { name: "juniper.example" }),
     ).toBeVisible();
@@ -422,16 +424,30 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await page.screenshot({
       path: test.info().outputPath("site-review-phone.png"),
     });
+    await expect(page.getByText("Check the contrary evidence")).toBeVisible();
+    await expect(
+      page.getByText(/Claims not independently verified/),
+    ).toBeVisible();
     const first = page.getByRole("button", { name: /Our analysts/ });
     await first.focus();
     await page.keyboard.press("Enter");
     await expect(dialog).toContainText(documents[0].text);
+    await expect(dialog.locator("mark")).toHaveText(
+      "Our analysts build target lists.",
+    );
     await page.keyboard.press("Escape");
     await expect(first).toBeFocused();
     await page.getByRole("button", { name: /We offer automated/ }).click();
     await expect(dialog).toContainText(documents[1].text);
     await button(page, "Close").click();
     const note = page.getByLabel("What needs checking next?");
+    const citation = (
+      await page.getByLabel("Review a passage").selectOption({ index: 1 })
+    )[0];
+    await page
+      .getByLabel("Does it support the market question?")
+      .selectOption("supported");
+    await expect(button(page, "Export packet")).toBeDisabled();
     await note.fill("Confirm which steps are manual.");
     await button(page, "Save review").click();
     await expect(page.getByRole("status")).toContainText("Confirm which steps");
@@ -439,6 +455,7 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await button(page, "Save review").click();
     await expect(page.getByRole("status")).toContainText("Check whether");
     await page.reload();
+    await expect(first).toContainText("Human review: supported");
     await button(page, "Sources & history").click();
     await expect(
       page.getByText("Confirm which steps are manual."),
@@ -457,6 +474,29 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
       createHash("sha256").update(documents[0].text).digest("hex"),
     );
     expect(packet.reviews[1].previous).toBe(packet.reviews[0].id);
+    expect(packet.reviews[0].assessment).toEqual({
+      citation,
+      verdict: "supported",
+    });
+    expect(packet.evidence).toContainEqual(
+      expect.objectContaining({
+        id: citation,
+        excerpt: "Our analysts build target lists.",
+      }),
+    );
+    const invalid = await page.request.post("/research/saved/packet", {
+      headers: { Origin: new URL(page.url()).origin },
+      data: {
+        op: "review",
+        run: packet.run,
+        epoch: packet.epoch,
+        site: packet.site,
+        previous: packet.reviews[1].id,
+        note: "wrong citation",
+        assessment: { citation: "0".repeat(64), verdict: "supported" },
+      },
+    });
+    expect(invalid.status()).toBe(400);
     const conflict = await page.request.post("/research/saved/packet", {
       headers: { Origin: new URL(page.url()).origin },
       data: {
@@ -470,6 +510,7 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     });
     expect(conflict.status()).toBe(409);
     await page.getByRole("link", { name: /Search results/ }).click();
+    await expect(firm).toContainText("Review saved");
     await expect(firm).toContainText("Our analysts");
     expect(calls).toEqual(before);
     failing = false;
@@ -482,7 +523,8 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await expect(page.getByText(/3 of 3 sources incomplete/)).toBeVisible();
     await findings.click();
     await expect(firm).toContainText("Our analysts");
-    await firm.getByRole("link", { name: "Review findings" }).click();
+    await expect(firm).toContainText("Not reviewed");
+    await openPacket.click();
     await expect(page.getByRole("status")).toContainText(
       "Check the quoted pages",
     );

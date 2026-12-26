@@ -824,7 +824,7 @@ function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
   return (
     <>
       <div className="line wrap">
-        <h2>{showAudit ? "Search details" : "Findings by source"}</h2>
+        <h2>{showAudit ? "Search details" : "Search results"}</h2>
         {!active(run) && run.documents > 0 && (
           <button className="push" onClick={() => setAudit(!audit)}>
             {audit ? "Back to findings" : "Search details"}
@@ -963,7 +963,12 @@ function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
       )}
       {!showAudit &&
         (data ? (
-          <SavedEvidence data={data} runId={run.id} />
+          <SavedEvidence
+            key={run.epoch}
+            data={data}
+            runId={run.id}
+            epoch={run.epoch}
+          />
         ) : (
           !error && <p>Loading findings…</p>
         ))}
@@ -981,9 +986,36 @@ function SourceLink({ url, title }: { url: string; title?: string }) {
   );
 }
 
-function SavedEvidence({ data, runId }: { data: Evidence; runId: number }) {
+function SavedEvidence({
+  data,
+  runId,
+  epoch,
+}: {
+  data: Evidence;
+  runId: number;
+  epoch: number;
+}) {
   const [tab, setTab] = useState(data.firms.length ? "Sites" : "Documents");
   const [selected, setSelected] = useState<DocumentRow>();
+  const [reviewed, setReviewed] = useState<Set<string> | null>();
+  useEffect(() => {
+    if (!data.firms.length) return;
+    let cancelled = false;
+    api<string[]>(
+      "reviewIndex",
+      { run: runId, epoch },
+      "/research/saved/packet",
+    )
+      .then((sites) => {
+        if (!cancelled) setReviewed(new Set(sites));
+      })
+      .catch(() => {
+        if (!cancelled) setReviewed(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [runId, epoch, data.firms.length]);
   const pages = new Map<string, DocumentRow[]>();
   for (const doc of data.documents) {
     if (doc.kind !== "page") continue;
@@ -1014,8 +1046,9 @@ function SavedEvidence({ data, runId }: { data: Evidence; runId: number }) {
       </div>
       {tab === "Sites" && (
         <p>
-          Open a quote to check the original page. A website alone cannot
-          confirm company identity or internal processes.
+          Open a research packet to check the evidence and save a review. A
+          website alone cannot confirm company identity or internal processes.
+          {reviewed === null && " Review status unavailable. Reload to retry."}
         </p>
       )}
       {tab === "Sites" &&
@@ -1032,6 +1065,13 @@ function SavedEvidence({ data, runId }: { data: Evidence; runId: number }) {
               >
                 <div className="line wrap">
                   <strong>{firm.site}</strong>
+                  {reviewed && (
+                    <span className="pill">
+                      {reviewed.has(firm.site)
+                        ? "Review saved"
+                        : "Not reviewed"}
+                    </span>
+                  )}
                   <Link
                     className="push"
                     prefetch={false}
@@ -1040,7 +1080,7 @@ function SavedEvidence({ data, runId }: { data: Evidence; runId: number }) {
                       query: { run: runId, site: firm.site },
                     }}
                   >
-                    Review findings
+                    Open research packet
                   </Link>
                 </div>
                 <div className="passages">
