@@ -166,7 +166,7 @@ async function agentModel<T extends z.ZodType>(
 }
 
 const privateData =
-  /@|\b(personal|private (?:data|details|address(?:es)?|contacts?|information)|(?:phone|mobile|cell|telephone)[ -]?(?:numbers?|nos?)|e[ -]?mails?|contact (?:details|info(?:rmation)?|lists?)|home address(?:es)?|passwords?|credentials?)\b/i;
+  /@|\b(personal|private (?:data|details|address(?:es)?|contacts?|information|e[ -]?mails?)|(?:phone|mobile|cell|telephone)[ -]?(?:numbers?|nos?)|e[ -]?mails?(?!\s+(?:support|automation|triage|routing|processing|ticketing|classification)\b)|contact (?:details|info(?:rmation)?|lists?)|home address(?:es)?|passwords?|credentials?)\b/i;
 export const industryIdea = z.strictObject({
   industry: z.string().trim().min(3).max(65),
   jobTitle: phrase.max(45),
@@ -193,12 +193,7 @@ function companyDescription(input: string) {
   if (
     description.length < 12 ||
     description.length > 500 ||
-    privateData.test(
-      description.replace(
-        /\be[ -]?mail(?=\s+(?:support|automation|triage|routing|processing|ticketing|classification)\b)/gi,
-        "",
-      ),
-    ) ||
+    privateData.test(description) ||
     /https?:\/\//i.test(description)
   )
     throw Error(

@@ -14,6 +14,27 @@ const request = {
   fresh: true,
   canvas: "{}",
 };
+it("accepts public email workflow topics but blocks contact details before generation", async () => {
+  const input = (query: string) => ({
+    ...request,
+    canvas: JSON.stringify({ sources: [{ queries: [query] }] }),
+  });
+  const reply = async () => ({
+    reply: "Review email automation.",
+    actions: [],
+    draft: null,
+  });
+  await expect(
+    converse(input("email automation"), reply),
+  ).resolves.toMatchObject({ actions: [] });
+  for (const query of [
+    "private emails",
+    "email addresses",
+    "email automation a@example.org",
+  ])
+    await expect(converse(input(query), reply)).rejects.toThrow(/contact data/);
+});
+
 it("supports clarification and a validated research draft from an answer", async () => {
   const ask = await converse(request, async () => ({
     reply: "What region?",
