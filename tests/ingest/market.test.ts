@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { open } from "../../lib/ingest/collect";
+import { expect, it, vi } from "vitest";
+import { collect, open } from "../../lib/ingest/collect";
 import { initialPlan, newSource, type IngestRun } from "../../lib/ingest/plan";
 import {
   coverageAt,
@@ -380,6 +380,68 @@ it("coverage_drift keeps shifting totals partial even after apparent exhaustion"
   expect(() =>
     coverageAt({ ...coverage, receipts: [{ ...rows, runId: 8 }] }),
   ).toThrow(/run/);
+});
+
+it("keeps registry coverage partial when a new match shifts the next page", async ({
+  onTestFinished,
+}) => {
+  const first = { company_number: "00000001" };
+  const second = { company_number: "00000002" };
+  // A new match before the first row pushes it onto the next page at offset 1.
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ hits: 2, items: [first] }))
+      .mockResolvedValueOnce(
+        Response.json({ hits: 3, items: [first, second] }),
+      ),
+  );
+  vi.stubEnv("COMPANIES_HOUSE_KEY", "fictional");
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+  const source = newSource("registry", []);
+  const context = {
+    plan: { ...initialPlan(), sources: [source] },
+    signal: new AbortController().signal,
+    reserve: vi.fn(),
+    checkpoint: vi.fn(),
+  };
+  const page1 = await collect(source, open(source), context);
+  const page2 = await collect(source, page1.state, context);
+  expect(page1.state).toMatchObject({ cursor: 1, total: 2 });
+  expect(page2.state).toMatchObject({
+    status: "complete",
+    sector: 1,
+    cursor: 0,
+    fetched: 3,
+    total: 3,
+  });
+  const summary = summarizeCoverage({
+    id: 7,
+    version: 3,
+    revision: 1,
+    status: "complete",
+    created,
+    name: "fixture",
+    documents: 3,
+    epoch: 1,
+    branches: [
+      {
+        run: 7,
+        source: source.id,
+        requests: context.reserve.mock.calls.length,
+        state: page2.state,
+      },
+    ],
+  });
+  expect(summary).toMatchObject({
+    complete: 0,
+    ratio: 0,
+    sources: [{ requests: 2, reportedStatus: "complete", coverage: "partial" }],
+  });
 });
 
 it("summarizes existing branch states without treating documents as TAM or drained searches as exhaustive", () => {
