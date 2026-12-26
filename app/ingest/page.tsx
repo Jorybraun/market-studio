@@ -116,11 +116,13 @@ export default function DataIngestion() {
       .filter((s) => keyless(s) && allowed.includes(s.id))
       .map((s) => s.id),
     canRead = !busy && !run && !dirty && permitted.length > 0,
-    // Resume and retry affect the whole run, including any legacy grants.
+    // Step and Resume drive only open branches. Retry can reopen legacy grants.
     safeControl = config.sources.every((s) => {
       if (keyless(s)) return true;
       const state = run?.branches.find((b) => b.source === s.id)?.state;
-      return state?.status === "not allowed" && !state.missed.length;
+      if (!state) return false;
+      if (run?.status === "paused") return state.status !== "open";
+      return state.status === "not allowed" && !state.missed.length;
     }),
     retryable =
       run && safeControl && ["partial", "failed"].includes(run.status)
