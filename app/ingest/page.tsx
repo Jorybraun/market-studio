@@ -130,7 +130,7 @@ export default function DataIngestion() {
   const [sampleText, setSampleText] = useState(
     "Our operations team reviews documents and reconciles spreadsheets each week. Larger teams use automated software for routine checks.",
   );
-  const [positions, setPositions] = useState<
+  const [offsets, setOffsets] = useState<
     Record<string, { x: number; y: number }>
   >({});
   const [drafting, setDrafting] = useState(false);
@@ -233,6 +233,7 @@ export default function DataIngestion() {
         while (existing.some((v) => v.name === proposal.name))
           proposal.name = name.slice(0, 70) + " (" + number++ + ")";
         window.history.replaceState(null, "", "/ingest?new");
+        setOffsets({});
         edit(proposal);
         setVersion(0);
         setRunId(0);
@@ -385,6 +386,7 @@ export default function DataIngestion() {
           disabled={busy || open(run)}
           value={run ? "run" + run.id : String(version)}
           onChange={(e) => {
+            setOffsets({});
             const choice = e.target.value;
             const previous = index.runs.find((r) => "run" + r.id === choice);
             window.history.replaceState(
@@ -429,7 +431,7 @@ export default function DataIngestion() {
       )}
       <>
         <div className="line wrap runbar">
-          <strong>{config.name}</strong>
+          <strong>{config.name || "Untitled workflow"}</strong>
           <span className="pill">
             {dirty ? "Draft" : "v" + config.revision}
           </span>
@@ -498,51 +500,52 @@ export default function DataIngestion() {
                       ? "Legacy local model"
                       : "Local rules · no model"}
               </small>
-              <button
-                className="push"
-                disabled={busy}
-                onClick={() =>
-                  download(
-                    (config.name || "workflow")
-                      .toLowerCase()
-                      .replace(/[^a-z0-9]+/g, "-") + ".json",
-                    config,
-                  )
-                }
-              >
-                <Code2 size={14} /> JSON
-              </button>
-              <button
-                disabled={busy}
-                onClick={() => {
-                  setMode("graph");
-                  setTesting((t) => !t);
-                }}
-              >
-                <FlaskConical size={14} /> Test flow
-              </button>
-              <button
-                disabled={busy}
-                onClick={() => {
-                  setTesting(false);
-                  select("");
-                  setGoal(config.brief.question);
-                  setAllowed([]);
-                  setMode(mode === "goal" ? "graph" : "goal");
-                }}
-              >
-                {mode === "goal" ? "Review workflow" : "Ask Eve"}
-              </button>
-              <button
-                disabled={busy}
-                onClick={() => {
-                  setTesting(false);
-                  setMode("manual");
-                  setAllowed([]);
-                }}
-              >
-                Advanced
-              </button>
+              <div className="line push workflow-actions">
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    download(
+                      (config.name || "workflow")
+                        .toLowerCase()
+                        .replace(/[^a-z0-9]+/g, "-") + ".json",
+                      config,
+                    )
+                  }
+                >
+                  <Code2 size={14} /> JSON
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    setMode("graph");
+                    setTesting((t) => !t);
+                  }}
+                >
+                  <FlaskConical size={14} /> Test flow
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    setTesting(false);
+                    select("");
+                    setGoal(config.brief.question);
+                    setAllowed([]);
+                    setMode(mode === "goal" ? "graph" : "goal");
+                  }}
+                >
+                  {mode === "goal" ? "Review workflow" : "Ask Eve"}
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    setTesting(false);
+                    setMode("manual");
+                    setAllowed([]);
+                  }}
+                >
+                  Advanced
+                </button>
+              </div>
             </>
           ) : (
             <>
@@ -593,6 +596,14 @@ export default function DataIngestion() {
                 select(id);
               }}
               onGenerate={() => {
+                if (mode === "goal") {
+                  const field = document.querySelector<HTMLTextAreaElement>(
+                    ".study-review textarea",
+                  );
+                  field?.focus();
+                  if (field?.id === "goal") field.form?.requestSubmit();
+                  return;
+                }
                 setTesting(false);
                 select("");
                 setAllowed([]);
@@ -618,8 +629,8 @@ export default function DataIngestion() {
                 setMode("graph");
                 select(next.nodeId);
               }}
-              positions={positions}
-              setPositions={setPositions}
+              offsets={offsets}
+              setOffsets={setOffsets}
             />
             <aside
               className="study-review"
@@ -777,9 +788,7 @@ export default function DataIngestion() {
                                   )
                                 }
                               >
-                                <option value="">
-                                  Workspace default ({DEFAULT_GATEWAY_MODEL})
-                                </option>
+                                <option value="">Workspace default</option>
                                 {[
                                   ...new Set([
                                     ...GATEWAY_MODELS,

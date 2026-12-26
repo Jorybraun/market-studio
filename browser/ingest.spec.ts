@@ -969,6 +969,7 @@ test("new workflow opens on the live canvas with editable sources, handoffs and 
   await expect(page.getByText("SavedPages")).toBeVisible();
   await expect(page.getByText("CitedPassages")).toBeVisible();
 
+  await button(page, "Add card").click();
   await page.getByRole("button", { name: "Website" }).click();
   await expect(page.locator(".react-flow__node")).toHaveCount(5);
   await expect(page.getByText("Handoff")).toBeVisible();
@@ -977,6 +978,7 @@ test("new workflow opens on the live canvas with editable sources, handoffs and 
   await page.getByRole("button", { name: "Remove source" }).click();
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
 
+  await button(page, "Add card").click();
   await page.getByRole("button", { name: "Enrich cohort" }).click();
   await expect(page.locator(".react-flow__node")).toHaveCount(5);
   await expect(page.getByLabel("Vercel AI Gateway model")).toBeVisible();
@@ -995,4 +997,79 @@ test("new workflow opens on the live canvas with editable sources, handoffs and 
   ).toBeVisible();
   await expect(page.getByText("03 · Check passages")).toBeVisible();
   expect(ops).toEqual(["index"]);
+});
+
+test("dragging a GTM card to the canvas edge keeps the viewport, drawer and other cards still", async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 1024, height: 803 });
+  await page.goto("/ingest?new");
+  const flow = page.locator(".study-canvas .react-flow");
+  const market = flow.locator('[data-id="market"]');
+  const search = flow.locator('[data-id="search1"]');
+  const drawer = page.getByRole("complementary");
+  const toolbar = page.locator(".canvas-topbar");
+  await expect(market).toBeVisible();
+  await expect(flow.locator(".react-flow__edge")).toHaveCount(3);
+  await button(page, "Generate").click();
+  await expect(page.locator("#goal")).toBeFocused();
+  await page.locator("#goal").fill("Find fictional freight firms");
+  const box = async (target: typeof flow) => (await target.boundingBox())!;
+  const first = await box(market);
+  const other = await box(search);
+  const panel = await box(drawer);
+  const bar = await box(toolbar);
+  const frame = await box(flow);
+  expect(bar.height).toBeLessThanOrEqual(56);
+  await page.screenshot({ path: info.outputPath("initial.png") });
+  const middle = first.y + first.height / 2;
+  await page.mouse.move(first.x + first.width / 2, middle);
+  await page.mouse.down();
+  await page.mouse.move(frame.x + 4, middle + 40, { steps: 14 });
+  await page.screenshot({ path: info.outputPath("drag.png") });
+  expect(await box(search)).toEqual(other);
+  expect(await box(drawer)).toEqual(panel);
+  expect(await box(toolbar)).toEqual(bar);
+  await expect(flow.locator(".react-flow__node:visible")).toHaveCount(4);
+  await expect(flow.locator(".react-flow__edge-text:visible")).toHaveCount(3);
+  await page.mouse.up();
+  const dropped = await box(market);
+  expect(dropped.x).toBeGreaterThanOrEqual(frame.x);
+  expect(dropped.x).toBeLessThan(first.x);
+  expect(dropped.y - first.y).toBeGreaterThan(30);
+  expect(dropped.y - first.y).toBeLessThanOrEqual(41);
+  expect(await box(search)).toEqual(other);
+  await expect(page.locator("#goal")).toHaveValue(
+    "Find fictional freight firms",
+  );
+  await button(page, "Add card").click();
+  await expect(button(page, "Website")).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath("picker.png") });
+  await page.keyboard.press("Escape");
+  await expect(button(page, "Website")).toBeHidden();
+  await search.click();
+  await expect(page.getByLabel(/Search queries/)).toBeVisible();
+  expect(await box(market)).toEqual(dropped);
+  expect(await box(search)).toEqual(other);
+});
+
+test("narrow workflow keeps card actions and the ordered steps accessible", async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/ingest?new");
+  await expect(page.locator("#goal")).toBeVisible();
+  await expect(page.locator(".workflow-viewport")).toBeHidden();
+  await expect(page.locator(".ordered button")).toHaveCount(4);
+  await page.screenshot({ path: info.outputPath("mobile.png") });
+  await expect(button(page, "Generate")).toBeInViewport({ ratio: 1 });
+  await button(page, "Add card").click();
+  await expect(button(page, "Website")).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath("mobile-picker.png") });
+  await button(page, "Website").click();
+  await expect(page.locator(".ordered button")).toHaveCount(5);
+  await expect(button(page, "Remove source")).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375);
 });

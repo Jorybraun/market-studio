@@ -4,8 +4,20 @@ import {
   MarkerType,
   Position,
   ReactFlow,
+  useReactFlow,
+  useStore,
+  type Viewport,
+  type XYPosition,
 } from "@xyflow/react";
-import { Lock, Plus, Sparkles } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  ChevronDown,
+  Globe2,
+  Lock,
+  Plus,
+  Search,
+  Sparkles,
+} from "lucide-react";
 import { nodeTypes } from "../../flow";
 import { activeStages, GTM_STAGE_ORDER } from "../../../lib/ingest/ops";
 import {
@@ -16,6 +28,33 @@ import {
   type GtmStageId,
   type Plan,
 } from "../../../lib/ingest/plan";
+
+const cardSize = { width: 246, height: 166 };
+const fit = { padding: 0.1, maxZoom: 1.08 };
+const columnGap = cardSize.width + 154;
+const rowGap = cardSize.height + 76;
+
+function FitOnResize() {
+  const width = useStore((state) => state.width);
+  const height = useStore((state) => state.height);
+  const { fitView } = useReactFlow();
+  useEffect(() => {
+    if (width && height) void fitView(fit);
+  }, [width, height, fitView]);
+  return null;
+}
+
+function clampToFrame(
+  value: number,
+  offset: number,
+  zoom: number,
+  size: number,
+  card: number,
+) {
+  const min = (8 - offset) / zoom;
+  const max = (size - 8 - offset) / zoom - card;
+  return min <= max ? Math.min(max, Math.max(min, value)) : value;
+}
 
 type CardSpec = {
   id: string;
@@ -30,7 +69,7 @@ type CardSpec = {
 
 function stageTag(stage: GtmStage) {
   if (stage.kind === "agent")
-    return "Agent · " + (stage.model?.split("/").pop() || "gateway");
+    return stage.model ? "Agent · " + stage.model.split("/").pop() : "Agent";
   if (stage.kind === "gate") return "Human gate";
   return "Function";
 }
@@ -44,8 +83,8 @@ export function WorkflowGraph({
   onGenerate,
   onAddSource,
   onAddStage,
-  positions,
-  setPositions,
+  offsets,
+  setOffsets,
 }: {
   config: Plan;
   selection: string;
@@ -55,13 +94,15 @@ export function WorkflowGraph({
   onGenerate?: () => void;
   onAddSource?: (kind: "search" | "website") => void;
   onAddStage?: (id: GtmStageId) => void;
-  positions: Record<string, { x: number; y: number }>;
-  setPositions: (
-    next: (
-      current: Record<string, { x: number; y: number }>,
-    ) => Record<string, { x: number; y: number }>,
+  offsets: Record<string, XYPosition>;
+  setOffsets: (
+    next: (current: Record<string, XYPosition>) => Record<string, XYPosition>,
   ) => void;
 }) {
+  const [drag, setDrag] = useState<{ id: string; position: XYPosition }>();
+  const frame = useRef<HTMLDivElement>(null);
+  const viewport = useRef<() => Viewport>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const { brief, sources } = config;
   const status = drafting ? "Drafting" : dirty ? "Draft" : "Idle";
   const stages = activeStages(config);
@@ -146,9 +187,11 @@ export function WorkflowGraph({
       tag: "Condition",
       title: "Check passages",
       info:
-        (brief.clues.join(" · ") || "Add clues") +
-        " / Against: " +
-        (brief.against.join(" · ") || "Add contrary evidence"),
+        !brief.clues.length && !brief.against.length
+          ? "Define supporting and contrary evidence"
+          : (brief.clues.join(" · ") || "Add clues") +
+            " / Against: " +
+            (brief.against.join(" · ") || "Add contrary evidence"),
       caption: "Edit criteria",
     },
   ]);
@@ -192,24 +235,45 @@ export function WorkflowGraph({
     row.map((card, c) => ({ ...card, row: r, col: c, cols: row.length })),
   );
 
-  const compact = stages.length === 0 && sources.length === 1;
-  const maxCols = Math.max(...rows.map((r) => r.length), 1);
-  const center = ((maxCols - 1) * 328) / 2;
-
+  const linear = sources.length === 1;
+  const columns = cards.length <= 4 ? 2 : 3;
+  const anchors = new Map<string, XYPosition>();
   const nodes = cards.map((c, i) => {
-    const fallback = compact
-      ? {
-          x: i === 1 || i === 2 ? 366 : 0,
-          y: i < 2 ? 0 : 236,
-        }
+    const row = Math.floor(i / columns);
+    const col = i % columns;
+    const reversed = row % 2 === 1;
+    const fallback = linear
+      ? { x: (reversed ? columns - col - 1 : col) * columnGap, y: row * rowGap }
       : {
-          x: c.cols > 1 ? c.col * 328 : center,
-          y: c.row * 236,
+          x: (c.col - (c.cols - 1) / 2) * (cardSize.width + 60),
+          y: c.row * rowGap,
         };
+    anchors.set(c.id, fallback);
+    const offset = offsets[c.id];
+    const position = offset
+      ? { x: fallback.x + offset.x, y: fallback.y + offset.y }
+      : fallback;
+    const input =
+      !linear || col === 0
+        ? Position.Top
+        : reversed
+          ? Position.Right
+          : Position.Left;
+    const output =
+      !linear || col === columns - 1
+        ? Position.Bottom
+        : reversed
+          ? Position.Left
+          : Position.Right;
     return {
       id: c.id,
       type: "tile",
-      position: positions[c.id] ?? fallback,
+      position: drag?.id === c.id ? drag.position : position,
+      // Keep dimensions and handle bounds across controlled position updates.
+      ...cardSize,
+      measured: cardSize,
+      targetPosition: input,
+      sourcePosition: output,
       data: {
         id: c.id,
         tag: c.tag,
@@ -220,20 +284,8 @@ export function WorkflowGraph({
         caption: c.caption,
         state: status,
         open: () => select(c.id),
-        input: compact
-          ? i < 2
-            ? Position.Left
-            : i === 2
-              ? Position.Top
-              : Position.Right
-          : Position.Top,
-        output: compact
-          ? i === 0
-            ? Position.Right
-            : i === 1
-              ? Position.Bottom
-              : Position.Left
-          : Position.Bottom,
+        input,
+        output,
       },
     };
   });
@@ -277,7 +329,8 @@ export function WorkflowGraph({
     markerEnd: { type: MarkerType.ArrowClosed, color: "var(--edge)" },
   }));
 
-  const moved = Object.keys(positions).length > 0;
+  const canAddSource = onAddSource && sources.length < 8;
+  const canAddStage = onAddStage && missingStages.length > 0;
   return (
     <div className="canvas study-canvas">
       <div className="canvas-topbar">
@@ -285,36 +338,69 @@ export function WorkflowGraph({
           <i className={drafting ? "busy" : ""} />
           {status} · {nodes.length} nodes
         </span>
-        <div className="line wrap canvas-actions">
-          {onAddSource && sources.length < 8 && (
+        <div className="line canvas-actions">
+          {(canAddSource || canAddStage) && (
             <>
               <button
                 type="button"
                 disabled={drafting}
-                onClick={() => onAddSource("search")}
+                popoverTarget="card-picker"
               >
-                <Plus size={13} /> Search
+                <Plus size={14} /> Add card <ChevronDown size={12} />
               </button>
-              <button
-                type="button"
-                disabled={drafting}
-                onClick={() => onAddSource("website")}
+              <div
+                role="group"
+                id="card-picker"
+                className="card-picker"
+                popover="auto"
+                ref={menu}
+                aria-label="Add card"
               >
-                <Plus size={13} /> Website
-              </button>
+                {canAddSource && (
+                  <>
+                    <small>Data sources</small>
+                    {(["search", "website"] as const).map((kind) => (
+                      <button
+                        type="button"
+                        key={kind}
+                        onClick={() => {
+                          menu.current?.hidePopover();
+                          onAddSource(kind);
+                        }}
+                      >
+                        {kind === "search" ? (
+                          <Search size={15} />
+                        ) : (
+                          <Globe2 size={15} />
+                        )}
+                        {kind === "search" ? "Search" : "Website"}
+                      </button>
+                    ))}
+                  </>
+                )}
+                {canAddStage && (
+                  <>
+                    <small>Research steps</small>
+                    {missingStages.map((id) => (
+                      <button
+                        type="button"
+                        key={id}
+                        onClick={() => {
+                          menu.current?.hidePopover();
+                          onAddStage(id);
+                        }}
+                      >
+                        {GTM_STAGE_TEMPLATES[id].title}
+                        <span className="push micro">
+                          {GTM_STAGE_TEMPLATES[id].kind}
+                        </span>
+                      </button>
+                    ))}
+                  </>
+                )}
+              </div>
             </>
           )}
-          {onAddStage &&
-            missingStages.map((id) => (
-              <button
-                key={id}
-                type="button"
-                disabled={drafting}
-                onClick={() => onAddStage(id)}
-              >
-                <Plus size={13} /> {GTM_STAGE_TEMPLATES[id].title}
-              </button>
-            ))}
           {onGenerate && (
             <button type="button" disabled={drafting} onClick={onGenerate}>
               <Sparkles size={13} /> Generate
@@ -335,28 +421,72 @@ export function WorkflowGraph({
           </button>
         ))}
       </div>
-      <ReactFlow
-        key={sources.length + "-" + stages.map((s) => s.id).join(",")}
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={nodeTypes}
-        nodesConnectable={false}
-        deleteKeyCode={null}
-        fitView
-        fitViewOptions={{ maxZoom: 1.12, padding: 0.16 }}
-        minZoom={0.18}
-        onNodeClick={(_, node) => select(node.id)}
-        onPaneClick={() => select("")}
-        onNodeDrag={(_, node) =>
-          setPositions((prev) => ({ ...prev, [node.id]: node.position }))
-        }
-      >
-        <Controls showInteractive={false} />
-        <Background gap={19} size={1.2} color="var(--dot)" />
-      </ReactFlow>
+      <div className="workflow-viewport" ref={frame}>
+        <ReactFlow
+          key={sources.length + "-" + stages.map((s) => s.id).join(",")}
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          nodesConnectable={false}
+          deleteKeyCode={null}
+          autoPanOnNodeDrag={false}
+          autoPanOnNodeFocus={false}
+          multiSelectionKeyCode={null}
+          onInit={(flow) => {
+            viewport.current = flow.getViewport;
+          }}
+          minZoom={0.18}
+          onNodeClick={(_, node) => select(node.id)}
+          onPaneClick={() => select("")}
+          onNodesChange={(changes) => {
+            const view = viewport.current?.();
+            const bounds = frame.current;
+            if (!view || !bounds) return;
+            for (const change of changes) {
+              if (change.type !== "position" || !change.position) continue;
+              const position = {
+                x: clampToFrame(
+                  change.position.x,
+                  view.x,
+                  view.zoom,
+                  bounds.clientWidth,
+                  cardSize.width,
+                ),
+                y: clampToFrame(
+                  change.position.y,
+                  view.y,
+                  view.zoom,
+                  bounds.clientHeight,
+                  cardSize.height,
+                ),
+              };
+              if (change.dragging) {
+                setDrag({ id: change.id, position });
+              } else {
+                setDrag(undefined);
+                // Keep manual offsets relative to the card's slot when a step is inserted.
+                const anchor = anchors.get(change.id);
+                if (!anchor) continue;
+                const offset = {
+                  x: position.x - anchor.x,
+                  y: position.y - anchor.y,
+                };
+                setOffsets((prev) => ({ ...prev, [change.id]: offset }));
+              }
+            }
+          }}
+        >
+          <FitOnResize />
+          <Controls
+            orientation="horizontal"
+            fitViewOptions={fit}
+            showInteractive={false}
+          />
+          <Background gap={19} size={1.2} color="var(--dot)" />
+        </ReactFlow>
+      </div>
       <div className="canvas-badge">
         <Lock size={12} /> Local only · No searches until approved
-        {moved && " · Layout adjusted"}
       </div>
     </div>
   );
