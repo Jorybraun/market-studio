@@ -9,6 +9,61 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { createHash } from "node:crypto";
 
+// Test double only. No destination addresses, transport or application writes.
+function sandboxAdapter(db) {
+  db.exec(
+    "create table stages(signal text, stage text, payload text, primary key(signal,stage))",
+  );
+  const insert = db.prepare("insert or ignore into stages values (?,?,?)");
+  const get = db.prepare(
+    "select payload from stages where signal=? and stage=?",
+  );
+  function record(signal, stage, value) {
+    insert.run(
+      signal,
+      stage,
+      JSON.stringify({ ...value, at: new Date().toISOString() }),
+    );
+    const saved = JSON.parse(get.get(signal, stage).payload);
+    assert.deepEqual(saved, { ...value, at: saved.at });
+    return saved;
+  }
+  return {
+    propose(item) {
+      assert.equal(new URL(item.event.url).hostname, "example.test");
+      const question = {
+        hiring: "Which research tasks would the new analyst repeat each week?",
+        mandate:
+          "Is another acquisition search planned after the closed mandate?",
+        service: "How does the team build a target list for a new search?",
+      }[item.event.kind];
+      assert(question);
+      return record(item.id, "proposal", {
+        type: "fictional outbound question",
+        company: item.accountId,
+        evidence: item.hash,
+        question,
+      });
+    },
+    review(signal, decision) {
+      assert(get.get(signal, "proposal"));
+      return record(signal, "review", {
+        reviewer: "Simulated sandbox reviewer",
+        decision,
+      });
+    },
+    result(signal, fixture) {
+      const review = get.get(signal, "review");
+      if (
+        !review ||
+        JSON.parse(review.payload).decision !== "approve simulation"
+      )
+        throw Error("Simulation not approved");
+      return record(signal, "result", { fixture, sent: false });
+    },
+  };
+}
+
 const dir = mkdtempSync(join(tmpdir(), "studio-eval-"));
 const server = spawn(
   process.execPath,
@@ -75,12 +130,14 @@ try {
       encoding: "utf8",
     }).trim(),
     scope:
-      "Local sandbox, fictional evidence, simulated review. Manual setup excluded. Each scheduled attempt counts once. Rollback at #7 counts as a miss even after recovery.",
+      "Local fictional evidence and simulated review. App findings are research only. Outbound proposals, separate simulated reviews and synthetic results exist only in the offline test adapter. Nothing sent. Manual setup excluded. Each scheduled attempt counts once. Rollback at #7 counts as a miss even after recovery.",
     threshold:
       "18 of 20 complete on their own scheduled attempt; no duplicate effects",
     runs: [],
   };
   const rows = [event(0)];
+  const sandbox = new DatabaseSync(join(dir, "simulation.sqlite3"));
+  const adapter = sandboxAdapter(sandbox);
   publish(rows);
   await api("monitor", { enabled: true, revision: 0 });
   const setup = await api("watch");
@@ -113,7 +170,6 @@ try {
       companies: snapshot.companies,
       signals: snapshot.events,
       expected: event(n),
-      pass: !snapshot.status.issue,
       completed: [],
     };
     for (const i of added) {
@@ -133,8 +189,31 @@ try {
       assert.equal(saved.decision.value.choice, "approved");
       assert.equal(saved.feedback.value.outcome, outcome);
       assert.equal(saved.feedback.value.note, note);
-      run.completed.push({ originalSchedule: i, ...saved });
+      const fixture = [
+        "simulated decline",
+        "simulated request for details",
+        "simulated no reply",
+        "simulated referral",
+      ][i % 4];
+      const proposal = adapter.propose(saved);
+      assert.throws(() => adapter.result(signal, fixture), /not approved/);
+      const review = adapter.review(signal, "approve simulation");
+      const result = adapter.result(signal, fixture);
+      assert.deepEqual(adapter.propose(saved), proposal);
+      assert.deepEqual(adapter.review(signal, "approve simulation"), review);
+      assert.deepEqual(adapter.result(signal, fixture), result);
+      run.completed.push({
+        originalSchedule: i,
+        research: saved,
+        outboundSandbox: { proposal, review, result },
+      });
     }
+    run.pass = run.completed.some(
+      (c) =>
+        c.originalSchedule === n &&
+        c.research.feedback &&
+        c.outboundSandbox.result.fixture,
+    );
     ledger.runs.push(run);
     console.error(n, receipt.value.label, added.length, "recorded");
   }
@@ -157,6 +236,18 @@ try {
   assert.equal(counts["watch-decision"], 20);
   assert.equal(counts["watch-feedback"], 20);
   ledger.countsIncludingSetup = counts;
+  ledger.sandboxStageCounts = Object.fromEntries(
+    sandbox
+      .prepare("select stage,count(*) n from stages group by stage")
+      .all()
+      .map((r) => [r.stage, r.n]),
+  );
+  assert.deepEqual(ledger.sandboxStageCounts, {
+    proposal: 20,
+    review: 20,
+    result: 20,
+  });
+  sandbox.close();
   ledger.passed = ledger.runs.filter((r) => r.pass).length;
   assert(ledger.passed >= 18);
   console.log(JSON.stringify(ledger, null, 2));
