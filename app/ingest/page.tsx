@@ -11,6 +11,7 @@ import {
   StepForward,
 } from "lucide-react";
 import { api } from "../client";
+import { summarizeCoverage } from "../../lib/ingest/market";
 import {
   connectors,
   initialPlan,
@@ -744,26 +745,29 @@ function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
     };
   }, [run.id, run.epoch, run.status, reload]);
 
+  const branches = run.branches.filter((b) => b.run === run.id);
+  const summary = summarizeCoverage({ ...run, branches });
   const coverage = config.sources.map((source) => {
-    const branch = run.branches.find(
-      (b) => b.run === run.id && b.source === source.id,
-    );
-    const state = branch?.state;
-    const pending =
-      state &&
-      (state.queue.length ||
-        state.results?.length ||
-        state.missed.length ||
-        (source.kind === "search" &&
-          state.cursor < searchQueries(config, source).length));
-    const status = !state
-      ? "unknown"
-      : state.status === "open" && run.status === "stopped"
+    const branch = branches.find((b) => b.source === source.id);
+    const receipt = summary.sources.find((s) => s.source === source.id);
+    if (!branch || !receipt) return { source, status: "unknown" };
+    const { state } = branch;
+    if (state.status === "complete") {
+      const unfinished =
+        source.kind === "search" &&
+        state.cursor < searchQueries(config, source).length;
+      return {
+        source,
+        branch,
+        status: unfinished ? "unfinished" : receipt.coverage,
+        reason: receipt.reason,
+      };
+    }
+    const status =
+      state.status === "open" && run.status === "stopped"
         ? "stopped unfinished"
-        : state.status === "complete" && pending
-          ? "unfinished"
-          : state.status;
-    return { source, branch, status };
+        : state.status;
+    return { source, branch, status, reason: state.issue };
   });
   const gaps = coverage.filter((c) => c.status !== "complete").length;
   return (
@@ -782,7 +786,7 @@ function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
         )
       )}
       <div className="coverage">
-        {coverage.map(({ source, branch, status }) => {
+        {coverage.map(({ source, branch, status, reason }) => {
           const state = branch?.state;
           const documents = data?.documents.filter(
             (d) => d.source === source.id,
@@ -803,7 +807,7 @@ function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
                     {branch.requests} requests this attempt · {state.fetched}{" "}
                     fetched · {documents?.length ?? "…"} saved
                   </p>
-                  {state.issue && <p>{state.issue}</p>}
+                  {reason && <p>{reason}</p>}
                   {status === "not allowed" && (
                     <p>Allow this source in a new run to check it.</p>
                   )}
