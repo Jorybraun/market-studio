@@ -92,6 +92,13 @@
 .review .quote:hover {
   background: #e5eee9;
 }
+.review .check {
+  color: #225f50;
+  font-weight: 600;
+  background: transparent;
+  border: none;
+  text-decoration: underline;
+}
 .columns section + section .quote {
   border-color: #b37325;
   background: #fcf5ea;

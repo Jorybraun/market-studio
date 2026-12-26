@@ -8,6 +8,7 @@ import type { SavedPacket } from "./packet/route";
 import styles from "./review.module.css";
 
 type Quote = SavedPacket["evidence"][number];
+type Span = Pick<Quote, "excerpt" | "locator">;
 type Assessment = NonNullable<SavedPacket["reviews"][number]["assessment"]>;
 const path = "/research/saved/packet";
 
@@ -16,7 +17,9 @@ export default function Review({ run, site }: { run: number; site: string }) {
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
-  const [doc, setDoc] = useState<{ page: DocumentRow; quote?: Quote }>();
+  const [checking, setChecking] = useState("");
+  const [checkError, setCheckError] = useState("");
+  const [doc, setDoc] = useState<{ page: DocumentRow; quote?: Span }>();
   const [citation, setCitation] = useState("");
   const [verdict, setVerdict] = useState<Assessment["verdict"]>("unknown");
   const [audit, setAudit] = useState(false);
@@ -34,8 +37,29 @@ export default function Review({ run, site }: { run: number; site: string }) {
     };
   }, [run, site]);
 
+  async function check(citation: string) {
+    if (!packet || saving || checking) return;
+    setChecking(citation);
+    setCheckError("");
+    try {
+      const result = await api<SavedPacket>(
+        "check",
+        { run, site, epoch: packet.epoch, citation },
+        path,
+      );
+      setPacket({
+        ...packet,
+        checks: result.checks,
+        verification: result.verification,
+      });
+    } catch {
+      setCheckError(citation);
+    } finally {
+      setChecking("");
+    }
+  }
   async function save() {
-    if (!packet || saving || !note.trim()) return;
+    if (!packet || saving || checking || !note.trim()) return;
     setSaving(true);
     setError("");
     try {
@@ -74,23 +98,78 @@ export default function Review({ run, site }: { run: number; site: string }) {
   const counter = packet?.evidence.filter((q) => q.stance === "against") ?? [];
   const support = packet?.evidence.filter((q) => q.stance === "for") ?? [];
   const context = packet?.evidence.filter((q) => q.stance === "context") ?? [];
+  const verified = packet?.checks.filter((c) => c.judgment).length ?? 0;
   function passage(quote: Quote) {
     const page = evidencePages.get(quote.document)!;
     const review = packet?.reviews.findLast(
       (r) => r.assessment?.citation === quote.id,
     );
+    const result = packet?.checks.find((c) => c.citation === quote.id);
     return (
-      <button
-        className={styles.quote}
-        key={quote.id}
-        onClick={() => setDoc({ page, quote })}
-      >
-        “{quote.excerpt}”
-        <span>
-          {quote.category} · {page.observed.slice(0, 10)} · Open source →
-        </span>
-        {review && <b>Human review: {review.assessment?.verdict}</b>}
-      </button>
+      <div key={quote.id}>
+        <button
+          id={"passage-" + quote.id}
+          className={styles.quote}
+          onClick={() => setDoc({ page, quote })}
+        >
+          “{quote.excerpt}”
+          <span>
+            {quote.category} · {page.observed.slice(0, 10)} · Open source →
+          </span>
+          {review && <b>Human review: {review.assessment?.verdict}</b>}
+        </button>
+        {result ? (
+          <p aria-live="polite">
+            {result.step && result.judgment ? (
+              <>
+                <b>Actor:</b> {result.step.actor} · <b>Action:</b>{" "}
+                {result.step.action}
+                <br />
+                Second model:{" "}
+                {result.judgment.verdict === "supported"
+                  ? "supported by the passage"
+                  : result.judgment.verdict === "contradicted"
+                    ? "contradicted by nearby text"
+                    : "not enough context"}
+                .
+                {result.judgment.verdict === "contradicted" && (
+                  <button
+                    type="button"
+                    className={styles.check}
+                    onClick={() =>
+                      setDoc({
+                        page,
+                        quote: result.judgment?.passage ?? undefined,
+                      })
+                    }
+                  >
+                    “{result.judgment.passage.excerpt}” · Open source →
+                  </button>
+                )}
+              </>
+            ) : (
+              "No clear actor and action. No second check ran."
+            )}
+          </p>
+        ) : (
+          packet?.canCheck && (
+            <button
+              type="button"
+              className={styles.check}
+              disabled={saving || !!checking}
+              aria-describedby={"passage-" + quote.id}
+              onClick={() => void check(quote.id)}
+            >
+              {checking === quote.id
+                ? "Checking locally…"
+                : "Check workflow step"}
+            </button>
+          )
+        )}
+        {checkError === quote.id && (
+          <p role="alert">Check unavailable. Retry or reload the latest run.</p>
+        )}
+      </div>
     );
   }
   return (
@@ -148,6 +227,26 @@ export default function Review({ run, site }: { run: number; site: string }) {
                     {page.title || page.url}
                   </button>
                 ))}
+                {!!packet.checks.length && <h2>Local passage checks</h2>}
+                {packet.checks.map((c) => (
+                  <section key={c.citation}>
+                    <b>
+                      {c.judgment?.verdict ?? "No clear step"} · {c.at}
+                    </b>
+                    <p>
+                      {
+                        packet.evidence.find((q) => q.id === c.citation)
+                          ?.excerpt
+                      }
+                    </p>
+                    <span>
+                      Workflow step v{c.definitionRevision} · Reader{" "}
+                      {c.reader.split(":")[1].slice(0, 12)}
+                      {c.verifier &&
+                        " · Verifier " + c.verifier.split(":")[1].slice(0, 12)}
+                    </span>
+                  </section>
+                ))}
                 <h2>Review history</h2>
                 {packet.reviews.length === 0 && (
                   <p>No review saved for this snapshot.</p>
@@ -185,7 +284,9 @@ export default function Review({ run, site }: { run: number; site: string }) {
                     </p>
                   )}
                   <span>
-                    Saved text checked · Claims not independently verified
+                    {verified
+                      ? `Second model checked ${verified} of ${packet.evidence.length} passages for wording, not actual practice.`
+                      : "Saved text checked · Claims not independently verified"}
                   </span>
                 </section>
                 {context.length > 0 && (
@@ -321,13 +422,15 @@ export default function Review({ run, site }: { run: number; site: string }) {
                     <button
                       type="submit"
                       className="primary"
-                      disabled={saving || !note.trim()}
+                      disabled={saving || !!checking || !note.trim()}
                     >
                       Save review
                     </button>
                     <button
                       type="button"
-                      disabled={saving || !!note.trim() || !!citation}
+                      disabled={
+                        saving || !!checking || !!note.trim() || !!citation
+                      }
                       onClick={() => download("site-review.json", packet)}
                     >
                       Export packet
@@ -351,7 +454,7 @@ function Original({
   close,
 }: {
   page: DocumentRow;
-  quote?: Quote;
+  quote?: Span;
   close: () => void;
 }) {
   const mark = useRef<HTMLElement>(null);
