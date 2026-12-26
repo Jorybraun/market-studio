@@ -59,14 +59,7 @@ export function addGtmStage(
 ): { plan: Plan; nodeId: GtmStageId } {
   const existing = activeStages(config);
   if (existing.some((s) => s.id === id)) return { plan: config, nodeId: id };
-  const template = GTM_STAGE_TEMPLATES[id];
-  const created: GtmStage =
-    template.kind === "agent"
-      ? {
-          ...template,
-          model: config.brief.plannerModel || DEFAULT_GATEWAY_MODEL,
-        }
-      : { ...template };
+  const created: GtmStage = { ...GTM_STAGE_TEMPLATES[id] };
   const stages = GTM_STAGE_ORDER.map((key) =>
     key === id ? created : existing.find((s) => s.id === key),
   ).filter((s): s is GtmStage => Boolean(s));
