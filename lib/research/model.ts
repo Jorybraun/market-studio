@@ -18,7 +18,7 @@ Use null for unstated attributes. Event time is the stated occurrence date
 observation time. Keep any value date identical to eventTime. Abstain on
 unclear subject or context. Public clues cannot confirm internal conditions.`;
 
-const instructions = {
+export const instructions = Object.freeze({
   reader:
     common +
     `
@@ -36,7 +36,7 @@ the claim. Support only when that very passage entails the entire claim.
 Repeat the original citation for support. For contradictions cite the exact
 conflicting clause. Otherwise return unknown. Give the three verdict
 probabilities summing to one and a reason code.`,
-};
+});
 
 const limits = Object.freeze({
   maxInputBytes: 32768,

@@ -89,10 +89,18 @@ function gate(input: ResearchInput) {
   return null;
 }
 
+export function passageWindow(points: string[], focus: Passage) {
+  const offset = Math.max(0, focus.locator.start - 180);
+  return {
+    offset,
+    text: points.slice(offset, focus.locator.end + 180).join(""),
+    focus,
+  };
+}
+
 function modelInput(input: ResearchInput) {
   const { kind, publisher, text } = input.snapshot.document;
   const focus = input.focus;
-  const offset = focus ? Math.max(0, focus.locator.start - 180) : 0;
   return {
     accountName: input.accountName,
     definition: {
@@ -100,15 +108,7 @@ function modelInput(input: ResearchInput) {
       revision: input.definition.revision,
     },
     document: focus
-      ? {
-          kind,
-          publisher,
-          offset,
-          text: Array.from(text)
-            .slice(offset, focus.locator.end + 180)
-            .join(""),
-          focus,
-        }
+      ? { kind, publisher, ...passageWindow(Array.from(text), focus) }
       : { kind, publisher, text },
   };
 }

@@ -6,11 +6,7 @@ import type { Passage } from "../../../../lib/research/facts";
 
 type Page = Pick<DocumentRow, "id" | "mentions" | "hash"> & { text: string };
 
-export function checkedPage(
-  store: Store,
-  run: number,
-  page: DocumentRow,
-): Page {
+export function checkedPage(store: Store, run: number, page: DocumentRow) {
   // DocumentDetail.raw is only a preview; validate the full stored bytes.
   const row = store.one<{ text: string; textHash: string; body: Uint8Array }>(
     "select d.text, d.text_hash textHash, b.body from ingest_documents d join ingest_blobs b on b.hash=d.raw where d.run=? and d.id=? and d.raw=?",

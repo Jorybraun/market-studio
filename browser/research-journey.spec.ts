@@ -1,7 +1,148 @@
 import { createHash } from "node:crypto";
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
 import { test, expect, type Page, type Locator } from "@playwright/test";
 
 test.use({ serviceWorkers: "block" });
+
+test("saved passage checks stay separate from human review and replay without searching", async ({
+  page,
+  request,
+  baseURL,
+}, info) => {
+  const origin = process.env.STUDIO_FIXTURE_ORIGIN;
+  test.skip(!origin, "Requires loopback acquisition fixture");
+  if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || !baseURL)
+    throw Error("Expected loopback");
+  test.setTimeout(90000);
+  const site = "fictional-forwarder.example";
+  const url = "https://" + site + "/customs";
+  let calls = 0;
+  const server = createServer((req, res) => {
+    calls++;
+    res.setHeader("Content-Type", "application/json");
+    if (req.url === "/v1/search")
+      return res.end(JSON.stringify({ results: [{ title: "Customs", url }] }));
+    if (req.url === "/v1/web/scrape")
+      return res.end(
+        JSON.stringify({
+          url,
+          markdown: {
+            success: true,
+            data:
+              "Our team checks customs declarations. We also provide automated clearance. " +
+              "Our logistics partners handle inbound cargo. ".repeat(5) +
+              "Freight manifest " +
+              "貨".repeat(225) +
+              ".",
+          },
+        }),
+      );
+    res.writeHead(404).end();
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(Number(new URL(origin).port), "127.0.0.1", resolve);
+  });
+  try {
+    const path = "/research/saved/packet";
+    const post = (data: object, endpoint = "/api/ingest") =>
+      request.post(endpoint, { headers: { Origin: baseURL }, data });
+    expect((await (await post({ op: "index" })).json()).fixture).toBe(true);
+    const config = await (
+      await post({
+        op: "propose",
+        goal: "Find freight forwarders whose teams check customs declarations",
+      })
+    ).json();
+    expect(config.sources[0].kind).toBe("search");
+    config.name = "Passage checks " + crypto.randomUUID();
+    config.brief.clues = ["checks customs declarations"];
+    config.brief.against = ["automated clearance", "freight manifest"];
+    const version = await (
+      await post({ op: "save", config, expected: 0 })
+    ).json();
+    const run = await (
+      await post({
+        op: "start",
+        version,
+        allowed: ["search1"],
+        step: false,
+        nonce: crypto.randomUUID(),
+      })
+    ).json();
+    expect(typeof run).toBe("number");
+    await expect
+      .poll(
+        async () => (await (await post({ op: "index" })).json()).runs[0].status,
+      )
+      .toMatch(/^(complete|partial)$/);
+    const packet = await (await post({ op: "read", run, site }, path)).json();
+    expect(packet.checks).toEqual([]);
+    const citation = packet.evidence.find(
+      (q: { stance: string }) => q.stance === "for",
+    ).id;
+    const check = { op: "check", run, site, epoch: packet.epoch, citation };
+    const long = packet.evidence.find((q: { excerpt: string }) =>
+      q.excerpt.startsWith("Freight manifest"),
+    );
+    expect(packet.oversized).toEqual([long.id]);
+    expect((await post({ ...check, citation: long.id }, path)).status()).toBe(
+      409,
+    );
+    expect(
+      (await post({ ...check, epoch: check.epoch + 1 }, path)).status(),
+    ).toBe(409);
+    expect(
+      (await post({ ...check, citation: "f".repeat(64) }, path)).status(),
+    ).toBe(409);
+    expect(
+      (await post({ ...check, verdict: "supported" }, path)).status(),
+    ).toBe(400);
+    const before = calls;
+    await page.goto("/research/saved?run=" + run + "&site=" + site);
+    await expect(page.getByRole("heading", { name: site })).toBeVisible();
+    const action = page
+      .getByRole("button", { name: "Check workflow step" })
+      .and(page.locator('[aria-describedby="passage-' + citation + '"]'));
+    if (
+      !process.env.STUDIO_READER_GGUF ||
+      !process.env.STUDIO_VERIFIER_GGUF ||
+      !process.env.STUDIO_LLAMA_COMPLETION
+    ) {
+      await expect(action).toHaveCount(0);
+      expect((await post(check, path)).status()).toBe(409);
+    } else {
+      await expect(page.getByText(/Too long for a local check/)).toBeVisible();
+      await expect(
+        page.locator('[aria-describedby="passage-' + long.id + '"]'),
+      ).toHaveCount(0);
+      await action.click();
+      const support = page.getByText(/Second model: supported by the passage/);
+      await expect(support).toBeVisible({ timeout: 45000 });
+      await page.screenshot({ path: info.outputPath("checked-passage.png") });
+      await page.reload();
+      await expect(support).toBeVisible();
+      await expect(action).toHaveCount(0);
+      const repeated = await (await post(check, path)).json();
+      expect(repeated.checks).toHaveLength(1);
+      expect(repeated.reviews).toEqual([]);
+      expect(repeated.checks[0].judgment.passage.excerpt).toBe(
+        "Our team checks customs declarations.",
+      );
+      const download = page.waitForEvent("download");
+      await page.getByRole("button", { name: "Export packet" }).click();
+      const saved = JSON.parse(
+        await readFile(await (await download).path(), "utf8"),
+      );
+      expect(saved.checks).toEqual(repeated.checks);
+    }
+    expect(calls).toBe(before);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
 
 const stages = [
   "Define market",

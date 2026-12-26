@@ -5,6 +5,18 @@ import { summarizeCoverage } from "../../../../lib/ingest/market";
 import { searchQueries } from "../../../../lib/ingest/plan";
 import { checkedPage, nextCheck, workflowEvidence } from "./evidence";
 import { resolveCompanies } from "../../../../lib/registry/identity";
+import {
+  checksConfigured,
+  checkWorkflowStep,
+  fitsWorkflowCheck,
+} from "../../../../lib/research/local";
+import { passageWindow } from "../../../../lib/research/readers";
+import { sha256 } from "../../../../lib/research/passages";
+import {
+  factValues,
+  instant,
+  verifierSchema,
+} from "../../../../lib/research/facts";
 
 const selection = {
   run: z.int().positive(),
@@ -27,6 +39,27 @@ const request = z.discriminatedUnion("op", [
   correction.extend({ op: z.literal("review") }),
 ]);
 const label = "Site review saved";
+const checkLabel = "Saved passage checked";
+const checkRequest = z.strictObject({
+  ...selection,
+  op: z.literal("check"),
+  epoch: correction.shape.epoch,
+  citation: z.string().regex(/^[a-f0-9]{64}$/),
+});
+const savedCheck = z.strictObject({
+  ...checkRequest.shape,
+  rawHash: z.string(),
+  textHash: z.string(),
+  receiptId: z.string(),
+  connectorRevision: z.int().positive(),
+  cutoffAt: instant,
+  reader: z.string(),
+  verifier: z.string().nullable(),
+  definitionRevision: z.int().positive(),
+  proposalHash: z.string().nullable(),
+  step: factValues.workflow_step.nullable(),
+  judgment: verifierSchema.nullable(),
+});
 const index = z.strictObject({
   op: z.literal("reviewIndex"),
   run: selection.run,
@@ -60,9 +93,24 @@ function packet(input: z.infer<typeof request>) {
     .documents(run)
     .filter((d) => d.kind === "page" && store.site(d.url) === site);
   if (!pages.length) throw Error();
-  const evidence = workflowEvidence(
-    pages.map((page) => checkedPage(store.s, run, page)),
-  );
+  const checked = pages.map((page) => checkedPage(store.s, run, page));
+  const evidence = workflowEvidence(checked);
+  const oversized = checked.flatMap((page) => {
+    const quotes = evidence.filter((q) => q.document === page.id);
+    if (!quotes.length) return [];
+    const points = Array.from(page.text);
+    return quotes
+      .filter(
+        (q) =>
+          !fitsWorkflowCheck(
+            site,
+            page.publisher,
+            passageWindow(points, q).text,
+            q.excerpt,
+          ),
+      )
+      .map((q) => q.id);
+  });
   const pageIds = new Set(pages.map((p) => p.id));
   const identities = resolveCompanies(
     store
@@ -84,6 +132,21 @@ function packet(input: z.infer<typeof request>) {
     }))
     .filter((e) => e.site === site && e.run === run);
   const reviews = history.filter((e) => e.epoch === snapshot.epoch);
+  const checks = events
+    .filter((e) => e.label === checkLabel)
+    .map((e) => ({
+      ...savedCheck.parse(JSON.parse(e.detail)),
+      at: e.at,
+    }))
+    .filter(
+      (c) => c.site === site && c.run === run && c.epoch === snapshot.epoch,
+    );
+  for (const c of checks) {
+    const quote = evidence.find((q) => q.id === c.citation);
+    const page = checked.find((p) => p.id === quote?.document);
+    if (!page || c.rawHash !== page.hash || c.textHash !== sha256(page.text))
+      throw Error("Changed evidence");
+  }
   const branches = store.branches(run);
   const { sources } = summarizeCoverage({
     ...snapshot,
@@ -149,8 +212,13 @@ function packet(input: z.infer<typeof request>) {
     identityChecks: identities.reviews.map(
       ({ observation }) => observation.company,
     ),
-    verification:
-      "Saved bytes and text checked. No independent claim verification.",
+    verification: checks.some((c) => c.judgment)
+      ? "Local model checks cover only the cited wording, not company identity or actual practice."
+      : "Saved bytes and text checked. No independent claim verification.",
+    checks,
+    oversized,
+    canCheck:
+      checksConfigured() && ["complete", "partial"].includes(snapshot.status),
     evalDestination: "Local review only",
     pages,
     evidence,
@@ -162,10 +230,115 @@ function packet(input: z.infer<typeof request>) {
 }
 export type SavedPacket = Exclude<ReturnType<typeof packet>, Response>;
 
+async function check(input: z.infer<typeof checkRequest>) {
+  const { run, site, epoch, citation } = input;
+  const store = ingest();
+  const read = () => {
+    const p = packet({ op: "read", run, site });
+    if (p instanceof Response || p.epoch !== epoch)
+      throw Error("Stale snapshot");
+    return p;
+  };
+  const current = read();
+  if (current.checks.some((c) => c.citation === citation)) return current;
+  const quote = current.evidence.find((q) => q.id === citation);
+  if (!quote || !current.canCheck || current.oversized.includes(citation))
+    throw Error("Unavailable");
+  const document = store.detail(quote.document);
+  const events = store.events(run, 0);
+  const start = events.find((e) => e.label === "Run started");
+  const cutoffAt = events.findLast(
+    (e) => e.label === "Run complete" || e.label === "Run partial",
+  )?.at;
+  const connectorRevision = current.coverage.find(
+    (c) => c.source === document.source,
+  )?.connectorRevision;
+  const coverage = store.branches(run).find((b) => b.source === document.source)
+    ?.state.status;
+  if (
+    !start ||
+    !cutoffAt ||
+    !connectorRevision ||
+    !coverage ||
+    !z
+      .array(z.string())
+      .parse(JSON.parse(start.detail).allowed)
+      .includes(document.source)
+  )
+    throw Error("No source grant");
+  const textHash = sha256(document.text);
+  const receiptId = sha256(JSON.stringify(document.receipt));
+  const { fact, check: result } = await checkWorkflowStep({
+    claimId: citation,
+    accountId: "unverified-site:" + site,
+    accountName: site,
+    cutoffAt,
+    focus: { excerpt: quote.excerpt, locator: quote.locator },
+    snapshot: {
+      document,
+      run,
+      receiptId,
+      sourceRevision: current.planRevision,
+      connectorRevision,
+      normalizationVersion: 1,
+      textHash,
+      coverage,
+      permitted: true,
+    },
+  });
+  const entry = savedCheck.parse({
+    ...input,
+    rawHash: document.hash,
+    textHash,
+    receiptId,
+    connectorRevision,
+    cutoffAt,
+    reader: fact.context.readerVersion.modelRef,
+    verifier: result?.context.verifierVersion.modelRef ?? null,
+    definitionRevision: fact.context.definition.revision,
+    proposalHash: fact.proposalHash,
+    step: fact.proposal.value,
+    judgment: result
+      ? {
+          verdict: result.verdict,
+          reason: result.reason,
+          probabilities: result.probabilities,
+          passage: result.passage
+            ? {
+                excerpt: result.passage.excerpt,
+                locator: result.passage.locator,
+              }
+            : null,
+        }
+      : null,
+  });
+  // Never hold a database lock during inference. Retry may have changed the run.
+  return store.s.tx(() => {
+    const fresh = read();
+    if (fresh.checks.some((c) => c.citation === citation)) return fresh;
+    store.event(run, null, checkLabel, entry);
+    return read();
+  });
+}
+
 export async function POST(req: Request) {
   if (!guarded(req, 16000)) return new Response(null, { status: 403 });
   try {
     const body = await req.json();
+    if (body?.op === "check") {
+      const input = checkRequest.parse(body);
+      try {
+        return Response.json(await check(input));
+      } catch {
+        return Response.json(
+          {
+            error:
+              "Could not check this passage. Retry or reload the latest run.",
+          },
+          { status: 409 },
+        );
+      }
+    }
     if (body?.op === "reviewIndex")
       return Response.json(reviewedSites(index.parse(body)));
     const input = request.parse(body);

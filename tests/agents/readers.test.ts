@@ -3,6 +3,7 @@ import { expect, it, vi } from "vitest";
 import {
   checkWorkflowStep,
   checksConfigured,
+  fitsWorkflowCheck,
   workflowProposal,
   workflowVerdict,
 } from "../../lib/research/local";
@@ -128,6 +129,17 @@ it.each([
       workflowVerdict(quote, { ...verdict, conflict: bad }, context),
     ).toThrow();
 });
+it("budgets the verifier only when the reader can propose a step", () => {
+  const fits = (quote: string) =>
+    fitsWorkflowCheck("firm.example", "firm.example", quote, quote);
+  const quote =
+    "Our team checks customs declarations for " + "貨".repeat(225) + ".";
+  expect(fits(quote)).toBe(false);
+  expect(fits(quote.replace("checks", "never checks"))).toBe(true);
+  expect(fits(quote.replace("checks", "may check"))).toBe(true);
+  expect(fits("No " + "貨".repeat(500))).toBe(false);
+});
+
 it("rejects identical local weights before dispatch", async () => {
   try {
     vi.stubEnv("STUDIO_LLAMA_COMPLETION", "unused");
