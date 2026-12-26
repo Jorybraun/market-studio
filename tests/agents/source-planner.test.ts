@@ -436,6 +436,12 @@ test("without a model a validated profile can be saved without inventing ideas",
     await expect(
       suggestIndustries("We compare invoices with orders."),
     ).resolves.toEqual([]);
+    await expect(
+      suggestIndustries("We build software that routes email support tickets"),
+    ).resolves.toEqual([]);
+    await expect(
+      suggestIndustries("We route email support tickets to a@example.org"),
+    ).rejects.toThrow();
     await expect(suggestIndustries("Find private emails")).rejects.toThrow();
   } finally {
     vi.unstubAllEnvs();

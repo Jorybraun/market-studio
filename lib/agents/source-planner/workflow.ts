@@ -119,7 +119,12 @@ function companyDescription(input: string) {
   if (
     description.length < 12 ||
     description.length > 500 ||
-    privateData.test(description) ||
+    privateData.test(
+      description.replace(
+        /\be[ -]?mail(?=\s+(?:support|automation|triage|routing|processing|ticketing|classification)\b)/gi,
+        "",
+      ),
+    ) ||
     /https?:\/\//i.test(description)
   )
     throw Error(
