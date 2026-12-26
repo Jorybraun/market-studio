@@ -382,11 +382,7 @@ export default function DataIngestion() {
       <div className="ingestion">
         <section className="ingestion-stage">
           {run ? (
-            <RunReport
-              key={run.id + ":" + run.epoch}
-              run={run}
-              config={config}
-            />
+            <RunReport key={run.id} run={run} config={config} />
           ) : (
             <>
               <h2>Source permissions</h2>
@@ -743,7 +739,14 @@ function SourceEditor({
 function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
   const [events, setEvents] = useState<IngestEvent[]>([]);
   const after = useRef(0);
-  const [data, setData] = useState<Evidence>();
+  const [snapshot, setSnapshot] = useState<{
+    epoch: number;
+    evidence: Evidence;
+  }>();
+  const data =
+    snapshot?.epoch === run.epoch && !active(run)
+      ? snapshot.evidence
+      : undefined;
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   // The parent refreshes the run while it is active. Request only new events.
@@ -768,7 +771,7 @@ function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
     if (active(run)) return;
     call<Evidence>("evidence", { run: run.id })
       .then((result) => {
-        if (!cancelled) setData(result);
+        if (!cancelled) setSnapshot({ epoch: run.epoch, evidence: result });
       })
       .catch(() => {
         if (!cancelled) setError("Could not load saved evidence.");
@@ -892,7 +895,7 @@ function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
           <button
             onClick={() => {
               setError("");
-              setData(undefined);
+              setSnapshot(undefined);
               setReload(reload + 1);
             }}
           >
