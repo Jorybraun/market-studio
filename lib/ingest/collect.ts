@@ -436,7 +436,7 @@ async function search(
     state.issue = rest.length + " results saved without reading the page";
     return finish({
       state,
-      documents: rest.map((r) => result(r)),
+      documents: rest.map((r) => result(r, "limit")),
       label: "Unread results saved",
       detail: { results: rest.length },
     });
@@ -462,6 +462,7 @@ async function search(
     return finish({
       state,
       documents: [
+        result(lead),
         {
           kind: "page",
           url: clean(final),
@@ -521,7 +522,7 @@ const result = (r: Lead, reason?: string): Collected => ({
   dateBasis: r.published ? "Published date from search" : null,
   text: r.description,
   raw: Buffer.from(JSON.stringify(r)),
-  receipt: { tool: "context.dev", query: r.query, unread: reason ?? "limit" },
+  receipt: { tool: "context.dev", query: r.query, unread: reason },
   companies: [],
 });
 
