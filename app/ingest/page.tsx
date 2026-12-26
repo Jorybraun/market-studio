@@ -58,6 +58,7 @@ import {
   plan,
   searchQueries,
   webUrl,
+  withinPath,
   type Company,
   type DocumentDetail,
   type DocumentRow,
@@ -130,14 +131,10 @@ function validated(draft: Plan) {
   }
   for (const source of parsed.data.sources) {
     if (source.kind !== "website") continue;
-    // Match the crawler's path boundary, including an exact section root.
-    const path = source.path.replace(/\/+$/, "");
-    const reachable = source.seeds.some((seed) => {
-      const { pathname } = new URL(seed);
-      return pathname === path || pathname.startsWith(path + "/");
-    });
-    if (!reachable)
-      throw Error(`${source.id} — Add a website address within ${source.path}`);
+    if (!source.seeds.every((seed) => withinPath(new URL(seed), source.path)))
+      throw Error(
+        `${source.id} — Keep every website address within ${source.path}`,
+      );
   }
   return parsed.data;
 }

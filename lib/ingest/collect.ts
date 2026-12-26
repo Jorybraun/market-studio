@@ -15,6 +15,7 @@ import {
 import {
   searchQueries,
   webUrl,
+  withinPath,
   type Company,
   type Lead,
   type Plan,
@@ -105,11 +106,8 @@ function fail(state: State, issue: string) {
 type Site = Extract<Source, { kind: "website" }>;
 function scope(s: Site) {
   const hosts = new Set(s.seeds.map((seed) => new URL(seed).host));
-  const path = s.path.replace(/\/+$/, "");
   return (u: URL) =>
-    /^https?:$/.test(u.protocol) &&
-    hosts.has(u.host) &&
-    (!path || u.pathname === path || u.pathname.startsWith(path + "/"));
+    /^https?:$/.test(u.protocol) && hosts.has(u.host) && withinPath(u, s.path);
 }
 async function website(s: Site, state: State, c: Context): Promise<Step> {
   const inside = scope(s);

@@ -156,6 +156,40 @@ it("only needs the new address to extend a website card without losing existing 
   expect(plan.sources[0]).toMatchObject({ seeds: [first] });
 });
 
+it("rejects an out-of-scope website reply even alongside a valid address", () => {
+  const original = {
+    ...initialPlan(),
+    sources: [
+      {
+        id: "website1",
+        kind: "website" as const,
+        seeds: ["https://freight.example/services"],
+        path: "/services/",
+        pages: 2,
+        depth: 1,
+      },
+    ],
+  };
+  const append = (suffix: string) =>
+    applyCanvasActions(original, [
+      {
+        action: "websites",
+        target: "website1",
+        values: ["https://other.example/" + suffix],
+      },
+    ]);
+  expect(() => append("services-old")).toThrow(/within/);
+  expect(append("services").plan.sources[0]).toMatchObject({
+    pages: 2,
+    depth: 1,
+  });
+  expect(append("services/public").plan.sources[0]).toMatchObject({
+    pages: 2,
+    depth: 1,
+  });
+  expect(original.sources[0].seeds).toHaveLength(1);
+});
+
 it("rejects authority changes, invented URLs and invalid batches without mutating the draft", async () => {
   for (const action of [
     "start",

@@ -6,6 +6,7 @@ import {
   plan,
   type Plan,
   webUrl,
+  withinPath,
   type PlannerRuntime,
 } from "./plan";
 import {
@@ -126,6 +127,9 @@ export function canvasContext(
               kind: s.kind,
               pages: s.pages,
               depth: s.depth,
+              scope: s.path.replace(/\/+$/, "")
+                ? "Restricted to the configured path"
+                : "Entire site",
               seeds: s.seeds.map((v) => webUrl(v)?.hostname ?? ""),
             }
           : { id: s.id, kind: s.kind },
@@ -222,6 +226,12 @@ export function applyCanvasActions(
               : { pages: Math.max(seeds.length, source.pages) }),
           };
           plan.shape.sources.parse([updated]);
+          if (!seeds.every((seed) => withinPath(new URL(seed), source.path)))
+            throw Error(
+              "Keep every address within " +
+                source.path +
+                " or add a separate Website card.",
+            );
           next = {
             ...next,
             sources: next.sources.map((s) => (s === source ? updated : s)),
