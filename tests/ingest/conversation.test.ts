@@ -255,6 +255,15 @@ it("keeps explicit UK-only buyers in the suggested niche and searches", async ()
 });
 
 it("asks about placement only for an explicit placement offer", () => {
+  for (const offer of [
+    "We sell staff scheduling software",
+    "We provide payroll automation for temporary staffing firms",
+  ]) {
+    expect(firstQuestion(offer)).toContain("specific task");
+  }
+  expect(firstQuestion("We place experienced nurses")).toContain(
+    "role or specialty",
+  );
   expect(firstQuestion("We place orders with suppliers")).toContain(
     "specific task",
   );

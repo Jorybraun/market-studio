@@ -21,16 +21,18 @@ import {
 } from "./ops";
 
 export function placesCandidates(offer: string) {
-  return /\b(?:we recruit|(?:sell(?:ing)?|plac(?:e|ing)|supply(?:ing)?) (?:candidates?|staff|workers?|engineers?|developers?|nurses?|talent)|(?:temporary|contract) staffing|(?:staffing|recruitment) (?:agency|services?)|candidate placements?)\b/i.test(
-    offer,
-  );
+  const candidateOffer =
+    /\b(?:sell(?:ing)?|plac(?:e|ing)|supply(?:ing)?) candidates?\b/i;
+  const staffingOffer =
+    /^(?:we (?:provide|offer|sell) )?(?:(?:temporary|contract) staffing|(?:staffing|recruitment) services|candidate placements?)(?:[.!]| (?:for|to|in)\b|$)/i;
+  return candidateOffer.test(offer) || staffingOffer.test(offer);
 }
 
 export function firstQuestion(offer?: string) {
   if (!offer) return "What does your team sell, in your own words?";
   return placesCandidates(offer)
     ? "What kind of candidate can you place? A role or specialty is enough."
-    : "What specific task would your offer change?";
+    : "What specific task would your offer change? For placements, a role or specialty is enough.";
 }
 
 export const unsure =

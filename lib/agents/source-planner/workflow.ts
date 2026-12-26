@@ -693,9 +693,7 @@ async function localInterview(
     return ask(
       !uncertain
         ? firstQuestion(offer)
-        : placements
-          ? "What work would a candidate take off a team's plate?"
-          : "What would a buyer stop doing by hand?",
+        : "What work would this take off a team's plate?",
     );
   if (!revisions.length && !uncertain)
     return ask(
