@@ -6,6 +6,8 @@ import {
   CornerDownLeft,
   Building2,
   Undo2,
+  Ellipsis,
+  ChevronRight,
 } from "lucide-react";
 import { useState } from "react";
 import type { IndustryIdea } from "../../../lib/agents/source-planner/workflow";
@@ -68,7 +70,7 @@ export function GatewayModel({
         onChange={(e) => choose(e.target.value || undefined)}
       >
         <option value="">
-          Workspace default{workspace ? " · " + workspace : ""}
+          {workspace ? workspace + " · Default" : "Workspace default"}
         </option>
         {[...options].map((m) => (
           <option key={m} value={m}>
@@ -92,7 +94,6 @@ export function Goal({
   focus,
   focusLabel,
   focusDetail,
-  nextStep,
   drafting,
   open,
   clear,
@@ -103,7 +104,6 @@ export function Goal({
   focus?: string;
   focusLabel?: string;
   focusDetail?: string;
-  nextStep?: string;
   drafting?: boolean;
   open: (id: string) => void;
   clear: () => void;
@@ -295,20 +295,79 @@ export function Goal({
         "Find UK freight firms that check customs forms by hand",
         "Which signals would challenge this market?",
       ];
+  const companyTools = (
+    <>
+      <button
+        type="button"
+        disabled={locked}
+        onClick={() => {
+          setError("");
+          setDraft(profile ?? { site: "", description: "" });
+        }}
+      >
+        <Building2 size={14} />
+        {profile ? "Edit company" : "Describe my company"}
+      </button>
+      {profile && (
+        <button
+          type="button"
+          disabled={locked}
+          onClick={() => suggest(profile)}
+        >
+          Suggest industries
+        </button>
+      )}
+    </>
+  );
   return (
     <div className="eve">
       <div className="line eve-heading">
-        <span className="iconbox">
-          <Sparkles size={17} />
-        </span>
-        <div>
-          <strong>Eve</strong>
-          <div>GTM research partner</div>
-        </div>
-        {messages.length > 0 && (
-          <button className="push quiet" disabled={locked} onClick={clear}>
-            Clear chat
-          </button>
+        <Sparkles size={16} />
+        <strong>Eve</strong>
+        {focus ? (
+          <>
+            <ChevronRight size={13} />
+            <button
+              type="button"
+              className="quiet eve-focus"
+              disabled={locked}
+              onClick={() => open(focus)}
+              title={focusLabel}
+            >
+              {focusLabel}
+            </button>
+            <button
+              type="button"
+              className="quiet push"
+              aria-label="Eve options"
+              title="Company and chat options"
+              popoverTarget="eve-options"
+            >
+              <Ellipsis size={17} />
+            </button>
+            <div
+              popover="auto"
+              id="eve-options"
+              className="card-picker"
+              onClick={(e) => {
+                if ((e.target as Element).closest("button"))
+                  e.currentTarget.hidePopover();
+              }}
+            >
+              {companyTools}
+              {!!messages.length && (
+                <button disabled={locked} onClick={clear}>
+                  Clear chat
+                </button>
+              )}
+            </div>
+          </>
+        ) : (
+          messages.length > 0 && (
+            <button className="push quiet" disabled={locked} onClick={clear}>
+              Clear chat
+            </button>
+          )
         )}
       </div>
       <Conversation className="thread" aria-label="Conversation with Eve">
@@ -347,18 +406,16 @@ export function Goal({
               </div>
             </>
           )}
+          {focus && (
+            <div className="eve-selection" key={focus} title={focusDetail}>
+              {focusDetail}
+            </div>
+          )}
           {messages.map(({ role, text }, i) => (
             <Message key={i} from={role}>
               <MessageContent>{text}</MessageContent>
             </Message>
           ))}
-          {focus && (
-            <div className="eve-selection" key={focus}>
-              <strong>{focusLabel}</strong>
-              <small>Next · {nextStep}</small>
-              <p>{focusDetail}</p>
-            </div>
-          )}
           {drafting && <span role="status">Eve is checking the workflow…</span>}
           {!busy && (review || undo) && (
             <div className="line wrap">
@@ -416,41 +473,11 @@ export function Goal({
             </div>
           </>
         ) : (
-          <div className="line wrap context-tools">
-            <button
-              type="button"
-              disabled={locked}
-              onClick={() => {
-                setError("");
-                setDraft(profile ?? { site: "", description: "" });
-              }}
-            >
-              <Building2 size={14} />
-              {profile ? "Edit company" : "Describe my company"}
-            </button>
-            {profile && (
-              <button
-                type="button"
-                disabled={locked}
-                onClick={() => suggest(profile)}
-              >
-                Suggest industries
-              </button>
-            )}
-          </div>
+          !focus && (
+            <div className="line wrap context-tools">{companyTools}</div>
+          )
         )}
         <div className="prompt">
-          {focus && (
-            <button
-              type="button"
-              className="context-card"
-              disabled={locked}
-              onClick={() => open(focus)}
-            >
-              <Workflow size={13} />
-              {focusLabel}
-            </button>
-          )}
           <PromptInputTextarea
             aria-label={
               profile
@@ -464,7 +491,7 @@ export function Goal({
             value={value}
             placeholder={
               focus
-                ? "Ask Eve about " + focusLabel + "…"
+                ? "Ask Eve to edit this card…"
                 : messages.length
                   ? "Ask Eve to change a card…"
                   : "Message Eve or paste a website…"
@@ -493,7 +520,7 @@ export function Goal({
         </div>
         <small>
           {gateway
-            ? "Sends chat, public workflow context and company profile to the selected model."
+            ? "The model receives chat, public workflow details and your company profile."
             : "No sources are read until you approve."}
         </small>
       </form>
