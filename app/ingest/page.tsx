@@ -124,6 +124,9 @@ export default function DataIngestion() {
   const [sampleText, setSampleText] = useState(
     "Our operations team reviews documents and reconciles spreadsheets each week. Larger teams use automated software for routine checks.",
   );
+  const [positions, setPositions] = useState<
+    Record<string, { x: number; y: number }>
+  >({});
   const [drafting, setDrafting] = useState(false);
   const [index, setIndex] = useState<Index>({
       versions: [],
@@ -197,7 +200,7 @@ export default function DataIngestion() {
   }
   function load(next?: IngestVersion, id = 0) {
     edit(next?.config ?? marketSearch());
-    setMode(!next ? "goal" : next.config.brief.planner ? "graph" : "manual");
+    setMode(!next ? "goal" : "graph");
     select("");
     setGoal(next?.config.brief.question ?? "");
     setVersion(next?.id ?? 0);
@@ -487,7 +490,7 @@ export default function DataIngestion() {
                     (config.name || "workflow")
                       .toLowerCase()
                       .replace(/[^a-z0-9]+/g, "-") + ".json",
-                    JSON.stringify(config, null, 2),
+                    config,
                   )
                 }
               >
@@ -527,19 +530,17 @@ export default function DataIngestion() {
             </>
           ) : (
             <>
-              {config.brief.planner && (
-                <button
-                  onClick={() => {
-                    select("");
-                    setMode("graph");
-                    setAllowed([]);
-                    setPreview(undefined);
-                  }}
-                  disabled={busy}
-                >
-                  Workflow
-                </button>
-              )}
+              <button
+                onClick={() => {
+                  select("");
+                  setMode("graph");
+                  setAllowed([]);
+                  setPreview(undefined);
+                }}
+                disabled={busy}
+              >
+                Workflow
+              </button>
               <button
                 className="push"
                 disabled={busy || !dirty}
@@ -578,7 +579,6 @@ export default function DataIngestion() {
               onGenerate={() => {
                 setTesting(false);
                 select("");
-                setGoal(config.brief.question);
                 setAllowed([]);
                 setMode("goal");
               }}
@@ -595,6 +595,8 @@ export default function DataIngestion() {
                   );
                 }
               }}
+              positions={positions}
+              setPositions={setPositions}
             />
             <aside
               className="study-review"
@@ -1103,14 +1105,14 @@ function PlanEditor({
           </small>
         </>
       )}
-      {(!node || node === "packet") && brief.reviewQuestion !== undefined && (
+      {(!node || node === "packet") && (
         <>
           <label>
             Packet review question
             <textarea
               rows={4}
               maxLength={300}
-              value={brief.reviewQuestion}
+              value={brief.reviewQuestion ?? ""}
               onChange={(e) => changeBrief({ reviewQuestion: e.target.value })}
             />
           </label>

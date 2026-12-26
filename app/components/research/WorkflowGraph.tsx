@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   Background,
   Controls,
@@ -18,6 +17,8 @@ export function WorkflowGraph({
   drafting = false,
   onGenerate,
   onAddSource,
+  positions,
+  setPositions,
 }: {
   config: Plan;
   selection: string;
@@ -26,10 +27,13 @@ export function WorkflowGraph({
   drafting?: boolean;
   onGenerate?: () => void;
   onAddSource?: (kind: "search" | "website") => void;
+  positions: Record<string, { x: number; y: number }>;
+  setPositions: (
+    next: (
+      current: Record<string, { x: number; y: number }>,
+    ) => Record<string, { x: number; y: number }>,
+  ) => void;
 }) {
-  const [positions, setPositions] = useState<
-    Record<string, { x: number; y: number }>
-  >({});
   const { brief, sources } = config;
   const status = drafting ? "Drafting" : dirty ? "Draft" : "Idle";
   const cards = [
@@ -202,7 +206,7 @@ export function WorkflowGraph({
       </ReactFlow>
       <div className="canvas-badge">
         <Lock size={12} /> Local only · No searches until approved
-        {moved && " · Layout saved"}
+        {moved && " · Layout adjusted"}
       </div>
     </div>
   );
