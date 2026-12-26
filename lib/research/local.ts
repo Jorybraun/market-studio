@@ -118,10 +118,12 @@ function adapter(
   return {
     version,
     async complete({ system, input, signal }) {
-      const { document, claim } = JSON.parse(input);
+      const { document, claim, accountName } = JSON.parse(input);
       const focus = passageSchema.parse(document.focus);
       const prompt = system + "\n" + format.prompt;
       const data = JSON.stringify({
+        accountName,
+        publisher: document.publisher,
         context: document.text,
         quote: focus.excerpt,
         ...(claim && { actor: claim.value.actor, action: claim.value.action }),
