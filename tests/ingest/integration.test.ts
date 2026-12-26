@@ -34,7 +34,9 @@ beforeEach(async () => {
     }
     const body = pages.get(path);
     res.writeHead(body === undefined ? 503 : 200, {
-      "Content-Type": "text/html",
+      "Content-Type": path.startsWith("/v1/")
+        ? "application/json"
+        : "text/html",
     });
     res.end(body);
   });
@@ -308,6 +310,42 @@ it("ingest_rejects_replacement_of_bytes_at_a_pinned_digest", async () => {
     .toThrow(/Immutable history/);
   reopen();
   expect(ingest.detail(detail.id).raw).toBe(advisory);
+});
+
+it("replays the original search result alongside a successful page read", async () => {
+  const url = origin + "/advisory";
+  const query = "fixture advisory";
+  const result = { url, title: "Search title", description: "Fixture snippet" };
+  pages.set("/v1/search", JSON.stringify({ results: [result] }));
+  pages.set(
+    "/v1/web/scrape",
+    JSON.stringify({
+      url,
+      metadata: { title: "Page title" },
+      markdown: { success: true, data: "Fixture page text" },
+    }),
+  );
+  const version = save({
+    id: "search",
+    kind: "search",
+    queries: [query],
+    results: 1,
+    read: 1,
+    account: false,
+    exclude: [],
+  });
+  const run = ingest.start(version, ["search"], false, crypto.randomUUID());
+  await drive(run);
+  reopen();
+  expect(ingest.run(run).status).toBe("complete");
+  const docs = ingest.documents(run).map(({ id }) => ingest.detail(id));
+  expect(docs).toMatchObject([
+    { kind: "result", url, title: result.title, text: result.description },
+    { kind: "page", url, title: "Page title", raw: "Fixture page text" },
+  ]);
+  expect(JSON.parse(docs[0].raw)).toMatchObject({ ...result, query });
+  expect(docs[0].receipt).toEqual({ tool: "context.dev", query });
+  expect(requests).toEqual(["/v1/search", "/v1/web/scrape"]);
 });
 
 it("corpus_same_url_distinct_items keeps a page alongside the original result", () => {
