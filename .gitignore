@@ -1,0 +1,12 @@
+node_modules/
+.next/
+.studio/
+*.sqlite*
+next-env.d.ts
+*.tsbuildinfo
+test-results/
+playwright-report/
+.env*
+*.log
+*.zip
+*.bundle
