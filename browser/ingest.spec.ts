@@ -2,7 +2,12 @@ import { expect, test, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { open } from "../lib/ingest/collect";
-import { initialPlan, newSource, type IngestRun } from "../lib/ingest/plan";
+import {
+  initialPlan,
+  newSource,
+  type IngestRun,
+  type Plan,
+} from "../lib/ingest/plan";
 
 test.use({ screenshot: "off" });
 
@@ -85,6 +90,85 @@ test("website scope needs a starting address within the allowed path", async ({
     await expect(button(page, name)).toBeEnabled();
 });
 
+async function mockHistory(page: Page, config: Plan, run: IngestRun) {
+  const writes: unknown[] = [];
+  await page.route("**/api/ingest", (route) => {
+    const body = route.request().postDataJSON();
+    if (body.op === "index")
+      return route.fulfill({
+        json: {
+          versions: [
+            {
+              id: run.version,
+              name: config.name,
+              revision: run.revision,
+              config,
+            },
+          ],
+          runs: [run],
+          fixture: true,
+        },
+      });
+    if (body.op === "events") return route.fulfill({ json: [] });
+    if (body.op === "evidence")
+      return route.fulfill({
+        json: { firms: [], companies: [], documents: [] },
+      });
+    writes.push(body);
+    return route.fulfill({ json: {} });
+  });
+  await page.goto("/ingest");
+  return writes;
+}
+
+test("paused controls allow only keyless work after registry completion", async ({
+  page,
+}) => {
+  const config = initialPlan();
+  config.sources.push(newSource("registry", []));
+  const run: IngestRun = {
+    id: 7,
+    version: 1,
+    name: config.name,
+    revision: 1,
+    status: "paused",
+    epoch: 3,
+    created: "2026-01-01T00:00:00Z",
+    documents: 0,
+    branches: config.sources.map((source) => ({
+      run: 7,
+      source: source.id,
+      requests: 0,
+      state: open(source),
+    })),
+  };
+  const writes = await mockHistory(page, config, run);
+  await expect(button(page, "Stop")).toBeEnabled();
+  for (const name of ["Step", "Resume"])
+    await expect(button(page, name)).toBeDisabled();
+
+  const registry = run.branches[1];
+  registry.requests = 1;
+  registry.state = {
+    ...registry.state,
+    status: "complete",
+    sector: 1,
+    total: 0,
+  };
+  await page.reload();
+  await expect(page.getByLabel("registry1 coverage")).toContainText("complete");
+  for (const name of ["Step", "Resume"]) {
+    await expect(button(page, name)).toBeEnabled();
+    await button(page, name).click();
+  }
+  await expect
+    .poll(() => writes)
+    .toEqual([
+      { op: "control", run: 7, epoch: 3, action: "step" },
+      { op: "control", run: 7, epoch: 3, action: "resume" },
+    ]);
+});
+
 test("coverage_truth · incomplete history keeps gaps and paid sources disabled", async ({
   page,
 }) => {
@@ -125,26 +209,7 @@ test("coverage_truth · incomplete history keeps gaps and paid sources disabled"
     usd: 0.4,
     remote: { submitted: true, polls: 0 },
   });
-  const writes: string[] = [];
-  await page.route("**/api/ingest", (route) => {
-    const { op } = route.request().postDataJSON();
-    if (op === "index")
-      return route.fulfill({
-        json: {
-          versions: [{ id: 1, name: config.name, revision: 1, config }],
-          runs: [run],
-          fixture: true,
-        },
-      });
-    if (op === "events") return route.fulfill({ json: [] });
-    if (op === "evidence")
-      return route.fulfill({
-        json: { firms: [], companies: [], documents: [] },
-      });
-    writes.push(op);
-    return route.abort();
-  });
-  await page.goto("/ingest");
+  const writes = await mockHistory(page, config, run);
   await expect(page.getByText(/4 of 4 sources incomplete/)).toBeVisible();
   await expect(page.getByText("Source unavailable")).toBeVisible();
   await expect(
