@@ -220,9 +220,15 @@ export class EvalRegistry {
     const actor = this.operator();
     const baseline = execution.parse(base),
       challenger = execution.parse(candidate);
-    const shadowKey = digest([suiteKey, challenger.versionId]);
-    const key = stage === "shadow" ? shadowKey : suiteKey;
     return this.write(() => {
+      // Shadows written before comparator pinning still bind their original pair.
+      const legacyKey = digest([suiteKey, challenger.versionId]);
+      const legacy = this.read<Review>("shadow", legacyKey);
+      const shadowKey =
+        legacy?.baseline.versionId === baseline.versionId
+          ? legacyKey
+          : digest([suiteKey, challenger.versionId, baseline.versionId]);
+      const key = stage === "shadow" ? shadowKey : suiteKey;
       const existing = this.read<Review>(stage, key);
       if (existing) {
         if (
