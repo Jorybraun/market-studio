@@ -39,4 +39,10 @@ Local CSV and read-only questions work without AI. Eve is not connected. Compani
 
 Use Node 24, `npm ci --ignore-scripts` and `npx playwright install chromium`. Stop the interactive server before rebuilding. Run `npm run quality` for Prettier, ESLint (no warnings), TypeScript, Vitest, the production build and offline Playwright tests. Use `npm run format` to fix formatting and `npm run lint` for lint diagnostics. Run `npm audit` separately.
 
-Playwright uses a separate database under .studio/tests and port 4189. It clears the registry key. Screenshots go under test-results. Leave STUDIO_LIVE_CONTEXT unset for offline verification. The GitHub Actions job is named **Market Studio quality**; require this check in the main branch ruleset to block merges on failure.
+To match CI, include the loopback acquisition fixture. Without it, Playwright skips the search, page-read and retry journey. Leave `STUDIO_LIVE_CONTEXT` unset.
+
+```sh
+STUDIO_FIXTURE_ORIGIN=http://127.0.0.1:4197 npm run quality
+```
+
+Playwright uses a separate database under .studio/tests and port 4189. It clears the registry key. Screenshots go under test-results. The GitHub Actions job is named **Market Studio quality**; require this check in the main branch ruleset to block merges on failure.
