@@ -113,7 +113,7 @@ function counts(rows: { coverage: Coverage }[]) {
   };
 }
 
-function branchGap(state: State) {
+function branchGap(state: State, requests: number) {
   if (state.issue) return state.issue;
   if (state.queue.length || state.missed.length || state.results?.length)
     return "Outstanding pages";
@@ -128,6 +128,9 @@ function branchGap(state: State) {
     return "Missing reported total";
   if (state.total !== undefined && state.total !== state.fetched)
     return "Reported total differs from fetched count";
+  // Registry checkpoints count rows, so overlapping pages can still match the total.
+  if (state.sector === 1 && requests !== 1)
+    return "Registry pagination unverified";
   if (!state.fetched && state.total === undefined)
     return "No exhaustion receipt";
   return null;
@@ -137,7 +140,7 @@ function branchGap(state: State) {
 export function summarizeCoverage(run: IngestRun) {
   const sources = run.branches.map(({ run: id, source, requests, state }) => {
     if (id !== run.id) throw Error("Branch belongs to another run");
-    const gap = branchGap(state);
+    const gap = branchGap(state, requests);
     let coverage: Coverage;
     switch (state.status) {
       case "open":
