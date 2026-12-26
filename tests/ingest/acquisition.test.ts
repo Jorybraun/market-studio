@@ -144,8 +144,7 @@ describe("acquisition controls", () => {
     try {
       const ingest = new Ingest(store),
         plan = fixturePlan();
-      const site = newSource("website", []);
-      if (site.kind !== "website") throw Error("Expected website");
+      const site = plan.sources.find((s) => s.kind === "website")!;
       plan.sources = [site];
       const run = ingest.start(
         ingest.save(plan, 0),
