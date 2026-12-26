@@ -441,16 +441,19 @@ test("without a model a validated profile can be saved without inventing ideas",
   }
 });
 test("suggest industries from the offering without creating sources or grants", async () => {
-  const company = "We automate document checks for UK businesses.";
-  const ideas = ["Customs brokers", "UK Banks", "Insurers"].map((industry) => ({
-    industry,
-    jobTitle: "Case officer",
-    task: "check incoming documents",
-    source: "careers",
-    clue: "incoming documents",
-    why: "Automation could flag missing forms.",
-    existingSolution: "automated document validation",
-  }));
+  const company =
+    "We are a UK seller automating document checks for US businesses.";
+  const ideas = ["US Customs brokers", "US Banks", "US Insurers"].map(
+    (industry) => ({
+      industry,
+      jobTitle: "Case officer",
+      task: "check incoming documents",
+      source: "careers",
+      clue: "incoming documents",
+      why: "Automation could flag missing forms.",
+      existingSolution: "automated document validation",
+    }),
+  );
   const generate = vi.fn(async () => ({ ideas }));
   const suggestions = await suggestIndustries(company, generate);
   expect(generate).toHaveBeenCalledWith(company);
@@ -460,8 +463,8 @@ test("suggest industries from the offering without creating sources or grants", 
       kind: "search",
       account: false,
       queries: [
-        "UK Customs brokers incoming documents careers",
-        "UK Customs brokers automated document validation",
+        "US Customs brokers incoming documents careers",
+        "US Customs brokers automated document validation",
       ],
     },
   ]);
@@ -469,15 +472,19 @@ test("suggest industries from the offering without creating sources or grants", 
   expect(result.brief.reviewQuestion).toContain("Case officer");
   expect(result.limits.paidCalls).toBe(0);
   expect(suggestions.map((i) => i.industry)).toEqual([
-    "UK Customs brokers",
-    "UK Banks",
-    "UK Insurers",
+    "US Customs brokers",
+    "US Banks",
+    "US Insurers",
   ]);
   for (const output of [
     { ideas: ideas.slice(1) },
     { ideas, allowed: ["search1"] },
     {
-      ideas: [ideas[0], ideas[1], { ...ideas[2], industry: "customs BROKERS" }],
+      ideas: [
+        ideas[0],
+        ideas[1],
+        { ...ideas[2], industry: "us customs BROKERS" },
+      ],
     },
     ...[
       { why: "Visit https://outside.example" },
