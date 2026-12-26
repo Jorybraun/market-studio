@@ -810,17 +810,6 @@ td button {
 .company .chooser svg {
   flex-shrink: 0;
 }
-.empty:has(.company) {
-  overflow: auto;
-  place-content: safe center;
-  padding-block: 16px;
-}
-.goal label {
-  font-size: clamp(21px, 3vw, 27px);
-  letter-spacing: -0.04em;
-  font-weight: 600;
-  margin: 12px 0;
-}
 .goal textarea {
   width: 100%;
   font-size: 16px;
@@ -1083,9 +1072,7 @@ td button {
     font-size: 12px;
     gap: 4px;
   }
-  .work:has(.study-canvas) {
-    display: block;
-  }
+
   .workflow-viewport {
     display: none;
   }
@@ -1096,9 +1083,6 @@ td button {
   }
   .study-canvas .ordered {
     background: none;
-    overflow: visible;
-  }
-  .study-review {
     overflow: visible;
   }
 }
@@ -1119,5 +1103,304 @@ td button {
   }
   .canvas-topbar .canvas-actions > button svg:first-child {
     display: none;
+  }
+}
+
+.acquisition {
+  font-family: var(--font-geist-sans), sans-serif;
+  --dot: #dedfe2;
+}
+.acquisition[data-theme="dark"] {
+  --dot: #363639;
+}
+.acquisition :is(.micro, .pill, .top, .nodefoot, .eyebrow) {
+  font-family: var(--font-geist-mono), monospace;
+}
+.acquisition .mast,
+.acquisition .runbar {
+  padding: 10px 20px;
+  gap: 10px;
+  min-height: 55px;
+}
+.acquisition .runbar strong {
+  letter-spacing: -0.045em;
+}
+.acquisition .mast button {
+  width: 34px;
+  padding: 0;
+}
+.acquisition .mast .card-picker :is(button, a) {
+  width: 100%;
+  padding: 9px 12px;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  text-decoration: none;
+  border-radius: 6px;
+}
+.card-picker a:hover {
+  background: var(--tint);
+}
+.workspace-path {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  color: var(--muted);
+}
+.acquisition .quiet {
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
+}
+.acquisition .quiet:hover {
+  background: var(--tint);
+  color: var(--ink);
+}
+.acquisition .planner-status {
+  font: 12px/1.45 var(--font-geist-sans);
+}
+.study-canvas .node {
+  box-shadow: 0 2px 4px #00000008;
+  cursor: pointer;
+  border-color: color-mix(in srgb, var(--ink) 14%, transparent);
+}
+.study-canvas .node:hover {
+  border-color: var(--edge);
+}
+.study-canvas .node.selected {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--line);
+}
+.study-canvas .nodefoot {
+  justify-content: flex-start;
+  padding-inline: 13px;
+}
+.study-canvas .tools .pill {
+  font: 12px/1.37 var(--font-geist-sans);
+}
+.study-canvas .top {
+  letter-spacing: 0.015em;
+}
+.study-canvas .canvas-pill,
+.study-canvas .canvas-badge {
+  border-radius: 7px;
+  font: 11px var(--font-geist-mono);
+}
+.study-canvas .canvas-badge {
+  border: none;
+  background: transparent;
+}
+.study-review:has(.eve) {
+  padding: 0;
+}
+.eve {
+  display: flex;
+  flex-direction: column;
+  min-height: min(450px, 100%);
+  height: 100%;
+  font-size: 14px;
+}
+.eve-heading {
+  padding: 16px 18px;
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.eve-heading div div {
+  color: var(--muted);
+  font-size: 12px;
+}
+.eve button {
+  font-size: 12px;
+  letter-spacing: -0.01em;
+}
+.thread {
+  flex: 1;
+  min-height: 128px;
+  overflow: hidden;
+}
+.turns {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 22px 18px;
+  line-height: 1.55;
+}
+.message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.is-user {
+  align-self: flex-end;
+  max-width: 92%;
+  padding: 10px 14px;
+  background: var(--tint);
+  border-radius: 15px 15px 4px;
+}
+.is-assistant {
+  max-width: 98%;
+}
+.is-assistant h2 {
+  font-size: 18px;
+  line-height: 1.25;
+  letter-spacing: -0.04em;
+  margin: 0 0 8px;
+}
+.suggestions {
+  display: grid;
+  gap: 7px;
+}
+.suggestions button {
+  text-align: left;
+  justify-content: space-between;
+  padding: 10px 12px;
+  font-weight: 450;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.suggestions svg {
+  flex: none;
+  color: var(--muted);
+}
+.compose {
+  padding: 12px 16px 16px;
+  display: grid;
+  gap: 10px;
+}
+.compose small {
+  font: 11.5px/1.45 var(--font-geist-sans);
+  color: var(--muted);
+}
+.context-tools {
+  gap: 6px;
+}
+.context-tools button,
+.context-card {
+  min-height: 30px;
+  padding: 5px 8px;
+}
+.prompt {
+  border-radius: 15px;
+  border: 1px solid color-mix(in srgb, var(--ink) 17%, transparent);
+  padding: 9px;
+  box-shadow: 0 2px 5px #00000008;
+}
+.prompt:focus-within {
+  border-color: var(--edge);
+  box-shadow: 0 0 0 3px var(--tint);
+}
+.prompt textarea {
+  width: 100%;
+  font: 14px/1.5 var(--font-geist-sans);
+  padding: 3px 5px;
+  resize: none;
+  border: none;
+  outline: none;
+  background: transparent;
+}
+.prompt .model-choice {
+  flex: 1;
+}
+.prompt .model-choice span {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.prompt select {
+  background: var(--tint);
+  border: none;
+  font-size: 12px;
+  min-height: 31px;
+  font-weight: 500;
+  padding-inline: 6px;
+}
+.study-review .compose .primary {
+  width: auto;
+  margin: 0;
+}
+.study-review .prompt button.primary {
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 50%;
+}
+@media (max-width: 820px) {
+  .acquisition .mast,
+  .acquisition .runbar {
+    padding: 8px 12px;
+    gap: 6px;
+    min-height: 0;
+  }
+  .acquisition .mast strong {
+    display: inline;
+    font-size: 13px;
+  }
+  .acquisition .mast select {
+    min-width: 0;
+    max-width: 180px;
+  }
+  .workspace-path,
+  .study-canvas .canvas-badge {
+    display: none;
+  }
+  .acquisition .planner-status {
+    width: 100%;
+    font-size: 11px;
+  }
+  .acquisition .workflow-actions {
+    flex-basis: auto;
+  }
+  .work:has(.study-canvas) {
+    display: flex;
+    overflow: auto;
+  }
+  .work:has(.study-canvas) aside {
+    flex: 1 0 370px;
+    min-height: 0;
+    overflow: auto;
+  }
+  .work .study-canvas {
+    flex: none;
+  }
+  .study-canvas .ordered {
+    flex-direction: row;
+    overflow: auto;
+    scroll-snap-type: x proximity;
+    padding: 8px 12px 12px;
+  }
+  .study-canvas .ordered button {
+    flex: 0 0 164px;
+    scroll-snap-align: center;
+    min-height: 64px;
+    padding: 10px;
+    gap: 4px 8px;
+    align-content: center;
+  }
+  .study-canvas .ordered small {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .eve-heading {
+    padding: 10px 14px;
+  }
+  .turns {
+    padding: 14px;
+    gap: 12px;
+  }
+  .compose {
+    gap: 7px;
+    padding: 8px 12px;
+  }
+  .prompt textarea {
+    font-size: 16px;
+    height: 60px;
+  }
+  .prompt select {
+    font-size: 13px;
   }
 }

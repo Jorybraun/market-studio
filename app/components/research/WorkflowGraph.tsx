@@ -1,9 +1,7 @@
 import {
-  Background,
   Controls,
   MarkerType,
   Position,
-  ReactFlow,
   useReactFlow,
   useStore,
   type Viewport,
@@ -18,6 +16,7 @@ import {
   Search,
   Sparkles,
 } from "lucide-react";
+import { Canvas } from "../ai-elements/canvas";
 import { nodeTypes } from "../../flow";
 import { activeStages, GTM_STAGE_ORDER } from "../../../lib/ingest/ops";
 import {
@@ -103,6 +102,11 @@ export function WorkflowGraph({
   const frame = useRef<HTMLDivElement>(null);
   const viewport = useRef<() => Viewport>(null);
   const menu = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const selected = strip.current?.querySelector('[aria-pressed="true"]');
+    selected?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [selection]);
   const { brief, sources } = config;
   const status = drafting ? "Drafting" : dirty ? "Draft" : "Idle";
   const stages = activeStages(config);
@@ -408,7 +412,7 @@ export function WorkflowGraph({
           )}
         </div>
       </div>
-      <div className="ordered">
+      <div className="ordered" ref={strip}>
         {nodes.map(({ data }) => (
           <button
             key={data.id}
@@ -422,7 +426,11 @@ export function WorkflowGraph({
         ))}
       </div>
       <div className="workflow-viewport" ref={frame}>
-        <ReactFlow
+        <Canvas
+          panOnDrag
+          panOnScroll={false}
+          selectionOnDrag={false}
+          fitViewOptions={fit}
           key={sources.length + "-" + stages.map((s) => s.id).join(",")}
           nodes={nodes}
           edges={edges}
@@ -481,8 +489,7 @@ export function WorkflowGraph({
             fitViewOptions={fit}
             showInteractive={false}
           />
-          <Background gap={19} size={1.2} color="var(--dot)" />
-        </ReactFlow>
+        </Canvas>
       </div>
       <div className="canvas-badge">
         <Lock size={12} /> No searches until approved

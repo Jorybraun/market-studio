@@ -21,6 +21,7 @@ async function newSearch(page: Page, name: string) {
   await page.goto("/ingest");
   await expect(history(page)).toBeEnabled();
   await history(page).selectOption("0");
+  await button(page, "Workflow options").click();
   await button(page, "Set up manually").click();
   await page
     .getByLabel("Market question")
@@ -689,17 +690,16 @@ test("one goal builds editable cards and requires approval before packet review"
       if (r.url().endsWith("/api/ingest")) ops.push(r.postDataJSON().op);
     });
     await page.goto("/");
-    await expect(page.getByLabel("Saved workflows")).toBeEnabled();
-    if (!(await button(page, "Build workflow").count()))
-      await page.getByLabel("Saved workflows").selectOption("0");
+    await expect(history(page)).toBeEnabled();
     const input = page.getByLabel("Your company website or research goal");
     await expect(page.getByRole("textbox")).toHaveCount(1);
     await page.screenshot({ path: info.outputPath("goal.png") });
     await input.fill(
       "Find UK freight forwarders who manually process customs documents",
     );
-    await button(page, "Build workflow").click();
-    await expect(button(page, "Save workflow")).toBeVisible({ timeout: 55000 });
+    await button(page, "Send message").click();
+    await button(page, "Review sources").click({ timeout: 55000 });
+    await expect(button(page, "Save workflow")).toBeVisible();
     await expect(page.getByText("M&A target research")).toHaveCount(0);
     await expect(page.getByRole("textbox")).toHaveCount(0);
     await expect(page.locator(".react-flow__node")).toHaveCount(6);
@@ -733,7 +733,7 @@ test("one goal builds editable cards and requires approval before packet review"
     await expect(button(page, "Run approved sources")).toBeDisabled();
     expect(calls).toEqual([]);
     expect(ops.filter((op) => op !== "index")).toEqual([
-      "propose",
+      "converse",
       "save",
       "save",
     ]);
@@ -769,7 +769,7 @@ test("one goal builds editable cards and requires approval before packet review"
       "Verify who reviews the declarations.",
     );
     expect(calls).toEqual(["UK customs brokerage", proposed[1], url]);
-    expect(ops.filter((op) => op === "propose")).toHaveLength(1);
+    expect(ops.filter((op) => op === "converse")).toHaveLength(1);
   } finally {
     server.closeAllConnections();
     server.close();
@@ -960,13 +960,15 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
         },
       });
     if (data.op === "industries") return route.fulfill({ json: [] });
-    if (data.op !== "propose") return route.abort();
+    if (data.op !== "converse") return route.abort();
     const draft = initialPlan();
     draft.brief.planner = "vercel-ai-gateway";
     draft.brief.plannerModel = data.model || luna;
-    draft.brief.question = data.goal;
+    draft.brief.question = data.message;
     draft.stages = defaultGtmStages(data.model);
-    return route.fulfill({ json: draft });
+    return route.fulfill({
+      json: { draft, reply: "Review these sources.", actions: [] },
+    });
   });
   await page.setViewportSize({ width: 1024, height: 803 });
   await page.goto("/ingest?new");
@@ -1004,7 +1006,16 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
   await expect(page.locator("#goal")).toHaveValue(
     "Find fictional UK banks reviewing company documents",
   );
-  await button(page, "Build workflow").click();
+  await button(page, "Send message").click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    "replace",
+  );
+  await page.goto("/");
+  await model.selectOption(sol);
+  await page
+    .locator("#goal")
+    .fill("Find fictional UK banks reviewing company documents");
+  await button(page, "Send message").click();
   await expect(status).toContainText("Drafted by Vercel AI Gateway · " + sol);
   await page.locator('.react-flow__node[data-id="source-planner"]').click();
   await expect(model).toHaveValue(sol);
@@ -1021,33 +1032,18 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
-  await button(page, "Build workflow").click();
-  await expect(status).toContainText("Drafted by Vercel AI Gateway · " + luna);
-  expect(requests.map(({ op, model }) => [op, model])).toEqual([
-    ["index", undefined],
-    ["industries", sol],
-    ["propose", sol],
-    ["propose", undefined],
-  ]);
-  await page.route("**/api", (route) =>
-    route.fulfill({
-      json: {
-        versions: [],
-        runs: [],
-        connected: false,
-        planner: { kind: "vercel-ai-gateway", model: luna },
-      },
-    }),
-  );
+  expect(
+    requests.filter((r) => r.op === "converse").map((r) => r.model),
+  ).toEqual([sol, sol]);
   await page.goto("/");
   await expect(model.locator("option:checked")).toContainText(luna);
   await model.selectOption(sol);
   await page
     .getByLabel("What should we research?")
     .fill("Find fictional UK trade banks");
-  await button(page, "Build workflow").click();
+  await button(page, "Send message").click();
   await expect(status).toContainText("Drafted by Vercel AI Gateway · " + sol);
-  expect(requests.at(-1)).toMatchObject({ op: "propose", model: sol });
+  expect(requests.at(-1)).toMatchObject({ op: "converse", model: sol });
 });
 
 test("rejected goal stays editable without saving or starting a search", async ({
@@ -1056,7 +1052,7 @@ test("rejected goal stays editable without saving or starting a search", async (
   await page.goto("/ingest?new");
   const input = page.getByLabel("Your company website or research goal");
   await input.fill("Get personal emails for company directors");
-  await button(page, "Build workflow").click();
+  await button(page, "Send message").click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText(
     "public company activities",
   );
@@ -1232,4 +1228,114 @@ test("box-selected cards move together before release", async ({ page }) => {
   await page.mouse.up();
   expect(await first.boundingBox()).toEqual(left);
   expect(await second.boundingBox()).toEqual(right);
+});
+
+test("Eve asks, edits the shared canvas, opens a card and undoes without losing manual queries", async ({
+  page,
+}, info) => {
+  const ops: string[] = [];
+  const turns: {
+    message: string;
+    history: { text: string }[];
+    canvas: string;
+  }[] = [];
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "studio:company:v1",
+      JSON.stringify({
+        site: "fictional.example",
+        description: "We automate customs document checks.",
+      }),
+    ),
+  );
+  await page.route("**/api/ingest", (route) => {
+    const req = route.request().postDataJSON();
+    ops.push(req.op);
+    if (req.op === "index")
+      return route.fulfill({
+        json: {
+          versions: [],
+          runs: [],
+          fixture: false,
+          planner: { kind: "vercel-ai-gateway", model: "openai/gpt-6-luna" },
+        },
+      });
+    if (req.op !== "converse") return route.abort();
+    turns.push(req);
+    const replies = [
+      { reply: "Which region should we test?", actions: [] },
+      {
+        reply:
+          "I added a qualification rule. A manual review step alone is not proof of demand.",
+        actions: [
+          { action: "add", target: "qualification", values: [] },
+          {
+            action: "objective",
+            target: "qualification",
+            values: ["Look for explicit document reviews in UK freight firms."],
+          },
+        ],
+      },
+      {
+        reply: "Here is the search you edited.",
+        actions: [{ action: "open", target: "search1", values: [] }],
+      },
+      {
+        reply: "Removed the qualification step.",
+        actions: [{ action: "remove", target: "qualification", values: [] }],
+      },
+    ];
+    return route.fulfill({ json: replies[turns.length - 1] });
+  });
+  await page.setViewportSize({ width: 870, height: 783 });
+  await page.goto("/");
+  const send = async (text: string) => {
+    await page.locator("#goal").fill(text);
+    await page.locator("#goal").press("Enter");
+  };
+  await expect(button(page, "Edit company")).toBeVisible();
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+  await page.screenshot({ path: info.outputPath("home.png") });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await send("I want to study customs brokers");
+  await expect(page.getByText("Which region should we test?")).toBeVisible();
+  await page.locator('[data-id="search1"]').click();
+  const queries = page.getByLabel(/Search queries/);
+  await queries.fill("manual customs checks\nautomated customs clearance");
+  await button(page, "Ask Eve").click();
+  await send("UK. Add a qualification rule for manual reviews.");
+  const rule = page.locator('[data-id="qualification"]');
+  await expect(rule).toContainText("explicit document reviews");
+  expect(turns[1].history[1].text).toContain("Which region");
+  expect(JSON.parse(turns[1].canvas).sources[0].queries[0]).toBe(
+    "manual customs checks",
+  );
+  await page.screenshot({ path: info.outputPath("conversation.png") });
+  await button(page, "Undo").click();
+  await expect(rule).toHaveCount(0);
+  await send("Open my search");
+  await expect(queries).toHaveValue(
+    "manual customs checks\nautomated customs clearance",
+  );
+  await button(page, "Ask Eve").click();
+  await button(page, "Add card").click();
+  await page
+    .locator("#card-picker button")
+    .filter({ hasText: "Qualification rule" })
+    .click();
+  await button(page, "Ask Eve").click();
+  await send("Remove the qualification step");
+  await expect(rule).toHaveCount(0);
+  await button(page, "Undo").click();
+  await expect(rule).toHaveCount(1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator("#goal")).toBeInViewport();
+  await page.screenshot({ path: info.outputPath("chat-phone.png") });
+  expect(ops).toEqual([
+    "index",
+    "converse",
+    "converse",
+    "converse",
+    "converse",
+  ]);
 });

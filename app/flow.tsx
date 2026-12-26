@@ -8,7 +8,20 @@ import {
   type Viewport,
 } from "@xyflow/react";
 import { useState } from "react";
-import { Building2, GitBranch, Workflow, ShieldCheck } from "lucide-react";
+import {
+  ScanText,
+  Network,
+  FileCheck2,
+  Search,
+  Globe2,
+  BriefcaseBusiness,
+  Blocks,
+  ChartNoAxesCombined,
+  Building2,
+  GitBranch,
+  Workflow,
+  ShieldCheck,
+} from "lucide-react";
 import {
   titles,
   ordered,
@@ -18,6 +31,7 @@ import {
 } from "../lib/contracts";
 import type { Run } from "../lib/store";
 type TileData = {
+  id?: string;
   title: string;
   tag: string;
   input?: Position;
@@ -30,14 +44,29 @@ type TileData = {
   open: () => void;
 };
 function Tile({ data: d }: { data: TileData }) {
+  const cardIcons: Record<string, typeof Building2> = {
+    market: BriefcaseBusiness,
+    "source-planner": Blocks,
+    identity: Building2,
+    enrichment: Network,
+    criteria: ScanText,
+    qualification: GitBranch,
+    packet: FileCheck2,
+    outcome: ChartNoAxesCombined,
+  };
   const Icon =
-    d.tag === "Workflow"
-      ? Building2
-      : d.tag === "Review"
-        ? ShieldCheck
-        : d.tag === "Condition"
-          ? GitBranch
-          : Workflow;
+    (d.id && cardIcons[d.id]) ||
+    (d.tag === "Source"
+      ? d.id?.startsWith("search")
+        ? Search
+        : Globe2
+      : d.tag === "Workflow"
+        ? Building2
+        : d.tag === "Review"
+          ? ShieldCheck
+          : d.tag === "Condition"
+            ? GitBranch
+            : Workflow);
   return (
     <section
       className={
