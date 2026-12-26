@@ -217,7 +217,7 @@ export function applyCanvasActions(
           const updated = {
             ...source,
             seeds,
-            ...(!original.sources.some((s) => s.id === target)
+            ...(!source.seeds.some(Boolean)
               ? { pages: seeds.length, depth: 0 }
               : { pages: Math.max(seeds.length, source.pages) }),
           };

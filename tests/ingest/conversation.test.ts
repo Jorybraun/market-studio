@@ -119,6 +119,18 @@ it("supports clarification and a validated research draft from an answer", async
   ]);
   expect(plan.sources[1]).toMatchObject({ pages: 1, depth: 0 });
   expect(() => validateWorkflow(plan)).not.toThrow();
+  const empty = applyCanvasActions(turn.draft!, [
+    { action: "add", target: "website", values: [] },
+  ]).plan;
+  const reply = applyCanvasActions(empty, [
+    {
+      action: "websites",
+      target: "website1",
+      values: ["https://freight.example"],
+    },
+  ]);
+  expect(reply.plan).toEqual(plan);
+  expect(() => validateWorkflow(reply.plan)).not.toThrow();
 });
 it("only needs the new address to extend a website card without losing existing URLs", async () => {
   const first = "https://first.example/services";
