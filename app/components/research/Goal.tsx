@@ -136,6 +136,7 @@ export function Goal({
           <Workflow size={15} /> Eve /{" "}
           {draft ? "Your company" : "Possible markets"}
         </span>
+        {gateway && <GatewayModel {...gateway} disabled={locked} />}
         {draft ? (
           <>
             <label htmlFor="company">What does your company offer?</label>

@@ -979,11 +979,14 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
     .getByLabel("Your company website or research goal")
     .fill("Find fictional UK banks reviewing company documents");
   await page.screenshot({ path: info.outputPath("planner.png") });
-  await model.selectOption(sol);
   await button(page, "Describe my company").click();
   await page
     .getByLabel("What does your company offer?")
     .fill("We automate document intake for fictional firms.");
+  await model.selectOption(sol);
+  await expect(page.getByLabel("What does your company offer?")).toHaveValue(
+    "We automate document intake for fictional firms.",
+  );
   await button(page, "Save & suggest industries").click();
   await expect(model).toHaveValue(sol);
   await button(page, "Build workflow").click();
