@@ -998,7 +998,7 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
   await button(page, "Save & suggest industries").click();
   await expect(model).toHaveValue(sol);
   await button(page, "Add card").click();
-  await button(page, "Source planner").click();
+  await page.getByRole("button", { name: "Source planner" }).click();
   await expect(model).toHaveValue(sol);
   await button(page, "Ask Eve").click();
   await expect(page.locator("#goal")).toHaveValue(
