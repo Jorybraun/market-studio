@@ -2,6 +2,7 @@ import { z } from "zod";
 import { definition } from "../../lib/contracts";
 import { answer } from "../../lib/store";
 import { store, wake } from "../../lib/worker";
+import { guarded } from "./guard";
 const id = z.int().positive(),
   text = z.string().max(12_000_000),
   grant = z.boolean();
@@ -64,14 +65,7 @@ const request = z.discriminatedUnion("op", [
   }),
 ]);
 export async function POST(req: Request) {
-  const host = req.headers.get("host") ?? "";
-  if (
-    !/^(127\.0\.0\.1|localhost):\d+$/.test(host) ||
-    req.headers.get("origin") !== "http://" + host ||
-    req.headers.get("content-type") !== "application/json" ||
-    Number(req.headers.get("content-length") ?? Infinity) > 25000000
-  )
-    return new Response(null, { status: 403 });
+  if (!guarded(req, 25000000)) return new Response(null, { status: 403 });
   try {
     const parsed = request.safeParse(await req.json());
     if (!parsed.success)

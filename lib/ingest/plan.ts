@@ -1,0 +1,338 @@
+import { z } from "zod";
+import { industries } from "../contracts";
+const name = z.string().trim().min(1).max(80);
+const id = z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/);
+export function webUrl(value: string) {
+  if (!URL.canParse(value)) return null;
+  const u = new URL(value);
+  return /^https?:$/.test(u.protocol) && !u.username && !u.password ? u : null;
+}
+const common = new Set(
+  "and the for with from that this are was were has have who which into our your their they you its not all any can will per via out over than".split(
+    " ",
+  ),
+);
+export const stem = (v: string) =>
+  v.length > 5 ? v.replace(/(?:ingly|edly|ings?|ed|ly|es|s)$/, "") : v;
+export const keywords = (v: string) => [
+  ...new Set(
+    (v.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? [])
+      .filter((t) => !common.has(t))
+      .map(stem),
+  ),
+];
+const website = z.strictObject({
+  id,
+  kind: z.literal("website"),
+  seeds: z
+    .array(
+      z
+        .string()
+        .max(500)
+        .refine((v) => !!webUrl(v), "Use a full http or https address"),
+    )
+    .min(1, "Add at least one website address")
+    .max(5),
+  path: z.string().regex(/^\/[^?#\s]*$/, "Start the path with /"),
+  pages: z.int().min(1).max(50),
+  depth: z.int().min(0).max(3),
+});
+const phrase = z
+  .string()
+  .trim()
+  .min(3)
+  .max(120)
+  .refine((v) => keywords(v).length > 0, "Use a more specific clue");
+const search = z.strictObject({
+  id,
+  kind: z.literal("search"),
+  queries: z.array(z.string().trim().min(3).max(200)).max(8),
+  results: z.int().min(1).max(10),
+  read: z.int().min(0).max(40),
+  exclude: z.array(z.string().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/)).max(30),
+  account: z.boolean(),
+});
+const monid = z.strictObject({
+  id,
+  kind: z.literal("monid"),
+  provider: z.string().regex(/^[a-z0-9_-]{1,40}$/, "Add a Monid provider"),
+  endpoint: z
+    .string()
+    .regex(/^\/[\w./-]{1,200}$/, "Start the Monid tool path with /"),
+  input: z
+    .string()
+    .max(5000)
+    .refine((v) => {
+      try {
+        const x = JSON.parse(v);
+        return !!x && typeof x === "object" && !Array.isArray(x);
+      } catch {
+        return false;
+      }
+    }, "Tool input must be a JSON object"),
+  records: z.int().min(1).max(100),
+  maxUsd: z.number().min(0).max(5),
+});
+const registry = z.strictObject({
+  id,
+  kind: z.literal("registry"),
+  sic: z
+    .array(z.string().refine((v) => Object.hasOwn(industries, v)))
+    .min(1, "Choose an industry")
+    .max(12)
+    .refine((v) => new Set(v).size === v.length),
+  status: z.enum(["active", "dissolved", "liquidation"]),
+  records: z.int().min(1).max(1000),
+});
+export type Finding = Mention & {
+  document: number;
+  url: string;
+  title: string;
+};
+export type Firm = {
+  site: string;
+  documents: number;
+  numbers: string[];
+  support: Finding[];
+  against: Finding[];
+};
+export const plan = z.strictObject({
+  schemaVersion: z.literal(1),
+  kind: z.literal("ingestion"),
+  revision: z.int().positive(),
+  name,
+  brief: z.strictObject({
+    question: z
+      .string()
+      .trim()
+      .min(1, "Describe the workflow problem")
+      .max(500),
+    geography: z.enum(["GB", "any"]),
+    clues: z.array(phrase).min(1, "Add at least one clue").max(12),
+    against: z.array(phrase).max(12),
+  }),
+  sources: z
+    .array(z.discriminatedUnion("kind", [search, website, registry, monid]))
+    .min(1, "Add a source")
+    .max(8)
+    .refine(
+      (v) => new Set(v.map((s) => s.id)).size === v.length,
+      "Duplicate source",
+    ),
+  limits: z.strictObject({
+    attempts: z.int().min(1).max(3),
+    paidCalls: z.literal(0),
+  }),
+});
+export type Plan = z.infer<typeof plan>;
+export type Source = Plan["sources"][number];
+export type Kind = Source["kind"];
+export const connectors: Record<
+  Kind,
+  { title: string; access: string; revision: number }
+> = {
+  website: {
+    title: "Website",
+    access: "Public pages, within the sites you name",
+    revision: 1,
+  },
+  search: {
+    title: "Web search",
+    access: "context.dev · finds pages, then reads them",
+    revision: 1,
+  },
+  monid: {
+    title: "Monid tool",
+    access: "LinkedIn, social, jobs and company tools · priced per run",
+    revision: 1,
+  },
+  registry: {
+    title: "Companies House",
+    access: "Official company register, API key",
+    revision: 1,
+  },
+};
+export function newSource(kind: Kind, taken: string[]): Source {
+  let n = 1;
+  while (taken.includes(kind + n)) n++;
+  const id = kind + n;
+  if (kind === "website")
+    return { id, kind, seeds: [], path: "/", pages: 10, depth: 1 };
+  if (kind === "search")
+    return {
+      id,
+      kind,
+      queries: [],
+      results: 10,
+      read: 10,
+      exclude: ["linkedin.com", "facebook.com", "instagram.com", "x.com"],
+      account: false,
+    };
+  if (kind === "monid")
+    return {
+      id,
+      kind,
+      provider: "litescrape",
+      endpoint: "/linkedin/jobs",
+      input: "{}",
+      records: 25,
+      maxUsd: 0,
+    };
+  return { id, kind, sic: ["64191"], status: "active", records: 100 };
+}
+export const initialPlan = (): Plan => {
+  const search = newSource("search", []) as Extract<Source, { kind: "search" }>;
+  return {
+    schemaVersion: 1,
+    kind: "ingestion",
+    revision: 1,
+    name: "M&A target research",
+    brief: {
+      question:
+        "UK M&A advisers that may spend significant analyst time finding acquisition targets",
+      geography: "GB",
+      clues: [
+        "identify acquisition targets",
+        "build target lists",
+        "analysts do the research",
+        "market research",
+        "approach business owners",
+      ],
+      against: ["AI-driven market research", "automated deal sourcing"],
+    },
+    sources: [
+      {
+        ...search,
+        queries: [
+          "UK acquisition search advisory identify off-market targets",
+          "UK M&A adviser analysts target research buy-side",
+        ],
+        results: 5,
+        read: 8,
+      },
+    ],
+    limits: { attempts: 2, paidCalls: 0 },
+  };
+};
+export const searchQueries = (
+  p: Pick<Plan, "brief">,
+  s: Extract<Source, { kind: "search" }>,
+) =>
+  s.queries.length
+    ? s.queries
+    : p.brief.clues
+        .slice(0, 8)
+        .map((c) => c + (p.brief.geography === "GB" ? " UK" : ""));
+export type SourceStatus =
+  | "open"
+  | "complete"
+  | "limited"
+  | "failed"
+  | "disconnected"
+  | "not allowed";
+export type Lead = {
+  url: string;
+  title: string;
+  description: string;
+  published: string | null;
+  query: string;
+};
+type SearchMiss = { reason: string } & ({ query: string } | { lead: Lead });
+export type State = {
+  status: SourceStatus;
+  issue?: string;
+  queue: { url: string; depth: number }[];
+  seen: string[];
+  done: string[];
+  missed: { url: string; depth: number; reason?: string }[];
+  skipped: Record<string, number>;
+  robots: Record<string, string>;
+  outside: number;
+  deeper: number;
+  fetched: number;
+  cursor: number;
+  sector: number;
+  results?: Lead[];
+  missedSearch?: SearchMiss[];
+  retrySearch?: SearchMiss[];
+  reads?: Record<string, number>;
+  remote?: { submitted: boolean; runId?: string; polls: number };
+  usd?: number;
+  credits?: number;
+  total?: number;
+};
+export type Branch = {
+  run: number;
+  source: string;
+  requests: number;
+  state: State;
+};
+export type IngestRun = {
+  id: number;
+  version: number;
+  name: string;
+  revision: number;
+  status:
+    | "running"
+    | "stepping"
+    | "paused"
+    | "complete"
+    | "partial"
+    | "failed"
+    | "stopped";
+  epoch: number;
+  created: string;
+  documents: number;
+  branches: Branch[];
+};
+export type IngestVersion = {
+  id: number;
+  name: string;
+  revision: number;
+  config: Plan;
+};
+export type IngestEvent = {
+  id: number;
+  at: string;
+  source: string | null;
+  label: string;
+  detail: string;
+};
+export type Mention = {
+  clue: string;
+  stance: "for" | "against";
+  count: number;
+  excerpt: string;
+};
+export type DocumentRow = {
+  id: number;
+  source: string;
+  kind: "page" | "result" | "record";
+  url: string;
+  title: string;
+  publisher: string;
+  dated: string | null;
+  dateBasis: string | null;
+  observed: string;
+  change: "new" | "changed" | "unchanged";
+  hash: string;
+  origin: "live" | "fixture";
+  mentions: Mention[];
+};
+export type DocumentDetail = DocumentRow & {
+  text: string;
+  raw: string;
+  receipt: unknown;
+};
+export type Company = {
+  number: string;
+  name: string;
+  basis: "register" | "number on page";
+  status: string;
+  sic: string;
+  region: string;
+  url: string;
+  excerpt: string;
+  observed: string;
+  document: number;
+};

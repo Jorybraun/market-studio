@@ -1,0 +1,94 @@
+import { z } from "zod";
+import { readiness } from "../../../lib/ingest/collect";
+import { fixtureOrigin, Skip } from "../../../lib/ingest/net";
+import { plan } from "../../../lib/ingest/plan";
+import { ingest, interrupt, wakeIngest } from "../../../lib/ingest/worker";
+import { guarded } from "../guard";
+const id = z.int().positive(),
+  allowed = z.array(z.string().max(40)).max(8);
+const request = z.discriminatedUnion("op", [
+  z.strictObject({ op: z.literal("index") }),
+  z.strictObject({
+    op: z.literal("save"),
+    config: plan,
+    expected: z.int().nonnegative(),
+  }),
+  z.strictObject({ op: z.literal("ready"), config: plan }),
+  z.strictObject({ op: z.literal("preview"), config: plan, allowed }),
+  z.strictObject({
+    op: z.literal("start"),
+    version: id,
+    allowed,
+    step: z.boolean(),
+    nonce: z.uuid(),
+  }),
+  z.strictObject({
+    op: z.literal("control"),
+    run: id,
+    epoch: id,
+    action: z.enum(["pause", "resume", "step", "stop", "retry"]),
+  }),
+  z.strictObject({
+    op: z.literal("events"),
+    run: id,
+    after: z.int().nonnegative(),
+  }),
+  z.strictObject({ op: z.literal("evidence"), run: id }),
+  z.strictObject({ op: z.literal("document"), id }),
+]);
+export async function POST(req: Request) {
+  if (!guarded(req, 1_000_000)) return new Response(null, { status: 403 });
+  try {
+    const parsed = request.safeParse(await req.json());
+    if (!parsed.success) throw Error(parsed.error.issues[0].message);
+    const q = parsed.data,
+      s = ingest();
+    switch (q.op) {
+      case "index":
+        wakeIngest();
+        return Response.json({
+          versions: s.versions(),
+          runs: s.runs(),
+          fixture: !!fixtureOrigin(),
+          keys: {
+            registry: !!process.env.COMPANIES_HOUSE_KEY,
+            monid: !!process.env.MONID_API_KEY,
+            search: !!process.env.CONTEXT_DEV_API_KEY,
+          },
+        });
+      case "save":
+        return Response.json(s.save(q.config, q.expected));
+      case "ready":
+        return Response.json(q.config.sources.map((v) => readiness(v) ?? null));
+      case "preview":
+        return Response.json(await s.preview(q.config, q.allowed));
+      case "start": {
+        const run = s.start(q.version, q.allowed, q.step, q.nonce);
+        wakeIngest();
+        return Response.json(run);
+      }
+      case "control":
+        s.control(q.run, q.action, q.epoch);
+        if (q.action === "pause" || q.action === "stop") interrupt(q.run);
+        wakeIngest();
+        return Response.json(true);
+      case "events":
+        return Response.json(s.events(q.run, q.after));
+      case "evidence":
+        return Response.json({
+          documents: s.documents(q.run),
+          companies: s.companies(q.run),
+          firms: s.firms(q.run),
+        });
+      case "document":
+        return Response.json(s.detail(q.id));
+    }
+  } catch (e) {
+    const error =
+      e instanceof Skip ||
+      (e instanceof Error && !("code" in e) && e.name === "Error")
+        ? e.message
+        : "Could not read or save. Check storage and try again.";
+    return Response.json({ error }, { status: 400 });
+  }
+}
