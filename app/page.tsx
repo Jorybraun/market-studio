@@ -462,7 +462,7 @@ export default function Studio() {
         </span>
         <strong>Market Studio</strong>
         <span className="slash">/</span>
-        <span className="workspace">Local workspace</span>
+        <span className="workspace">Research workspace</span>
         {hasCard && !open(r) && <a href="/ingest?new">Build with Eve</a>}
         <select
           className="push"

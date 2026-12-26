@@ -8,6 +8,8 @@ This standalone local app needs Node.js 24 (tested on 24.16) and npm. In the dir
 
 This installs the pinned dependencies from the npm registry, builds, and serves on loopback port 4180. Use the address printed by Next. On subsequent launches with the same build use `npm start`. Use one process per workspace. No other app, model or registry credentials are required. Do not expose this single-operator workspace on the network.
 
+For a separately approved private instance, keep the server on loopback behind an authenticating HTTPS gateway. Use a fresh, absolute `STUDIO_DIRECTORY` outside the build, no inherited provider credentials, and set `STUDIO_PRIVATE_ORIGIN_FILE` to an operator-controlled file containing the exact HTTPS origin (without a trailing slash). Register the private gateway, then write the assigned origin to that file. The API stays closed until it matches. The origin check is not authentication. Everyone granted access through the gateway shares that instance's research and permissions; do not grant public access. Never point it at an operator's local workspace.
+
 ## Start without a company list
 
 1. On the empty canvas or at `/ingest?new`, enter a single company research goal and choose **Build workflow**. Select any card to edit the market, search queries, supporting and contrary phrases or packet review question. **Save workflow** saves a version; it does not grant access. **Advanced** opens the original editor. Use **Research history** to reopen a run.
