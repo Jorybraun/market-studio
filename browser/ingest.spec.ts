@@ -15,6 +15,7 @@ test.use({ screenshot: "off" });
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
+const skipInterview = (page: Page) => button(page, "Skip interview").click();
 const history = (page: Page) => page.getByLabel("Plans and run history");
 
 async function newSearch(page: Page, name: string) {
@@ -752,13 +753,24 @@ test("one goal builds editable cards and requires approval before packet review"
     });
     await page.goto("/");
     await expect(history(page)).toBeEnabled();
+    await skipInterview(page);
     const input = page.getByLabel("Your company website or research goal");
     await expect(page.getByRole("textbox")).toHaveCount(1);
     await page.screenshot({ path: info.outputPath("goal.png") });
     await input.fill(
       "Find UK freight forwarders who manually process customs documents",
     );
-    await button(page, "Send message").click();
+    await expect(page.locator(".study-canvas")).toBeVisible();
+    await expect(page.locator(".planner-status")).toContainText(
+      "Local rules · no model",
+    );
+    await button(page, "Draft with local rules").click();
+    await expect(page.locator(".planner-status")).toContainText(
+      "Drafted by Local rules · no model",
+    );
+    await expect(page.locator("#goal")).toHaveCount(0);
+    await expect(page.getByText(/No sources run/)).toBeVisible();
+    await page.screenshot({ path: info.outputPath("local-draft.png") });
     await button(page, "Review sources").click({ timeout: 55000 });
     await expect(button(page, "Save workflow")).toBeVisible();
     await expect(page.getByText("M&A target research")).toHaveCount(0);
@@ -924,6 +936,15 @@ test("a company website needs approval and an edited profile guides the workflow
     await page.route("**/api/ingest", async (route) => {
       const data = route.request().postDataJSON();
       ops.push(data.op);
+      if (data.op === "index")
+        return route.fulfill({
+          json: {
+            versions: [],
+            runs: [],
+            fixture: true,
+            planner: { kind: "managed-agent-v1", model: "fixture" },
+          },
+        });
       if (data.op === "propose") prompts.push(data);
       if (data.op === "industries" && !process.env.STUDIO_PLANNER_GGUF)
         return route.fulfill({
@@ -942,7 +963,7 @@ test("a company website needs approval and an edited profile guides the workflow
       return route.continue();
     });
     await page.goto("/ingest?new");
-    const goal = page.getByLabel("Your company website or research goal");
+    const goal = page.getByLabel("Interview answer");
     await goal.fill(origin + "/denied");
     const read = button(page, "Read my website");
     await expect(read).toBeVisible();
@@ -1004,6 +1025,195 @@ test("a company website needs approval and an edited profile guides the workflow
   }
 });
 
+test("a saved offer starts the local interview at the work question", async ({
+  page,
+}) => {
+  await page.goto("/ingest?new");
+  await button(page, "Describe my company").click();
+  await page
+    .getByLabel("What does your company offer?")
+    .fill("We place candidates in technical roles.");
+  await button(page, "Save company").click();
+  const chat = page.getByRole("log");
+  await expect(chat).toContainText("What kind of candidate");
+  await page.reload();
+  await expect(chat).toContainText("Using your saved company description");
+  const field = page.getByLabel("Interview answer");
+  await field.fill("forward deployed engineers");
+  await field.press("Enter");
+  await expect(chat).toContainText("What kind of company");
+  await field.fill("I don’t know yet");
+  await field.press("Enter");
+  await expect(chat).toContainText("Buyer: enterprise software vendors");
+});
+
+test("a first-customer interview builds testable phrases without a source run", async ({
+  page,
+}, info) => {
+  const ops: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/ingest") && r.method() === "POST")
+      ops.push(r.postDataJSON().op);
+  });
+  await page.goto("/ingest?new");
+  const status = page.locator(".planner-status");
+  const field = page.getByLabel("Interview answer");
+  const chat = page.getByRole("log");
+  await expect(chat).toContainText("What does your team sell");
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+  await page.screenshot({ path: info.outputPath("interview.png") });
+  for (const [answer, next] of [
+    ["I don’t even know", "No past customers needed"],
+    ["We place candidates", "What kind of candidate"],
+    ["forward deployed engineers", "What kind of company"],
+    ["I don't know", "Would weaken it: implementation partner"],
+  ]) {
+    await expect(status).toContainText("Blank template");
+    await field.fill(answer);
+    await field.press("Enter");
+    await expect(chat).toContainText(next);
+  }
+  await expect(chat).toContainText(
+    "Look for: enterprise rollout · custom integration",
+  );
+  await expect(status).toContainText("Blank template");
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+  await page.screenshot({ path: info.outputPath("proposal.png") });
+  await button(page, "Another signal").click();
+  await expect(chat).toContainText("Would weaken it: self-service onboarding");
+  await button(page, "Another signal").click();
+  await expect(chat.locator(".is-assistant").last()).toContainText(
+    "Would weaken it: implementation partner",
+  );
+  await button(page, "Use this signal").click();
+  await expect(status).toContainText("Drafted by Local rules");
+  await expect(chat).toContainText("No sources run");
+  await expect(page.getByLabel(/Observable clues/)).toHaveValue(
+    "enterprise rollout\ncustom integration",
+  );
+  await expect(page.getByLabel(/Contrary evidence,/)).toHaveValue(
+    "implementation partner",
+  );
+  await page.screenshot({ path: info.outputPath("signal.png") });
+  await button(page, "Test flow").click();
+  const dry = page.locator(".dry-run");
+  await expect(dry).toContainText(
+    "enterprise software vendors enterprise rollout",
+  );
+  await expect(dry).toContainText(
+    "enterprise software vendors implementation partner",
+  );
+  await page
+    .getByLabel("Sample public page text")
+    .fill("Our enterprise rollout is led by an implementation partner.");
+  await expect(dry).toContainText("Supporting: enterprise rollout");
+  await expect(dry).toContainText("Contrary: implementation partner");
+  await expect(dry).toContainText("Missing clues: custom integration");
+  await dry
+    .getByText("Contrary: implementation partner")
+    .scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("test-signal.png") });
+  expect(ops).toEqual(["index", ...Array(6).fill("converse")]);
+});
+
+test("Build with Eve waits through clarification and failure before showing a draft", async ({
+  page,
+}, info) => {
+  const model = "openai/gpt-6-luna";
+  const requests: string[] = [];
+  const goal = "Find freight firms that check customs forms by hand";
+  await page.route("**/api/ingest", (route) => {
+    const req = route.request().postDataJSON();
+    requests.push(req.op);
+    if (req.op === "index")
+      return route.fulfill({
+        json: {
+          versions: [],
+          runs: [],
+          fixture: false,
+          planner: { kind: "vercel-ai-gateway", model },
+        },
+      });
+    if (req.op !== "converse" || !req.fresh || !req.interview)
+      return route.abort();
+    if (req.message === goal)
+      return route.fulfill({ json: { reply: "Which country?", actions: [] } });
+    if (requests.length === 3)
+      return route.fulfill({
+        status: 400,
+        json: {
+          error: "The planning agent could not finish. Retry or edit the goal.",
+        },
+      });
+    const draft = initialPlan();
+    draft.name = "Freight research";
+    draft.brief.question = goal + " in the UK";
+    draft.brief.planner = "vercel-ai-gateway";
+    draft.brief.plannerModel = model;
+    draft.stages = defaultGtmStages();
+    return route.fulfill({
+      json: { draft, reply: "Review the draft.", actions: [] },
+    });
+  });
+  await page.goto("/ingest?new");
+  const input = page.locator("#goal");
+  const canvas = page.locator(".study-canvas");
+  await expect(input).toBeEditable();
+  await expect(canvas).toBeVisible();
+  await expect(page.locator(".planner-status")).toContainText("Blank template");
+  await expect(button(page, "Test flow")).toBeVisible();
+  await expect(page.locator(".planner-status")).toContainText("Configured");
+  await input.fill(goal);
+  expect(requests).toEqual(["index"]);
+  await input.press("Enter");
+  await expect(page.getByText("Which country?")).toBeVisible();
+  await expect(canvas).toBeVisible();
+  await expect(page.locator(".planner-status")).toContainText("Blank template");
+  await input.fill("UK");
+  await input.press("Enter");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    "No draft created",
+  );
+  await expect(input).toHaveValue("UK");
+  await expect(canvas).toBeVisible();
+  await expect(page.locator(".planner-status")).toContainText("Blank template");
+  await page.screenshot({ path: info.outputPath("failed-draft.png") });
+  await input.press("Enter");
+  await expect(canvas).toBeVisible();
+  await expect(page.getByRole("log")).toContainText(
+    "Hypothesis · Vercel AI Gateway · " + model,
+  );
+  await expect(page.locator(".planner-status")).toContainText("Blank template");
+  await input.fill("Yes");
+  await input.press("Enter");
+  await expect(page.locator(".planner-status")).toContainText(
+    "Drafted by Vercel AI Gateway · " + model,
+  );
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+  expect(requests).toEqual(["index", "converse", "converse", "converse"]);
+});
+
+test("an unavailable planner offers manual editing without claiming a generated workflow", async ({
+  page,
+}) => {
+  await page.route("**/api/ingest", (route) =>
+    route.fulfill({
+      json: {
+        versions: [],
+        runs: [],
+        fixture: false,
+        planner: { kind: "unavailable" },
+      },
+    }),
+  );
+  await page.goto("/ingest?new");
+  await expect(page.getByText(/Eve is unavailable/)).toBeVisible();
+  await expect(page.locator("#goal")).toHaveCount(0);
+  await expect(page.locator(".planner-status")).toContainText("Blank template");
+  await page.locator('[data-id="market"]').click();
+  await expect(page.getByLabel("Market question")).toBeEditable();
+});
+
 test("Eve and the source card share a Gateway choice, separate from draft history", async ({
   page,
 }, info) => {
@@ -1038,6 +1248,7 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
   const model = page.getByLabel("Vercel AI Gateway model");
   const status = page.locator(".planner-status");
   await expect(status).toContainText(luna);
+  await skipInterview(page);
   await expect(model).toHaveValue("");
   await expect(model.locator("option:checked")).toContainText(luna);
   await page
@@ -1074,6 +1285,7 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
     page.getByRole("alert").filter({ hasText: "replace" }),
   ).toContainText("replace");
   await page.goto("/");
+  await skipInterview(page);
   await model.selectOption(sol);
   await page
     .locator("#goal")
@@ -1100,6 +1312,7 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
   ).toEqual([sol, sol]);
   await page.goto("/");
   await expect(model.locator("option:checked")).toContainText(luna);
+  await skipInterview(page);
   await model.selectOption(sol);
   await page
     .getByLabel("What should we research?")
@@ -1113,9 +1326,9 @@ test("rejected goal stays editable without saving or starting a search", async (
   page,
 }) => {
   await page.goto("/ingest?new");
-  const input = page.getByLabel("Your company website or research goal");
+  const input = page.getByLabel("Interview answer");
   await input.fill("Get personal emails for company directors");
-  await button(page, "Send message").click();
+  await button(page, "Send answer").click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText(
     "public company activities",
   );
@@ -1123,7 +1336,17 @@ test("rejected goal stays editable without saving or starting a search", async (
   await expect(button(page, "Run approved sources")).toHaveCount(0);
 });
 
-test("new workflow opens on the live canvas with editable sources, handoffs and zero-network dry run", async ({
+test("manual setup keeps the canvas when reopening Eve", async ({ page }) => {
+  await page.goto("/ingest?new");
+  await button(page, "Workflow options").click();
+  await button(page, "Set up manually").click();
+  await button(page, "Workflow").click();
+  await button(page, "Ask Eve").click();
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+  await expect(page.locator("#goal")).toBeEditable();
+});
+
+test("the blank template opens on the live canvas with editable sources, handoffs and zero-network dry run", async ({
   page,
 }) => {
   const ops: string[] = [];
@@ -1132,6 +1355,7 @@ test("new workflow opens on the live canvas with editable sources, handoffs and 
       ops.push(r.postDataJSON().op);
   });
   await page.goto("/ingest?new");
+  await expect(page.locator(".planner-status")).toContainText("Blank template");
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
   await expect(page.locator(".react-flow__edge")).toHaveCount(3);
   await expect(page.getByText("MarketSpec")).toBeVisible();
@@ -1303,7 +1527,12 @@ test("a URL reply goes to Eve instead of reading the seller website", async ({
     ops.push(req.op);
     if (req.op === "index")
       return route.fulfill({
-        json: { versions: [], runs: [], fixture: false },
+        json: {
+          versions: [],
+          runs: [],
+          fixture: false,
+          planner: { kind: "managed-agent-v1", model: "fixture" },
+        },
       });
     if (req.op !== "converse") return route.abort();
     return route.fulfill({
@@ -1322,6 +1551,7 @@ test("a URL reply goes to Eve instead of reading the seller website", async ({
     });
   });
   await page.goto("/ingest?new");
+  await skipInterview(page);
   const field = page.locator("#goal");
   await field.fill("Add a website");
   await field.press("Enter");
@@ -1400,6 +1630,7 @@ test("Eve asks, edits the shared canvas, opens a card and undoes without losing 
     await page.locator("#goal").fill(text);
     await page.locator("#goal").press("Enter");
   };
+  await skipInterview(page);
   await expect(button(page, "Edit company")).toBeVisible();
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
   await page.screenshot({ path: info.outputPath("home.png") });

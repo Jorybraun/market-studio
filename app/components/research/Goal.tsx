@@ -3,7 +3,6 @@ import {
   Workflow,
   ArrowUp,
   Sparkles,
-  CornerDownLeft,
   Building2,
   Undo2,
   Ellipsis,
@@ -11,7 +10,8 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import type { IndustryIdea } from "../../../lib/agents/source-planner/workflow";
-import { GATEWAY_MODELS } from "../../../lib/ingest/plan";
+import { GATEWAY_MODELS, type PlannerRuntime } from "../../../lib/ingest/plan";
+import { plannerLabel } from "../../../lib/ingest/ops";
 import {
   Conversation,
   ConversationContent,
@@ -19,7 +19,10 @@ import {
   MessageContent,
   PromptInputTextarea,
 } from "../ai-elements/conversation";
-import type { ChatMessage } from "../../../lib/ingest/conversation";
+import {
+  firstQuestion,
+  type ChatMessage,
+} from "../../../lib/ingest/conversation";
 import { api } from "../../client";
 
 type Profile = { site: string; description: string };
@@ -83,6 +86,12 @@ export function GatewayModel({
 }
 
 export function Goal({
+  proposed,
+  interview,
+  skipInterview,
+  runtime,
+  canPrompt,
+  fresh,
   value,
   change,
   submit,
@@ -98,6 +107,12 @@ export function Goal({
   open,
   clear,
 }: {
+  proposed: boolean;
+  interview: boolean;
+  skipInterview: () => void;
+  runtime?: PlannerRuntime;
+  canPrompt: boolean;
+  fresh: boolean;
   messages: ChatMessage[];
   undo?: () => void;
   review?: () => void;
@@ -118,9 +133,19 @@ export function Goal({
   const [ideas, setIdeas] = useState<IndustryIdea[]>([]);
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
+  const local = runtime?.kind === "local-rules-v1";
+  const unavailable = runtime?.kind === "unavailable" || !runtime;
+  const model =
+    runtime?.kind === "vercel-ai-gateway" ||
+    runtime?.kind === "managed-agent-v1";
   const address =
     !messages.length && !focus && !review ? pageAddress(value) : undefined;
   const locked = busy || !!pending;
+  const sendLabel = interview
+    ? "Send answer"
+    : local
+      ? "Draft with local rules"
+      : "Send message";
 
   async function readPage(approvedPage: string) {
     setPending("Reading your website…");
@@ -136,20 +161,24 @@ export function Goal({
     }
   }
   async function suggest(company: Profile) {
-    setPending("Matching your services to buyer workflows…");
+    setPending(
+      local ? "Saving company…" : "Matching your services to buyer workflows…",
+    );
     setError("");
     try {
-      const result = await api<IndustryIdea[]>(
-        "industries",
-        { company: company.description, model: gateway?.model },
-        "/api/ingest",
-      );
+      const result = local
+        ? []
+        : await api<IndustryIdea[]>(
+            "industries",
+            { company: company.description, model: gateway?.model },
+            "/api/ingest",
+          );
       localStorage.setItem(key, JSON.stringify(company));
       setProfile(company);
       setIdeas(result);
       if (!result.length)
         setError(
-          "Profile saved. Industry suggestions need a configured AI provider. Enter a goal to build with local rules.",
+          "Profile saved. Industry suggestions need a configured AI provider.",
         );
       setDraft(undefined);
       if (address) change("");
@@ -197,7 +226,7 @@ export function Goal({
             <small>
               Saved in this browser for future workflows. Use public details
               only.
-              {gateway &&
+              {model &&
                 " Suggestions send this description to the selected model."}
             </small>
             {error && <p role="alert">{error}</p>}
@@ -222,7 +251,7 @@ export function Goal({
                 disabled={locked || draft.description.trim().length < 12}
                 onClick={() => suggest(draft)}
               >
-                Save & suggest industries
+                {local ? "Save company" : "Save & suggest industries"}
               </button>
             </div>
           </>
@@ -271,7 +300,7 @@ export function Goal({
               </button>
             ))}
             <div className="line wrap">
-              <button onClick={reset}>Back to goal</button>
+              <button onClick={reset}>Back to chat</button>
               <button
                 onClick={() => {
                   setIdeas([]);
@@ -286,15 +315,6 @@ export function Goal({
         {pending && <small role="status">{pending}</small>}
       </section>
     );
-  const starters = profile
-    ? [
-        "Which buyers would need our service most?",
-        "What evidence would rule them out?",
-      ]
-    : [
-        "Find UK freight firms that check customs forms by hand",
-        "Which signals would challenge this market?",
-      ];
   const companyTools = (
     <>
       <button
@@ -308,7 +328,7 @@ export function Goal({
         <Building2 size={14} />
         {profile ? "Edit company" : "Describe my company"}
       </button>
-      {profile && (
+      {profile && model && (
         <button
           type="button"
           disabled={locked}
@@ -372,39 +392,25 @@ export function Goal({
       </div>
       <Conversation className="thread" aria-label="Conversation with Eve">
         <ConversationContent className="turns">
-          {!messages.length && !focus && (
-            <>
-              <Message from="assistant">
-                <MessageContent>
-                  <h2>Who should we investigate?</h2>
-                  {profile ? (
-                    <>
-                      I’ll use your profile for{" "}
-                      <b>{profile.site || "this company"}</b> to connect a
-                      buyer’s work to what you sell.
-                    </>
-                  ) : (
-                    "Describe a buyer and a task, or paste your company website. We’ll turn that into a workflow you can test."
-                  )}
-                </MessageContent>
-              </Message>
-              <div className="suggestions">
-                {starters.map((text) => (
-                  <button
-                    type="button"
-                    key={text}
-                    disabled={locked}
-                    onClick={() => {
-                      change(text);
-                      document.getElementById("goal")?.focus();
-                    }}
-                  >
-                    {text}
-                    <CornerDownLeft size={13} />
-                  </button>
-                ))}
-              </div>
-            </>
+          {unavailable && (
+            <p>
+              {busy
+                ? "Checking planner…"
+                : "Eve is unavailable. You can still edit the cards manually."}
+            </p>
+          )}
+          {!unavailable && interview && !messages.length && (
+            <Message from="assistant">
+              <MessageContent>
+                <strong>Find your first customer</strong>
+                <p>
+                  Let’s turn your offer into a signal you can check on public
+                  company pages.
+                </p>
+                {profile && <p>Using your saved company description.</p>}
+                {firstQuestion(profile?.description)}
+              </MessageContent>
+            </Message>
           )}
           {focus && (
             <div className="eve-selection" key={focus} title={focusDetail}>
@@ -416,7 +422,28 @@ export function Goal({
               <MessageContent>{text}</MessageContent>
             </Message>
           ))}
-          {drafting && <span role="status">Eve is checking the workflow…</span>}
+          {proposed && !busy && (
+            <div className="line wrap">
+              <button
+                type="button"
+                className="primary"
+                onClick={() => submit("Use this signal")}
+              >
+                Use this signal
+              </button>
+              <button type="button" onClick={() => submit("Another signal")}>
+                Another signal
+              </button>
+            </div>
+          )}
+          {drafting && (
+            <span role="status">
+              {local ? "Applying local rules…" : "Waiting for Eve’s response…"}
+            </span>
+          )}
+          {local && !fresh && (
+            <p>Local rules only draft once. Select any card to edit it.</p>
+          )}
           {!busy && (review || undo) && (
             <div className="line wrap">
               {review && (
@@ -433,97 +460,122 @@ export function Goal({
           )}
         </ConversationContent>
       </Conversation>
-      <form
-        className="compose"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!locked && !address && value.trim()) {
-            setError("");
-            submit(value.trim());
-          }
-        }}
-      >
-        {error && <p role="alert">{error}</p>}
-        {pending && <small role="status">{pending}</small>}
-        {address ? (
-          <>
-            <p>
-              Read this page and its robots policy once to draft your company
-              profile. No prospect search.
-            </p>
-            <div className="line wrap">
+      {canPrompt && (
+        <form
+          className="compose"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!locked && !address && value.trim()) {
+              setError("");
+              submit(value.trim());
+            }
+          }}
+        >
+          {error && <p role="alert">{error}</p>}
+          {pending && <small role="status">{pending}</small>}
+          {address ? (
+            <>
+              <p>
+                Read this page and its robots policy once to draft your company
+                profile. No prospect search.
+              </p>
+              <div className="line wrap">
+                <button
+                  type="button"
+                  disabled={locked}
+                  onClick={() => {
+                    setError("");
+                    setDraft({ site: "", description: "" });
+                  }}
+                >
+                  Describe instead
+                </button>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={locked}
+                  onClick={() => readPage(address)}
+                >
+                  Read my website
+                </button>
+              </div>
+            </>
+          ) : (
+            !focus && (
+              <div className="line wrap context-tools">
+                {interview && !messages.length && (
+                  <button
+                    type="button"
+                    disabled={locked}
+                    onClick={skipInterview}
+                  >
+                    Skip interview
+                  </button>
+                )}
+                {(!interview || !messages.length) && companyTools}
+              </div>
+            )
+          )}
+          <div className="prompt">
+            <PromptInputTextarea
+              aria-label={
+                interview
+                  ? "Interview answer"
+                  : profile
+                    ? "What should we research?"
+                    : "Your company website or research goal"
+              }
+              id="goal"
+              rows={3}
+              maxLength={500}
+              disabled={locked}
+              value={value}
+              placeholder={
+                proposed
+                  ? local
+                    ? "Or name a different buyer…"
+                    : "Or tell Eve what to change…"
+                  : interview
+                    ? "Your answer…"
+                    : local
+                      ? "Draft with local rules…"
+                      : focus
+                        ? "Ask Eve to edit this card…"
+                        : messages.length
+                          ? "Ask Eve to change a card…"
+                          : "Message Eve…"
+              }
+              onChange={(e) => {
+                change(e.target.value);
+                setError("");
+              }}
+            />
+            <div className="line">
+              {gateway ? (
+                <GatewayModel {...gateway} disabled={locked} />
+              ) : (
+                <span className="micro">{plannerLabel(runtime)}</span>
+              )}
               <button
-                type="button"
-                disabled={locked}
-                onClick={() => {
-                  setError("");
-                  setDraft({ site: "", description: "" });
-                }}
+                type="submit"
+                className="push primary"
+                aria-label={sendLabel}
+                title={sendLabel}
+                disabled={locked || !value.trim() || !!address}
               >
-                Describe instead
-              </button>
-              <button
-                type="button"
-                className="primary"
-                disabled={locked}
-                onClick={() => readPage(address)}
-              >
-                Read my website
+                <ArrowUp size={17} />
               </button>
             </div>
-          </>
-        ) : (
-          !focus && (
-            <div className="line wrap context-tools">{companyTools}</div>
-          )
-        )}
-        <div className="prompt">
-          <PromptInputTextarea
-            aria-label={
-              profile
-                ? "What should we research?"
-                : "Your company website or research goal"
-            }
-            id="goal"
-            rows={3}
-            maxLength={500}
-            disabled={locked}
-            value={value}
-            placeholder={
-              focus
-                ? "Ask Eve to edit this card…"
-                : messages.length
-                  ? "Ask Eve to change a card…"
-                  : "Message Eve or paste a website…"
-            }
-            onChange={(e) => {
-              change(e.target.value);
-              setError("");
-            }}
-          />
-          <div className="line">
-            {gateway ? (
-              <GatewayModel {...gateway} disabled={locked} />
-            ) : (
-              <span className="micro">Workspace planner</span>
-            )}
-            <button
-              type="submit"
-              className="push primary"
-              aria-label="Send message"
-              title="Send message"
-              disabled={locked || !value.trim() || !!address}
-            >
-              <ArrowUp size={17} />
-            </button>
           </div>
-        </div>
-        <small>
-          {gateway
-            ? "The model receives chat, public workflow details and your company profile."
-            : "No sources are read until you approve."}
-        </small>
-      </form>
+          <small>
+            {model
+              ? "The selected model receives chat, public workflow details and your company profile."
+              : interview
+                ? "Guided interview · No searches or model calls."
+                : "No sources are read until you approve."}
+          </small>
+        </form>
+      )}
     </div>
   );
 }
