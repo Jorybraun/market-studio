@@ -252,7 +252,7 @@ export function Sheet({
               ).flatMap((r) => r.row.industry_code.split(/[;,\s]+/)),
             ),
           ]
-            .filter(Boolean)
+            .filter((code) => code && code.length <= 5)
             .map((c) => (
               <option key={c} value={c}>
                 {c} ·{" "}
