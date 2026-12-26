@@ -627,8 +627,8 @@ export default function Studio() {
                     value={goal}
                     change={setGoal}
                     busy={busy}
-                    submit={() => {
-                      sessionStorage.setItem("studio:goal", goal);
+                    submit={(text) => {
+                      sessionStorage.setItem("studio:goal", text);
                       router.push("/ingest?new");
                     }}
                   />

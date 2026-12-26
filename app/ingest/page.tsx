@@ -11,7 +11,7 @@ import {
   Square,
   StepForward,
 } from "lucide-react";
-import { Goal } from "../components/research/Goal";
+import { Goal, savedCompany } from "../components/research/Goal";
 import { WorkflowGraph } from "../components/research/WorkflowGraph";
 import { api } from "../client";
 import { summarizeCoverage } from "../../lib/ingest/market";
@@ -194,7 +194,10 @@ export default function DataIngestion() {
     action(async () => {
       try {
         const proposal = plan.parse(
-          await call<Plan>("propose", { goal: text }),
+          await call<Plan>("propose", {
+            goal: text,
+            company: savedCompany()?.description,
+          }),
         );
         const name = proposal.name;
         let number = 2;
@@ -400,7 +403,7 @@ export default function DataIngestion() {
                 value={goal}
                 change={setGoal}
                 busy={drafting}
-                submit={() => build(goal)}
+                submit={(text) => build(text)}
               />
               <button
                 disabled={busy}
