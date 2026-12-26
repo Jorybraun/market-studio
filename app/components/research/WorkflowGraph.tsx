@@ -99,7 +99,7 @@ export function WorkflowGraph({
     next: (current: Record<string, XYPosition>) => Record<string, XYPosition>,
   ) => void;
 }) {
-  const [drag, setDrag] = useState<{ id: string; position: XYPosition }>();
+  const [drag, setDrag] = useState<Record<string, XYPosition>>({});
   const frame = useRef<HTMLDivElement>(null);
   const viewport = useRef<() => Viewport>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -268,7 +268,7 @@ export function WorkflowGraph({
     return {
       id: c.id,
       type: "tile",
-      position: drag?.id === c.id ? drag.position : position,
+      position: drag[c.id] ?? position,
       // Keep dimensions and handle bounds across controlled position updates.
       ...cardSize,
       measured: cardSize,
@@ -460,9 +460,9 @@ export function WorkflowGraph({
                 ),
               };
               if (change.dragging) {
-                setDrag({ id: change.id, position });
+                setDrag((prev) => ({ ...prev, [change.id]: position }));
               } else {
-                setDrag(undefined);
+                setDrag({});
                 // Keep manual offsets relative to the card's slot when a step is inserted.
                 const anchor = anchors.get(change.id);
                 if (!anchor) continue;

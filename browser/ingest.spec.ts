@@ -1092,3 +1092,34 @@ test("keyboard focus brings a panned-away card back without dragging", async ({
   await expect(market).toBeFocused();
   await expect(market).toBeInViewport({ ratio: 0.99 });
 });
+
+test("box-selected cards move together before release", async ({ page }) => {
+  await page.goto("/ingest?new");
+  const nodes = page.locator(".workflow-viewport .react-flow__node");
+  await expect(page.getByText("MarketSpec")).toBeVisible();
+  const first = nodes.nth(0);
+  const second = nodes.nth(1);
+  const a = (await first.boundingBox())!;
+  const b = (await second.boundingBox())!;
+  await page.keyboard.down("Shift");
+  await page.mouse.move(a.x - 12, a.y - 12);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width + 12, b.y + b.height + 12, { steps: 8 });
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  const group = page.locator(".react-flow__nodesselection-rect");
+  await expect(group).toBeVisible();
+  const box = (await group.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 40, {
+    steps: 12,
+  });
+  const left = (await first.boundingBox())!;
+  const right = (await second.boundingBox())!;
+  expect(left.y).toBeLessThan(a.y - 30);
+  expect(right.y).toBeCloseTo(left.y);
+  await page.mouse.up();
+  expect(await first.boundingBox()).toEqual(left);
+  expect(await second.boundingBox()).toEqual(right);
+});
