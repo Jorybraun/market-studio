@@ -4,10 +4,15 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Code2,
+  Workflow,
+  X,
   Ellipsis,
   Moon,
   Sun,
+  FileText,
+  GitBranch,
   SlidersHorizontal,
+  ArrowUpRight,
   FlaskConical,
   Globe2,
   Layers,
@@ -21,6 +26,7 @@ import {
 import { GatewayModel, Goal, savedCompany } from "../components/research/Goal";
 import {
   applyCanvasActions,
+  cardSummary,
   canvasContext,
   type ChatMessage,
   type Turn,
@@ -52,6 +58,7 @@ import {
   plan,
   searchQueries,
   webUrl,
+  withinPath,
   type Company,
   type DocumentDetail,
   type DocumentRow,
@@ -124,14 +131,10 @@ function validated(draft: Plan) {
   }
   for (const source of parsed.data.sources) {
     if (source.kind !== "website") continue;
-    // Match the crawler's path boundary, including an exact section root.
-    const path = source.path.replace(/\/+$/, "");
-    const reachable = source.seeds.some((seed) => {
-      const { pathname } = new URL(seed);
-      return pathname === path || pathname.startsWith(path + "/");
-    });
-    if (!reachable)
-      throw Error(`${source.id} — Add a website address within ${source.path}`);
+    if (!source.seeds.every((seed) => withinPath(new URL(seed), source.path)))
+      throw Error(
+        `${source.id} — Keep every website address within ${source.path}`,
+      );
   }
   return parsed.data;
 }
@@ -148,7 +151,12 @@ export default function DataIngestion() {
     node: string;
     model?: string;
   }>();
-  const [node, select] = useState("");
+  const [node, setNode] = useState("");
+  const [trace, showTrace] = useState(false);
+  function select(id: string) {
+    setNode(id);
+    showTrace(false);
+  }
   const [testing, setTesting] = useState(false);
   const [sampleText, setSampleText] = useState(
     "Our operations team reviews documents and reconciles spreadsheets each week. Larger teams use automated software for routine checks.",
@@ -201,6 +209,7 @@ export default function DataIngestion() {
         : [];
 
   const previewPanel = useRef<HTMLElement>(null);
+  const focus = node ? cardSummary(config, node) : undefined;
   useEffect(() => {
     if (preview) previewPanel.current?.focus();
   }, [preview]);
@@ -259,7 +268,7 @@ export default function DataIngestion() {
   function openCard(id: string) {
     setTesting(id === "test");
     select(id === "review" || id === "test" ? "" : id);
-    setMode("graph");
+    if (id === "review" || id === "test") setMode("graph");
   }
 
   function send(text: string, idea?: IndustryIdea) {
@@ -295,7 +304,9 @@ export default function DataIngestion() {
               ...common,
               message: text,
               history: messages.slice(-12),
-              canvas: JSON.stringify(canvasContext(config, node)),
+              canvas: JSON.stringify(
+                canvasContext(config, node, index.planner),
+              ),
               fresh,
             });
         if (turn.draft && !fresh)
@@ -467,6 +478,27 @@ export default function DataIngestion() {
       await refresh();
     });
   }
+  const previewResults = preview && (
+    <section
+      className="surface preview"
+      aria-label="Preview results"
+      tabIndex={-1}
+      ref={previewPanel}
+    >
+      <b>Preview · nothing saved</b>
+      {preview.map((p) => (
+        <div key={p.source}>
+          <p>
+            {p.source} · {p.issue ?? p.rows.length + " sample results"}
+          </p>
+          {p.rows.map((r) => (
+            <SourceLink key={r.url} url={r.url} title={r.title} />
+          ))}
+        </div>
+      ))}
+      <button onClick={() => setPreview(undefined)}>Close preview</button>
+    </section>
+  );
   return (
     <main className="acquisition" data-theme={dark ? "dark" : "light"}>
       <header className="line mast wrap">
@@ -477,6 +509,14 @@ export default function DataIngestion() {
         <span className="workspace-path">
           <span className="slash">/</span> Workflow
         </span>
+        <Link
+          className="discovery-link"
+          href="/discovery"
+          target="_blank"
+          rel="noopener"
+        >
+          CSV discovery <ArrowUpRight size={13} />
+        </Link>
         {index.fixture && (
           <Link href="/research" prefetch={false}>
             Demo · fictional data
@@ -535,14 +575,13 @@ export default function DataIngestion() {
           {dark ? <Sun size={16} /> : <Moon size={16} />}
         </button>
         <button
-          disabled={busy || open(run)}
+          disabled={busy}
           popoverTarget="workflow-menu"
           aria-label="Workflow options"
         >
           <Ellipsis size={16} />
         </button>
         <div id="workflow-menu" className="card-picker" popover="auto">
-          <Link href="/discovery">CSV discovery</Link>
           {!run && (
             <>
               <button
@@ -644,17 +683,36 @@ export default function DataIngestion() {
                 {plannerStatus}
               </small>
               <div className="line push workflow-actions">
+                {mode === "graph" && !node && !testing && !dirty && (
+                  <>
+                    <button disabled={!canRead} onClick={() => read("preview")}>
+                      Preview
+                    </button>
+                    <button disabled={!canRead} onClick={() => read("step")}>
+                      <StepForward size={14} /> Step
+                    </button>
+                    <button
+                      className="primary"
+                      aria-label="Run approved sources"
+                      disabled={!canRead}
+                      onClick={() => read("run")}
+                    >
+                      <Play size={14} /> Run
+                    </button>
+                  </>
+                )}
                 <button
                   disabled={busy}
                   onClick={() => {
                     setMode("graph");
+                    select("");
                     setTesting((t) => !t);
                   }}
                 >
                   <FlaskConical size={14} /> Test flow
                 </button>
                 <button
-                  className="primary"
+                  className={mode === "goal" ? "primary" : "quiet"}
                   disabled={busy}
                   onClick={() => {
                     setTesting(false);
@@ -703,7 +761,16 @@ export default function DataIngestion() {
             </>
           )}
         </div>
-        {!run && (mode === "graph" || mode === "goal") ? (
+        {run ? (
+          <RunReport
+            key={run.id}
+            run={run}
+            config={config}
+            offsets={offsets}
+            setOffsets={setOffsets}
+            retryable={retryable.map((b) => b.source)}
+          />
+        ) : mode === "graph" || mode === "goal" ? (
           <div className="work">
             <WorkflowGraph
               config={config}
@@ -713,14 +780,12 @@ export default function DataIngestion() {
               select={(id) => {
                 if (busy) return;
                 setTesting(false);
-                if (id && mode === "goal") setMode("graph");
                 select(id);
               }}
               onGenerate={() => {
                 if (mode === "goal") {
-                  const field = document.querySelector<HTMLTextAreaElement>(
-                    ".study-review textarea",
-                  );
+                  const field =
+                    document.querySelector<HTMLTextAreaElement>("#goal");
                   field?.focus();
 
                   return;
@@ -734,7 +799,6 @@ export default function DataIngestion() {
                   const next = addSourceStep(config, kind);
                   edit(next.plan);
                   setTesting(false);
-                  setMode("graph");
                   select(next.nodeId);
                 } catch (e) {
                   setError(
@@ -749,468 +813,495 @@ export default function DataIngestion() {
                   setGoal({ text: goal.text });
                 } else edit(next.plan);
                 setTesting(false);
-                setMode("graph");
                 select(next.nodeId);
               }}
               offsets={offsets}
               setOffsets={setOffsets}
             />
-            <aside
-              className="study-review"
-              key={mode === "goal" ? "goal" : testing ? "test" : node}
-            >
-              {mode === "goal" ? (
-                busy && !drafting ? (
-                  <small>Opening workspace…</small>
-                ) : (
-                  <>
-                    <Goal
-                      gateway={
-                        gatewayModel
-                          ? {
-                              model: plannerModel,
-                              workspace: gatewayModel,
-                              choose: (model) =>
-                                plannerCard
-                                  ? edit(
-                                      updateGtmStage(config, plannerCard.id, {
-                                        model,
-                                      }),
-                                    )
-                                  : setGoal({ ...goal, model }),
-                            }
-                          : undefined
-                      }
-                      value={goal.text}
-                      change={(text) => setGoal({ ...goal, text })}
-                      busy={drafting}
-                      submit={send}
-                      messages={messages}
-                      clear={() => {
-                        setMessages([]);
-                        setGoal({ ...goal, text: "" });
-                        setUndo(undefined);
-                      }}
-                      focus={node}
-                      open={openCard}
-                      review={
-                        config.brief.question
-                          ? () => openCard("review")
-                          : undefined
-                      }
-                      undo={
-                        undo
-                          ? () => {
-                              edit(undo.plan);
-                              select(undo.node);
-                              setGoal({ text: goal.text, model: undo.model });
-                              setMessages([
-                                ...messages,
-                                {
-                                  role: "assistant",
-                                  text: "Reverted my last edit.",
-                                },
-                              ]);
-                            }
-                          : undefined
-                      }
-                    />
-                  </>
-                )
-              ) : testing ? (
-                (() => {
-                  const dry = dryRunFlow(config, sampleText, index.planner);
-                  return (
-                    <div className="dry-run">
-                      <div className="line wrap">
-                        <h2>Test flow</h2>
-                        <button
-                          className="push"
-                          onClick={() => setTesting(false)}
-                        >
-                          Done
-                        </button>
-                      </div>
-                      <small>
-                        Dry run only · Zero network requests · Zero writes.
-                        Paste sample public text to check what passes through
-                        each step.
-                      </small>
-                      <label>
-                        Sample public page text
-                        <textarea
-                          rows={4}
-                          value={sampleText}
-                          onChange={(e) => setSampleText(e.target.value)}
-                        />
-                      </label>
-                      <section className="surface">
-                        <b>01 · Market scope</b>
-                        <p>{dry.market}</p>
-                      </section>
-                      {dry.stages.length > 0 && (
+            {mode === "goal" && (
+              <aside className="study-review eve-panel" aria-label="Eve chat">
+                <Goal
+                  gateway={
+                    gatewayModel
+                      ? {
+                          model: plannerModel,
+                          workspace: gatewayModel,
+                          choose: (model) =>
+                            plannerCard
+                              ? edit(
+                                  updateGtmStage(config, plannerCard.id, {
+                                    model,
+                                  }),
+                                )
+                              : setGoal({ ...goal, model }),
+                        }
+                      : undefined
+                  }
+                  value={goal.text}
+                  change={(text) => setGoal({ ...goal, text })}
+                  busy={busy}
+                  drafting={drafting}
+                  submit={send}
+                  messages={messages}
+                  clear={() => {
+                    setMessages([]);
+                    setGoal({ ...goal, text: "" });
+                    setUndo(undefined);
+                  }}
+                  focus={node}
+                  focusLabel={focus?.title}
+                  focusDetail={focus?.detail}
+                  nextStep={
+                    node ? stepHandoff(config, node).passesTo : undefined
+                  }
+                  open={openCard}
+                  review={
+                    config.brief.question ? () => openCard("review") : undefined
+                  }
+                  undo={
+                    undo
+                      ? () => {
+                          edit(undo.plan);
+                          select(undo.node);
+                          setGoal({ text: goal.text, model: undo.model });
+                          setMessages([
+                            ...messages,
+                            {
+                              role: "assistant",
+                              text: "Reverted my last edit.",
+                            },
+                          ]);
+                        }
+                      : undefined
+                  }
+                />
+              </aside>
+            )}
+            {(mode === "graph" || node) && (
+              <aside
+                className={
+                  "study-review" + (node && !testing ? " card-inspector" : "")
+                }
+                aria-label={
+                  focus ? focus.title + " inspector" : "Workflow review"
+                }
+                key={testing ? "test" : node}
+              >
+                {testing ? (
+                  (() => {
+                    const dry = dryRunFlow(config, sampleText, index.planner);
+                    return (
+                      <div className="dry-run">
+                        <div className="line wrap">
+                          <h2>Test flow</h2>
+                          <button
+                            className="push"
+                            onClick={() => setTesting(false)}
+                          >
+                            Done
+                          </button>
+                        </div>
+                        <small>
+                          Dry run only · Zero network requests · Zero writes.
+                          Paste sample public text to check what passes through
+                          each step.
+                        </small>
+                        <label>
+                          Sample public page text
+                          <textarea
+                            rows={4}
+                            value={sampleText}
+                            onChange={(e) => setSampleText(e.target.value)}
+                          />
+                        </label>
                         <section className="surface">
-                          <b>GTM specialist cards</b>
+                          <b>01 · Market scope</b>
+                          <p>{dry.market}</p>
+                        </section>
+                        {dry.stages.length > 0 && (
+                          <section className="surface">
+                            <b>GTM specialist cards</b>
+                            <ul>
+                              {dry.stages.map((s) => (
+                                <li key={s.id}>
+                                  {s.title} · {s.runtime}
+                                </li>
+                              ))}
+                            </ul>
+                          </section>
+                        )}
+                        <section className="surface">
+                          <b>02 · Planned sources (not called)</b>
                           <ul>
-                            {dry.stages.map((s) => (
+                            {dry.plannedSources.map((s) => (
                               <li key={s.id}>
-                                {s.title} · {s.runtime}
+                                {s.id} ({s.kind}):{" "}
+                                {s.targets.join(" · ") || "none yet"}
                               </li>
                             ))}
                           </ul>
                         </section>
-                      )}
-                      <section className="surface">
-                        <b>02 · Planned sources (not called)</b>
-                        <ul>
-                          {dry.plannedSources.map((s) => (
-                            <li key={s.id}>
-                              {s.id} ({s.kind}):{" "}
-                              {s.targets.join(" · ") || "none yet"}
-                            </li>
-                          ))}
-                        </ul>
-                      </section>
-                      <section className="surface">
-                        <b>03 · Check passages</b>
-                        <p>
-                          Supporting:{" "}
-                          {dry.supporting.length
-                            ? dry.supporting.map((m) => m.clue).join(" · ")
-                            : "None matched"}
-                        </p>
-                        <p>
-                          Contrary:{" "}
-                          {dry.contrary.length
-                            ? dry.contrary.map((m) => m.clue).join(" · ")
-                            : "None matched"}
-                        </p>
-                        <p>
-                          Missing clues:{" "}
-                          {dry.missingClues.length
-                            ? dry.missingClues.join(" · ")
-                            : "None"}
-                        </p>
-                      </section>
-                      <section className="surface">
-                        <b>04 · Research packet</b>
-                        <p>{dry.reviewQuestion}</p>
-                      </section>
-                    </div>
-                  );
-                })()
-              ) : node ? (
-                (() => {
-                  const handoff = stepHandoff(config, node);
-                  const contract = nodeContract(config, node, index.planner);
-                  const stage = activeStages(config).find((s) => s.id === node);
-                  const isSource = config.sources.some((s) => s.id === node);
-                  return (
-                    <>
-                      <div className="line wrap">
-                        <h2>
-                          {stage
-                            ? stage.title
-                            : node === "market"
-                              ? "Market"
-                              : node === "criteria"
-                                ? "Evidence checks"
-                                : node === "packet"
-                                  ? "Research packet"
-                                  : "Source"}
-                        </h2>
-                        <button
-                          className="push"
-                          disabled={busy}
-                          onClick={() => select("")}
-                        >
-                          Done
-                        </button>
-                      </div>
-                      {stage ? (
-                        <fieldset disabled={busy} className="form">
-                          <small>{stage.role}</small>
-                          {stage.kind === "agent" && (
-                            <GatewayModel
-                              model={stage.model}
-                              workspace={gatewayModel}
-                              disabled={
-                                stage.id === "source-planner" && !gatewayModel
-                              }
-                              choose={(model) =>
-                                edit(
-                                  updateGtmStage(config, stage.id, { model }),
-                                )
-                              }
-                            />
-                          )}
-                          <label>
-                            Card objective
-                            <textarea
-                              rows={3}
-                              maxLength={240}
-                              value={stage.objective}
-                              onChange={(e) =>
-                                edit(
-                                  updateGtmStage(config, stage.id, {
-                                    objective: e.target.value,
-                                  }),
-                                )
-                              }
-                            />
-                          </label>
-                        </fieldset>
-                      ) : (
-                        <PlanEditor
-                          config={config}
-                          edit={edit}
-                          disabled={busy}
-                          node={node}
-                        />
-                      )}
-                      <section className="surface handoff-box">
-                        <b>Handoff</b>
-                        <small>
-                          Receives {handoff.inputName} from{" "}
-                          {handoff.receivesFrom}
-                        </small>
-                        <small>
-                          Passes {handoff.outputName} → {handoff.passesTo}
-                        </small>
-                      </section>
-                      <section className="surface contract">
-                        <b>Execution contract</b>
-                        <p>
-                          <strong>Runtime</strong>
-                          <br />
-                          {contract.runtime}
-                        </p>
-                        <p>
-                          <strong>Permission</strong>
-                          <br />
-                          {contract.permission}
-                        </p>
-                        <p>
-                          <strong>Input → output</strong>
-                          <br />
-                          {contract.inputSchema} → {contract.outputSchema}
-                        </p>
-                        <p>
-                          <strong>Limits</strong>
-                          <br />
-                          {contract.limits.join(" · ")}
-                        </p>
-                        <p>
-                          <strong>Identity & deduplication</strong>
-                          <br />
-                          {contract.identityRule}
-                        </p>
-                        <p>
-                          <strong>Evidence saved</strong>
-                          <br />
-                          {contract.evidenceRule}
-                        </p>
-                        <div>
-                          <strong>Failure routes</strong>
-                          <ul>
-                            {contract.failureRoutes.map((route) => (
-                              <li key={route}>{route}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      </section>
-                      {stage && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => {
-                            edit(removeGtmStage(config, stage.id));
-                            select("");
-                          }}
-                        >
-                          <Trash2 size={14} /> Remove card
-                        </button>
-                      )}
-                      {isSource && config.sources.length > 1 && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => {
-                            edit(removeSourceStep(config, node));
-                            select("");
-                          }}
-                        >
-                          <Trash2 size={14} /> Remove source
-                        </button>
-                      )}
-                    </>
-                  );
-                })()
-              ) : (
-                <>
-                  <h2>{dirty ? "Review workflow" : "Approve access"}</h2>
-                  <b>{config.brief.question}</b>
-                  {config.sources.map((s) => (
-                    <section key={s.id} className="surface">
-                      <b>{connectors[s.kind].title}</b>
-                      <Scope source={s} config={config} />
-                      {!dirty && keyless(s) && (
-                        <label className="grant">
-                          <input
-                            type="checkbox"
-                            disabled={busy}
-                            checked={permitted.includes(s.id)}
-                            onChange={(e) =>
-                              setAllowed(
-                                e.target.checked
-                                  ? [...allowed, s.id]
-                                  : allowed.filter((id) => id !== s.id),
-                              )
-                            }
-                          />
-                          Allow {s.id} once
-                        </label>
-                      )}
-                    </section>
-                  ))}
-                  <p>
-                    <b>Look for</b>
-                    <br />
-                    {config.brief.clues.join(" · ")}
-                  </p>
-                  <p>
-                    <b>Contrary evidence</b>
-                    <br />
-                    {config.brief.against.join(" · ") || "None specified"}
-                  </p>
-                  <p>
-                    <b>Review per site</b>
-                    <br />
-                    {config.brief.reviewQuestion}
-                  </p>
-                  <small>
-                    Save dated passages, URLs and coverage gaps. No paid calls.
-                    Missing evidence stays unknown.
-                  </small>
-                  {dirty ? (
-                    <button
-                      className="primary"
-                      disabled={busy}
-                      onClick={() => action(save)}
-                    >
-                      Save workflow
-                    </button>
-                  ) : (
-                    <button
-                      className="primary"
-                      disabled={!canRead}
-                      onClick={() => read("run")}
-                    >
-                      Run approved sources
-                    </button>
-                  )}
-                </>
-              )}
-            </aside>
-          </div>
-        ) : (
-          <div className={run ? "ingestion results-view" : "ingestion"}>
-            <section key={run?.id ?? "plan"} className="ingestion-stage">
-              {run ? (
-                <RunReport
-                  run={run}
-                  config={config}
-                  retryable={retryable.map((b) => b.source)}
-                />
-              ) : (
-                <>
-                  <h2>Source permissions</h2>
-                  <p role="status">
-                    {dirty
-                      ? "Save the plan to enable permissions. Edits clear all permissions."
-                      : "Allow sources for one preview or run. Edits clear all permissions."}
-                  </p>
-                  <p>
-                    Preview sends external requests without saving evidence.
-                    Step starts a run with one step per allowed source. Run
-                    collects and saves evidence.
-                  </p>
-                  {config.sources.map((s) => (
-                    <article className="surface" key={s.id}>
-                      <div className="line wrap">
-                        {s.kind === "website" ? (
-                          <Globe2 size={16} />
-                        ) : (
-                          <Search size={16} />
-                        )}
-                        <strong>{connectors[s.kind].title}</strong>
-                        <small>{s.id}</small>
-                      </div>
-                      <Scope source={s} config={config} />
-                      {keyless(s) ? (
-                        <label className="grant">
-                          <input
-                            type="checkbox"
-                            checked={permitted.includes(s.id)}
-                            disabled={busy || dirty}
-                            onChange={(e) =>
-                              setAllowed(
-                                e.target.checked
-                                  ? [...allowed, s.id]
-                                  : allowed.filter((id) => id !== s.id),
-                              )
-                            }
-                          />
-                          Allow {s.id} once
-                        </label>
-                      ) : (
-                        <p>Disabled · requires an account or paid access.</p>
-                      )}
-                    </article>
-                  ))}
-                  {preview && (
-                    <section
-                      className="surface preview"
-                      aria-label="Preview results"
-                      tabIndex={-1}
-                      ref={previewPanel}
-                    >
-                      <b>Preview · nothing saved</b>
-                      {preview.map((p) => (
-                        <div key={p.source}>
+                        <section className="surface">
+                          <b>03 · Check passages</b>
                           <p>
-                            {p.source} ·{" "}
-                            {p.issue ?? p.rows.length + " sample results"}
+                            Supporting:{" "}
+                            {dry.supporting.length
+                              ? dry.supporting.map((m) => m.clue).join(" · ")
+                              : "None matched"}
                           </p>
-                          {p.rows.map((r) => (
-                            <SourceLink
-                              key={r.url}
-                              url={r.url}
-                              title={r.title}
-                            />
-                          ))}
+                          <p>
+                            Contrary:{" "}
+                            {dry.contrary.length
+                              ? dry.contrary.map((m) => m.clue).join(" · ")
+                              : "None matched"}
+                          </p>
+                          <p>
+                            Missing clues:{" "}
+                            {dry.missingClues.length
+                              ? dry.missingClues.join(" · ")
+                              : "None"}
+                          </p>
+                        </section>
+                        <section className="surface">
+                          <b>04 · Research packet</b>
+                          <p>{dry.reviewQuestion}</p>
+                        </section>
+                      </div>
+                    );
+                  })()
+                ) : node ? (
+                  (() => {
+                    const handoff = stepHandoff(config, node);
+                    const contract = nodeContract(config, node, index.planner);
+                    const stage = activeStages(config).find(
+                      (s) => s.id === node,
+                    );
+                    const isSource = config.sources.some((s) => s.id === node);
+                    return (
+                      <>
+                        <div className="line inspector-title">
+                          <span className="iconbox">
+                            {isSource ? (
+                              <Globe2 size={17} />
+                            ) : (
+                              <Workflow size={17} />
+                            )}
+                          </span>
+                          <div>
+                            <h2>{focus?.title}</h2>
+                            <small>
+                              {stage?.role ??
+                                (isSource ? "Source" : "Workflow")}{" "}
+                              · v{config.revision}
+                              {dirty ? " draft" : ""}
+                            </small>
+                          </div>
+                          <button
+                            aria-label="Done"
+                            title="Close inspector"
+                            className="quiet push"
+                            disabled={busy}
+                            onClick={() => select("")}
+                          >
+                            <X size={17} />
+                          </button>
                         </div>
-                      ))}
-                      <button onClick={() => setPreview(undefined)}>
-                        Close preview
+                        <div className="line inspector-tabs">
+                          <button
+                            aria-pressed={!trace}
+                            onClick={() => showTrace(false)}
+                          >
+                            Config
+                          </button>
+                          <button
+                            aria-pressed={trace}
+                            onClick={() => showTrace(true)}
+                          >
+                            Live trace
+                          </button>
+                        </div>
+                        <div className="inspector-scroll" key={String(trace)}>
+                          {trace ? (
+                            <section className="run-config">
+                              <h3>Not run</h3>
+                              <p>
+                                No events for this draft. Test flow uses sample
+                                text without reading sources.
+                              </p>
+                              <b>Planned handoff</b>
+                              <p>
+                                {handoff.receivesFrom} → {focus?.title} →{" "}
+                                {handoff.passesTo}
+                              </p>
+                              <b>Permission</b>
+                              <p>{contract.permission}</p>
+                            </section>
+                          ) : (
+                            <>
+                              {stage ? (
+                                <fieldset disabled={busy} className="form">
+                                  {stage.kind === "agent" &&
+                                    !(
+                                      stage.id === "source-planner" &&
+                                      mode === "goal" &&
+                                      gatewayModel
+                                    ) && (
+                                      <GatewayModel
+                                        model={stage.model}
+                                        workspace={gatewayModel}
+                                        disabled={
+                                          stage.id === "source-planner" &&
+                                          !gatewayModel
+                                        }
+                                        choose={(model) =>
+                                          edit(
+                                            updateGtmStage(config, stage.id, {
+                                              model,
+                                            }),
+                                          )
+                                        }
+                                      />
+                                    )}
+                                  <label>
+                                    Card objective
+                                    <textarea
+                                      rows={3}
+                                      maxLength={240}
+                                      value={stage.objective}
+                                      onChange={(e) =>
+                                        edit(
+                                          updateGtmStage(config, stage.id, {
+                                            objective: e.target.value,
+                                          }),
+                                        )
+                                      }
+                                    />
+                                  </label>
+                                </fieldset>
+                              ) : (
+                                <PlanEditor
+                                  config={config}
+                                  edit={edit}
+                                  disabled={busy}
+                                  node={node}
+                                />
+                              )}
+                              <h3>Routes</h3>
+                              <section className="surface handoff-box">
+                                <b>Handoff</b>
+                                <small>
+                                  Receives {handoff.inputName} from{" "}
+                                  {handoff.receivesFrom}
+                                </small>
+                                <small>
+                                  Passes {handoff.outputName} →{" "}
+                                  {handoff.passesTo}
+                                </small>
+                                {contract.failureRoutes.map((route) => (
+                                  <small key={route}>{route}</small>
+                                ))}
+                              </section>
+                              <section className="surface contract">
+                                <b>Execution contract</b>
+                                <p>
+                                  <strong>Runtime</strong>
+                                  <br />
+                                  {contract.runtime}
+                                </p>
+                                <p>
+                                  <strong>Permission</strong>
+                                  <br />
+                                  {contract.permission}
+                                </p>
+                                <p>
+                                  <strong>Input → output</strong>
+                                  <br />
+                                  {contract.inputSchema} →{" "}
+                                  {contract.outputSchema}
+                                </p>
+                                <p>
+                                  <strong>Limits</strong>
+                                  <br />
+                                  {contract.limits.join(" · ")}
+                                </p>
+                                <p>
+                                  <strong>Identity & deduplication</strong>
+                                  <br />
+                                  {contract.identityRule}
+                                </p>
+                                <p>
+                                  <strong>Evidence saved</strong>
+                                  <br />
+                                  {contract.evidenceRule}
+                                </p>
+                              </section>
+                              {stage && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    edit(removeGtmStage(config, stage.id));
+                                    select("");
+                                  }}
+                                >
+                                  <Trash2 size={14} /> Remove card
+                                </button>
+                              )}
+                              {isSource && config.sources.length > 1 && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    edit(removeSourceStep(config, node));
+                                    select("");
+                                  }}
+                                >
+                                  <Trash2 size={14} /> Remove source
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                        <div className="line inspector-save">
+                          <small>{dirty ? "Unsaved changes" : "Saved"}</small>
+                          <button
+                            className="primary push"
+                            disabled={busy || !dirty}
+                            onClick={() => action(save)}
+                          >
+                            Save workflow
+                          </button>
+                        </div>
+                      </>
+                    );
+                  })()
+                ) : (
+                  <>
+                    <h2>{dirty ? "Review workflow" : "Approve access"}</h2>
+                    {!dirty && (
+                      <p>
+                        Allow a source once. Preview reads without saving. Step
+                        saves one step per source. Run saves all collected
+                        evidence.
+                      </p>
+                    )}
+                    <b>{config.brief.question}</b>
+                    {config.sources.map((s) => (
+                      <section key={s.id} className="surface">
+                        <b>{connectors[s.kind].title}</b>
+                        <Scope source={s} config={config} />
+                        {!dirty && keyless(s) && (
+                          <label className="grant">
+                            <input
+                              type="checkbox"
+                              disabled={busy}
+                              checked={permitted.includes(s.id)}
+                              onChange={(e) =>
+                                setAllowed(
+                                  e.target.checked
+                                    ? [...allowed, s.id]
+                                    : allowed.filter((id) => id !== s.id),
+                                )
+                              }
+                            />
+                            Allow {s.id} once
+                          </label>
+                        )}
+                      </section>
+                    ))}
+                    <p>
+                      <b>Look for</b>
+                      <br />
+                      {config.brief.clues.join(" · ")}
+                    </p>
+                    <p>
+                      <b>Contrary evidence</b>
+                      <br />
+                      {config.brief.against.join(" · ") || "None specified"}
+                    </p>
+                    <p>
+                      <b>Review per site</b>
+                      <br />
+                      {config.brief.reviewQuestion}
+                    </p>
+                    <small>
+                      Save dated passages, URLs and coverage gaps. No paid
+                      calls. Missing evidence stays unknown.
+                    </small>
+                    {dirty && (
+                      <button
+                        className="primary"
+                        disabled={busy}
+                        onClick={() => action(save)}
+                      >
+                        Save workflow
                       </button>
-                    </section>
-                  )}
-                </>
-              )}
-            </section>
-            {!run && (
-              <aside>
-                <div className="scroll">
-                  <h2>Research brief</h2>
-                  <p>
-                    Web search starts from queries with no company list. Add
-                    websites only to read specific sites you already know.
-                  </p>
-                  <PlanEditor config={config} edit={edit} disabled={busy} />
-                </div>
+                    )}
+                    {previewResults}
+                  </>
+                )}
               </aside>
             )}
+          </div>
+        ) : (
+          <div className="ingestion">
+            <section className="ingestion-stage">
+              <h2>Source permissions</h2>
+              <p role="status">
+                {dirty
+                  ? "Save the plan to enable permissions. Edits clear all permissions."
+                  : "Allow sources for one preview or run. Edits clear all permissions."}
+              </p>
+              <p>
+                Preview sends external requests without saving evidence. Step
+                starts a run with one step per allowed source. Run collects and
+                saves evidence.
+              </p>
+              {config.sources.map((s) => (
+                <article className="surface" key={s.id}>
+                  <div className="line wrap">
+                    {s.kind === "website" ? (
+                      <Globe2 size={16} />
+                    ) : (
+                      <Search size={16} />
+                    )}
+                    <strong>{connectors[s.kind].title}</strong>
+                    <small>{s.id}</small>
+                  </div>
+                  <Scope source={s} config={config} />
+                  {keyless(s) ? (
+                    <label className="grant">
+                      <input
+                        type="checkbox"
+                        checked={permitted.includes(s.id)}
+                        disabled={busy || dirty}
+                        onChange={(e) =>
+                          setAllowed(
+                            e.target.checked
+                              ? [...allowed, s.id]
+                              : allowed.filter((id) => id !== s.id),
+                          )
+                        }
+                      />
+                      Allow {s.id} once
+                    </label>
+                  ) : (
+                    <p>Disabled · requires an account or paid access.</p>
+                  )}
+                </article>
+              ))}
+              {previewResults}
+            </section>
+            <aside>
+              <div className="scroll">
+                <h2>Research brief</h2>
+                <p>
+                  Web search starts from queries with no company list. Add
+                  websites only to read specific sites you already know.
+                </p>
+                <PlanEditor config={config} edit={edit} disabled={busy} />
+              </div>
+            </aside>
           </div>
         )}
       </>
@@ -1516,7 +1607,57 @@ function SourceEditor({
   return null;
 }
 
+function RunHistory({
+  events,
+  canReplay,
+}: {
+  events: IngestEvent[];
+  canReplay: boolean;
+}) {
+  const [cursor, seek] = useState<number>();
+  const current =
+    canReplay && cursor !== undefined ? events[cursor] : undefined;
+  if (!events.length) return <p>No events for this source.</p>;
+  return (
+    <section>
+      <h3>Run history · {events.length} events</h3>
+      {canReplay && (
+        <div className="line wrap">
+          {current && cursor !== undefined ? (
+            <>
+              <button disabled={!cursor} onClick={() => seek(cursor - 1)}>
+                Previous
+              </button>
+              <small>
+                Event {cursor + 1} of {events.length}
+              </small>
+              <button
+                disabled={cursor === events.length - 1}
+                onClick={() => seek(cursor + 1)}
+              >
+                Next
+              </button>
+              <button onClick={() => seek(undefined)}>Exit replay</button>
+            </>
+          ) : (
+            <button onClick={() => seek(0)}>Replay</button>
+          )}
+        </div>
+      )}
+      {(current ? [current] : events).map((event) => (
+        <div className="line wrap event" key={event.id}>
+          {event.label}
+          <small>
+            {event.source ?? "run"} · {event.at}
+          </small>
+        </div>
+      ))}
+    </section>
+  );
+}
 function RunReport({
+  offsets,
+  setOffsets,
   run,
   config,
   retryable,
@@ -1524,15 +1665,55 @@ function RunReport({
   run: IngestRun;
   config: Plan;
   retryable: string[];
+  offsets: React.ComponentProps<typeof WorkflowGraph>["offsets"];
+  setOffsets: React.ComponentProps<typeof WorkflowGraph>["setOffsets"];
 }) {
-  const [audit, setAudit] = useState(false);
+  const [card, setCard] = useState("packet");
+  const [panel, setPanel] = useState<"Config" | "Live trace" | "Results">(
+    "Results",
+  );
+  const [tab, setTab] = useState("");
+  const scroll = useRef<HTMLDivElement>(null);
+  const source = config.sources.find((s) => s.id === card);
+  const specialist = activeStages(config).find((s) => s.id === card);
+  const title = source
+    ? connectors[source.kind].title
+    : (specialist?.title ??
+      (card === "market"
+        ? "Define market"
+        : card === "criteria"
+          ? "Check passages"
+          : "Research packet"));
+  const Icon = source
+    ? Globe2
+    : card === "packet"
+      ? FileText
+      : card === "criteria"
+        ? GitBranch
+        : SlidersHorizontal;
+  const contract = nodeContract(config, card);
+  const handoff = stepHandoff(config, card);
   const throttled = ["partial", "failed"].includes(run.status)
     ? run.branches.filter((b) =>
         b.state.missedSearch?.some((miss) => miss.reason?.includes("HTTP 429")),
       )
     : [];
   const canToggle = !active(run) && (run.documents > 0 || throttled.length > 0);
-  const showAudit = audit || !canToggle;
+  const view = panel === "Results" && !canToggle ? "Live trace" : panel;
+  const showAudit = view === "Live trace";
+  const showResults = view === "Results";
+  function inspect(id: string) {
+    if (!id) return;
+    setCard(id);
+    if (config.sources.some((s) => s.id === id)) setPanel("Live trace");
+    else if (id === "packet" || id === "criteria" || id === "qualification") {
+      setTab(id === "packet" ? "" : "Compare rules");
+      setPanel("Results");
+    } else setPanel("Config");
+  }
+  useEffect(() => {
+    scroll.current?.scrollTo(0, 0);
+  }, [card, view, tab]);
   const [events, setEvents] = useState<IngestEvent[]>([]);
   const after = useRef(0);
   const [snapshot, setSnapshot] = useState<{
@@ -1604,180 +1785,303 @@ function RunReport({
   });
   const gaps = coverage.filter((c) => c.status !== "complete").length;
   return (
-    <>
-      <div className="line wrap">
-        <h2>{showAudit ? "Search details" : "Search results"}</h2>
-        {canToggle && (
-          <button className="push" onClick={() => setAudit(!audit)}>
-            {audit ? "Back to findings" : "Search details"}
-          </button>
-        )}
-      </div>
-      <p className="market-question">{config.brief.question}</p>
-      {!showAudit && config.brief.reviewQuestion && (
-        <p>
-          <b>What to check:</b> {config.brief.reviewQuestion}
-        </p>
-      )}
-      {!showAudit &&
-        throttled.map((branch) => {
-          const source = config.sources.find((s) => s.id === branch.source);
-          if (!source) return null;
-          return (
-            <p key={source.id} role="note">
-              <b>Web search hit a rate limit ({source.id}).</b>{" "}
-              {retryable.includes(source.id)
-                ? "Wait for the limit to reset before retrying. Retry sends new requests for missed work."
-                : !hasRetryBudget(config, source, branch)
-                  ? "No requests left for this source. After the limit resets, choose Use this plan and approve a new run."
-                  : "Review source permissions in Search details before starting a new run."}
-            </p>
-          );
-        })}
-      {gaps > 0 ? (
-        <p className="coverage-note">
-          {gaps} of {coverage.length} sources incomplete. Missing evidence
-          remains unknown.
-        </p>
-      ) : (
-        run.status === "complete" &&
-        run.documents === 0 && (
-          <p>No documents observed within these queries and limits.</p>
-        )
-      )}
-      {!showAudit &&
-        branches.some(
-          ({ state }) => state.remote?.submitted && !state.remote.runId,
-        ) && (
-          <p role="alert">
-            Unknown charge · hold for reconciliation. Retry disabled.
-          </p>
-        )}
-      {showAudit && (
-        <div className="coverage">
-          {coverage.map(({ source, branch, status, reason }) => {
-            const state = branch?.state;
-            const documents = data?.documents.filter(
-              (d) => d.source === source.id,
-            );
-            return (
-              <article
-                className="surface"
-                key={source.id}
-                aria-label={source.id + " coverage"}
-              >
-                <div className="line wrap">
-                  <b>{source.id}</b>
-                  <span className="pill">{status}</span>
-                </div>
-                {branch && state && (
-                  <>
-                    <p>
-                      {branch.requests} requests this attempt · {state.fetched}{" "}
-                      fetched · {documents?.length ?? "…"} saved
-                    </p>
-                    {reason && <p>{reason}</p>}
-                    {status === "not allowed" && (
-                      <p>Allow this source in a new run to check it.</p>
-                    )}
-                    {status === "disconnected" && <p>Source unavailable</p>}
-                    {status === "limited" && (
-                      <p>Only part of this scope was checked.</p>
-                    )}
-                    {status === "failed" && retryable.includes(source.id) && (
-                      <p>Review the source and its limits before retrying.</p>
-                    )}
-                    {state.remote?.submitted && !state.remote.runId && (
-                      <p>
-                        Unknown charge · hold for reconciliation. Retry
-                        disabled.
-                      </p>
-                    )}
-                    <small>
-                      {keyless(source)
-                        ? "Keyless · paid calls disabled"
-                        : "Account access disabled · billed cost unknown"}
-                      {state.usd != null && " · recorded USD " + state.usd}
-                      {state.credits != null &&
-                        state.credits > 0 &&
-                        " · reported credits " + state.credits}
-                    </small>
-                    <small>
-                      Cursor {state.cursor} · {missedCount(state)} missed ·{" "}
-                      {state.queue.length + (state.results?.length ?? 0)} queued
-                      · {state.outside} outside scope
-                    </small>
-                  </>
-                )}
-                <h3>Scope · {connectors[source.kind].title}</h3>
-                <Scope source={source} config={config} />
-                {state &&
-                  Object.entries(state.skipped).map(([reason, count]) => (
-                    <p key={reason}>
-                      {count} skipped · {reason}
-                    </p>
-                  ))}
-              </article>
-            );
-          })}
+    <div className="work run-workspace">
+      <WorkflowGraph
+        config={config}
+        run={run}
+        selection={card}
+        select={inspect}
+        offsets={offsets}
+        setOffsets={setOffsets}
+      />
+      <aside className="run-inspector results-view" aria-label="Run inspector">
+        <div className="line inspector-heading">
+          <span className="iconbox">
+            <Icon size={18} />
+          </span>
+          <div>
+            <h2>{title}</h2>
+            <small>
+              {card} · Run #{run.id}
+            </small>
+          </div>
         </div>
-      )}
-      {error && (
-        <div role="alert">
-          {error}
-          <button
-            onClick={() => {
-              setError("");
-              setSnapshot(undefined);
-              setReload(reload + 1);
-            }}
-          >
-            Reload saved data
-          </button>
-        </div>
-      )}
-      {showAudit && (
-        <section>
-          <h3>Saved brief</h3>
-          <p>
-            Geography:{" "}
-            {config.brief.geography === "GB" ? "United Kingdom" : "Anywhere"}
-          </p>
-          <p>Clues: {config.brief.clues.join(" · ")}</p>
-          <p>
-            Contrary clues:{" "}
-            {config.brief.against.join(" · ") || "None specified"}
-          </p>
-        </section>
-      )}
-      {showAudit && events.length > 0 && (
-        <section>
-          <h3>Run history · {events.length} events</h3>
-          {events.map((event) => (
-            <div className="line wrap event" key={event.id}>
-              {event.label}
-              <small>
-                {event.source ?? "run"} · {event.at}
-              </small>
-            </div>
+        <div
+          className="line inspector-tabs"
+          role="group"
+          aria-label="Inspector view"
+        >
+          {(["Config", "Live trace", "Results"] as const).map((name) => (
+            <button
+              key={name}
+              aria-pressed={view === name}
+              disabled={name === "Results" && !canToggle}
+              onClick={() => {
+                if (
+                  name === "Results" &&
+                  card !== "criteria" &&
+                  card !== "qualification" &&
+                  card !== "packet"
+                )
+                  inspect("packet");
+                else setPanel(name);
+              }}
+            >
+              {name}
+            </button>
           ))}
-        </section>
-      )}
-      {!showAudit &&
-        run.documents > 0 &&
-        (data ? (
-          <SavedEvidence
-            key={run.epoch}
-            clues={config.brief.clues}
-            sources={config.sources}
-            data={data}
-            runId={run.id}
-            epoch={run.epoch}
-          />
-        ) : (
-          !error && <p>Loading findings…</p>
-        ))}
-    </>
+        </div>
+        <div className="inspector-scroll" ref={scroll}>
+          {view === "Config" && (
+            <section className="run-config">
+              <h3>{specialist?.role ?? "Saved configuration"}</h3>
+              <p>
+                {specialist?.objective ??
+                  (card === "packet"
+                    ? config.brief.reviewQuestion
+                    : config.brief.question)}
+              </p>
+              {source && <Scope source={source} config={config} />}
+              {card === "market" && (
+                <p>
+                  {config.brief.geography === "GB"
+                    ? "United Kingdom"
+                    : "Anywhere"}{" "}
+                  · {draftOrigin(config.brief)}
+                </p>
+              )}
+              {card === "criteria" && (
+                <>
+                  <h3>Supporting clues</h3>
+                  <p>{config.brief.clues.join(" · ")}</p>
+                  <h3>Contrary clues</h3>
+                  <p>{config.brief.against.join(" · ") || "None specified"}</p>
+                </>
+              )}
+              <h3>Handoff</h3>
+              <p>
+                {handoff.inputName} → {handoff.outputName}
+              </p>
+              <h3>Permission</h3>
+              <p>{contract.permission}</p>
+              <h3>Limits</h3>
+              <p>{contract.limits.join(" · ")}</p>
+              <h3>Identity</h3>
+              <p>{contract.identityRule}</p>
+              <h3>Evidence</h3>
+              <p>{contract.evidenceRule}</p>
+              <h3>Failure routes</h3>
+              <ul>
+                {contract.failureRoutes.map((route) => (
+                  <li key={route}>{route}</li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {view !== "Config" && (
+            <>
+              {showResults && config.brief.reviewQuestion && (
+                <p className="market-question">{config.brief.reviewQuestion}</p>
+              )}
+              {showResults &&
+                throttled.map((branch) => {
+                  const source = config.sources.find(
+                    (s) => s.id === branch.source,
+                  );
+                  if (!source) return null;
+                  return (
+                    <p key={source.id} role="note">
+                      <b>Web search hit a rate limit ({source.id}).</b>{" "}
+                      {retryable.includes(source.id)
+                        ? "Wait for the limit to reset before retrying. Retry sends new requests for missed work."
+                        : !hasRetryBudget(config, source, branch)
+                          ? "No requests left for this source. After the limit resets, choose Use this plan and approve a new run."
+                          : "Review source permissions in Live trace before starting a new run."}
+                    </p>
+                  );
+                })}
+              {gaps > 0 ? (
+                <p className="coverage-note">
+                  {gaps} of {coverage.length} sources incomplete. Missing
+                  evidence remains unknown.
+                </p>
+              ) : (
+                run.status === "complete" &&
+                run.documents === 0 && (
+                  <p>No documents observed within these queries and limits.</p>
+                )
+              )}
+              {!showAudit &&
+                branches.some(
+                  ({ state }) => state.remote?.submitted && !state.remote.runId,
+                ) && (
+                  <p role="alert">
+                    Unknown charge · hold for reconciliation. Retry disabled.
+                  </p>
+                )}
+              {showAudit && (
+                <div className="coverage">
+                  {source && (
+                    <button
+                      onClick={() => {
+                        setCard("packet");
+                        setPanel("Live trace");
+                      }}
+                    >
+                      All sources
+                    </button>
+                  )}
+                  {coverage
+                    .filter((c) => !source || c.source.id === card)
+                    .map(({ source, branch, status, reason }) => {
+                      const state = branch?.state;
+                      const documents = data?.documents.filter(
+                        (d) => d.source === source.id,
+                      );
+                      return (
+                        <article
+                          className="surface"
+                          key={source.id}
+                          aria-label={source.id + " coverage"}
+                        >
+                          <div className="line wrap">
+                            <b>{source.id}</b>
+                            <span className="pill">{status}</span>
+                          </div>
+                          {branch && state && (
+                            <>
+                              <p>
+                                {branch.requests} requests this attempt ·{" "}
+                                {state.fetched} fetched ·{" "}
+                                {documents?.length ?? "…"} saved
+                              </p>
+                              {reason && <p>{reason}</p>}
+                              {status === "not allowed" && (
+                                <p>
+                                  Allow this source in a new run to check it.
+                                </p>
+                              )}
+                              {status === "disconnected" && (
+                                <p>Source unavailable</p>
+                              )}
+                              {status === "limited" && (
+                                <p>Only part of this scope was checked.</p>
+                              )}
+                              {status === "failed" &&
+                                retryable.includes(source.id) && (
+                                  <p>
+                                    Review the source and its limits before
+                                    retrying.
+                                  </p>
+                                )}
+                              {state.remote?.submitted &&
+                                !state.remote.runId && (
+                                  <p>
+                                    Unknown charge · hold for reconciliation.
+                                    Retry disabled.
+                                  </p>
+                                )}
+                              <small>
+                                {keyless(source)
+                                  ? "Keyless · paid calls disabled"
+                                  : "Account access disabled · billed cost unknown"}
+                                {state.usd != null &&
+                                  " · recorded USD " + state.usd}
+                                {state.credits != null &&
+                                  state.credits > 0 &&
+                                  " · reported credits " + state.credits}
+                              </small>
+                              <small>
+                                Cursor {state.cursor} · {missedCount(state)}{" "}
+                                missed ·{" "}
+                                {state.queue.length +
+                                  (state.results?.length ?? 0)}{" "}
+                                queued · {state.outside} outside scope
+                              </small>
+                            </>
+                          )}
+                          <h3>Scope · {connectors[source.kind].title}</h3>
+                          <Scope source={source} config={config} />
+                          {state &&
+                            Object.entries(state.skipped).map(
+                              ([reason, count]) => (
+                                <p key={reason}>
+                                  {count} skipped · {reason}
+                                </p>
+                              ),
+                            )}
+                        </article>
+                      );
+                    })}
+                </div>
+              )}
+              {error && (
+                <div role="alert">
+                  {error}
+                  <button
+                    onClick={() => {
+                      setError("");
+                      setSnapshot(undefined);
+                      setReload(reload + 1);
+                    }}
+                  >
+                    Reload saved data
+                  </button>
+                </div>
+              )}
+              {showAudit && (
+                <section>
+                  <h3>Saved brief</h3>
+                  <p>
+                    Geography:{" "}
+                    {config.brief.geography === "GB"
+                      ? "United Kingdom"
+                      : "Anywhere"}
+                  </p>
+                  <p>Clues: {config.brief.clues.join(" · ")}</p>
+                  <p>
+                    Contrary clues:{" "}
+                    {config.brief.against.join(" · ") || "None specified"}
+                  </p>
+                </section>
+              )}
+              {showAudit && events.length > 0 && (
+                <RunHistory
+                  key={card}
+                  events={events.filter((e) => !source || e.source === card)}
+                  canReplay={!active(run)}
+                />
+              )}
+            </>
+          )}
+          {run.documents > 0 &&
+            (data ? (
+              <div hidden={!showResults}>
+                <SavedEvidence
+                  key={run.epoch}
+                  tab={
+                    tab &&
+                    (data.firms.length ||
+                      !["Sites", "Compare rules"].includes(tab))
+                      ? tab
+                      : data.firms.length
+                        ? "Sites"
+                        : "Documents"
+                  }
+                  setTab={setTab}
+                  clues={config.brief.clues}
+                  sources={config.sources}
+                  data={data}
+                  runId={run.id}
+                  epoch={run.epoch}
+                />
+              </div>
+            ) : (
+              showResults && !error && <p>Loading findings…</p>
+            ))}
+        </div>
+      </aside>
+    </div>
   );
 }
 
@@ -1810,19 +2114,22 @@ function PageCitation({
 }
 
 function SavedEvidence({
+  tab,
+  setTab,
   clues,
   sources,
   data,
   runId,
   epoch,
 }: {
+  tab: string;
+  setTab: (tab: string) => void;
   clues: string[];
   sources: Source[];
   data: Evidence;
   runId: number;
   epoch: number;
 }) {
-  const [tab, setTab] = useState(data.firms.length ? "Sites" : "Documents");
   const limit = distinctClues(clues).length;
   const [baseline, setBaseline] = useState(limit > 1 ? 1 : 0);
   const [variant, setVariant] = useState(Math.min(2, limit));
@@ -1981,7 +2288,7 @@ function SavedEvidence({
                       query: { run: runId, site: firm.site },
                     }}
                   >
-                    Open research packet
+                    Open research packet <ArrowUpRight size={13} />
                   </Link>
                 </div>
                 {result && (

@@ -166,7 +166,7 @@ async function agentModel<T extends z.ZodType>(
 }
 
 const privateData =
-  /@|\b(personal|private (?:data|details|address(?:es)?|contacts?|information)|(?:phone|mobile|cell|telephone)[ -]?(?:numbers?|nos?)|e[ -]?mails?|contact (?:details|info(?:rmation)?|lists?)|home address(?:es)?|passwords?|credentials?)\b/i;
+  /@|\b(personal|private (?:data|details|address(?:es)?|contacts?|information|e[ -]?mails?)|(?:phone|mobile|cell|telephone)[ -]?(?:numbers?|nos?)|e[ -]?mails?(?!\s+(?:support|automation|triage|routing|processing|ticketing|classification)\b)|contact (?:details|info(?:rmation)?|lists?)|home address(?:es)?|passwords?|credentials?)\b/i;
 export const industryIdea = z.strictObject({
   industry: z.string().trim().min(3).max(65),
   jobTitle: phrase.max(45),
@@ -193,12 +193,7 @@ function companyDescription(input: string) {
   if (
     description.length < 12 ||
     description.length > 500 ||
-    privateData.test(
-      description.replace(
-        /\be[ -]?mail(?=\s+(?:support|automation|triage|routing|processing|ticketing|classification)\b)/gi,
-        "",
-      ),
-    ) ||
+    privateData.test(description) ||
     /https?:\/\//i.test(description)
   )
     throw Error(
@@ -580,7 +575,7 @@ const conversationPrompt = [
   "Discuss the specific buyer, workflow, pain hypothesis, competing explanation, decision role, timing, offer and channel. Never invent TAM, outcomes, buying intent, facts, sources or completed work. If the goal is unclear ask one useful question. For advice or questions return draft:null and actions:[] unless asked to edit or show a card.",
   "Only for a new research request on a fresh canvas return a draft with a standalone goal incorporating prior answers. Keep URLs out of the draft; for URLs supplied in the latest request use add website and websites actions. Choose a buyer page type for source, primary query, two to four short supporting clues, one distinct competing alternative for against, counterQuery and a falsifiable check. Keep the seller out of queries.",
   "Otherwise draft MUST be null. Edit only what the user requests, using actions in order. target is a card ID. add takes search, website, source-planner, identity, enrichment, qualification or outcome. New sources use first free ID search1, website1 etc. remove takes an existing source or specialist. open takes any existing card, market, criteria, packet, review or test. Use [] for those actions.",
-  "objective sets one specialist objective. queries replaces all queries on a search ID (include a counterexample); websites sets the URL list on a website ID only from URLs explicitly supplied by user. clues and against replace respective lists on criteria. question, geography (GB or any), name and reviewQuestion take one string each. For edits preserve unrelated values. Use open last to inspect the result when asked.",
+  "objective sets one specialist objective. queries replaces all queries on a search ID (include a counterexample); websites appends to a website ID. Send only new URLs literally supplied in the latest message. Existing addresses are retained automatically. clues and against replace respective lists on criteria. question, geography (GB or any), name and reviewQuestion take one string each. For edits preserve unrelated values. Use open last to inspect the result when asked.",
   "No source calls, grants, runs, contact data, spending or outreach. Never claim to have executed a run or verified a hypothesis. Explain the specific change concisely in plain text.",
 ].join("\n");
 

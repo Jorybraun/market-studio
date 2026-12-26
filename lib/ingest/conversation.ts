@@ -1,9 +1,19 @@
 import { z } from "zod";
-import { gtmStageId, gtmStage, plan, type Plan, webUrl } from "./plan";
+import {
+  connectors,
+  gtmStageId,
+  gtmStage,
+  plan,
+  type Plan,
+  webUrl,
+  withinPath,
+  type PlannerRuntime,
+} from "./plan";
 import {
   activeStages,
   addGtmStage,
   addSourceStep,
+  nodeContract,
   removeGtmStage,
   removeSourceStep,
   stepHandoff,
@@ -37,16 +47,68 @@ export const canvasAction = z.strictObject({
 export type CanvasAction = z.infer<typeof canvasAction>;
 export type Turn = { reply: string; draft?: Plan; actions: CanvasAction[] };
 
-export function canvasContext(config: Plan, selection: string) {
+export function cardSummary(config: Plan, selection: string) {
+  const source = config.sources.find((s) => s.id === selection);
+  const stage = activeStages(config).find((s) => s.id === selection);
+  const { brief } = config;
+  if (stage) return { title: stage.title, detail: stage.objective };
+  if (source)
+    return {
+      title: connectors[source.kind].title,
+      detail:
+        source.kind === "search"
+          ? source.queries.filter(Boolean).join(" · ") ||
+            "Add a primary search and a competing explanation."
+          : source.kind === "website"
+            ? source.seeds
+                .filter(Boolean)
+                .map((v) => webUrl(v)?.hostname)
+                .join(" · ") || "Which public websites should we include?"
+            : "Requires separate access.",
+    };
+  if (selection === "criteria")
+    return {
+      title: "Check passages",
+      detail:
+        "Look for: " +
+        (brief.clues.filter(Boolean).join(", ") || "not set") +
+        ". Contrary: " +
+        (brief.against.filter(Boolean).join(", ") || "not set") +
+        ".",
+    };
+  if (selection === "packet")
+    return {
+      title: "Research packet",
+      detail: brief.reviewQuestion || "What should the reviewer verify?",
+    };
+  return {
+    title: "Define market",
+    detail:
+      brief.question || "Which buyers and workflow should we investigate?",
+  };
+}
+
+export function canvasContext(
+  config: Plan,
+  selection: string,
+  runtime?: PlannerRuntime,
+) {
+  const contract = selection
+    ? nodeContract(config, selection, runtime)
+    : undefined;
+  if (contract)
+    contract.limits = contract.limits.filter(
+      (limit) => !limit.startsWith("Path "),
+    );
   return {
     selection,
+    selectedCard: selection
+      ? { ...cardSummary(config, selection), contract }
+      : undefined,
     handoff: selection ? stepHandoff(config, selection) : undefined,
     name: config.name,
     brief: config.brief,
-    stages: activeStages(config).map(({ id, objective }) => ({
-      id,
-      objective,
-    })),
+    stages: activeStages(config),
     limits: config.limits,
     sources: config.sources.map((s) =>
       s.kind === "search"
@@ -54,6 +116,7 @@ export function canvasContext(config: Plan, selection: string) {
             id: s.id,
             kind: s.kind,
             queries: s.queries,
+            exclude: s.exclude,
             results: s.results,
             read: s.read,
             account: s.account,
@@ -64,6 +127,9 @@ export function canvasContext(config: Plan, selection: string) {
               kind: s.kind,
               pages: s.pages,
               depth: s.depth,
+              scope: s.path.replace(/\/+$/, "")
+                ? "Restricted to the configured path"
+                : "Entire site",
               seeds: s.seeds.map((v) => webUrl(v)?.hostname ?? ""),
             }
           : { id: s.id, kind: s.kind },
@@ -149,8 +215,23 @@ export function applyCanvasActions(
             ),
           };
         } else if (action === "websites" && source?.kind === "website") {
-          const updated = { ...source, seeds: values };
+          const seeds = [
+            ...new Set([...source.seeds.filter(Boolean), ...values]),
+          ];
+          const updated = {
+            ...source,
+            seeds,
+            ...(!source.seeds.some(Boolean)
+              ? { pages: seeds.length, depth: 0 }
+              : { pages: Math.max(seeds.length, source.pages) }),
+          };
           plan.shape.sources.parse([updated]);
+          if (!seeds.every((seed) => withinPath(new URL(seed), source.path)))
+            throw Error(
+              "Keep every address within " +
+                source.path +
+                " or add a separate Website card.",
+            );
           next = {
             ...next,
             sources: next.sources.map((s) => (s === source ? updated : s)),

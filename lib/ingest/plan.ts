@@ -7,6 +7,10 @@ export function webUrl(value: string) {
   const u = new URL(value);
   return /^https?:$/.test(u.protocol) && !u.username && !u.password ? u : null;
 }
+export function withinPath(url: URL, prefix: string) {
+  const root = prefix.replace(/\/+$/, "");
+  return url.pathname === root || url.pathname.startsWith(root + "/");
+}
 const common = new Set(
   "and the for with from that this are was were has have who which into our your their they you its not all any can will per via out over than".split(
     " ",

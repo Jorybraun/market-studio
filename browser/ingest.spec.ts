@@ -81,12 +81,12 @@ test("website scope needs a starting address within the allowed path", async ({
   await button(page, "Add website").click();
   const addresses = page.getByLabel(/Website addresses/);
   await addresses.fill(
-    "https://juniper.example/\nhttps://fir.example/services-old",
+    "https://juniper.example/services\nhttps://fir.example/services-old",
   );
   await page.getByLabel("Allowed path prefix").fill("/services/");
   await button(page, "Save plan").click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText(
-    "website1 — Add a website address within /services/",
+    "website1 — Keep every website address within /services/",
   );
   const allow = page.getByLabel("Allow website1 once");
   await expect(allow).toBeDisabled();
@@ -153,6 +153,12 @@ test("paused controls allow only keyless work after registry completion", async 
   };
   const writes = await mockHistory(page, config, run);
   await expect(button(page, "Stop")).toBeEnabled();
+  await button(page, "Workflow options").click();
+  await expect(
+    page.getByRole("link", { name: "CSV discovery" }),
+  ).toHaveAttribute("href", "/discovery");
+  await expect(button(page, "Set up manually")).toHaveCount(0);
+  await page.keyboard.press("Escape");
   for (const name of ["Step", "Resume"])
     await expect(button(page, name)).toBeDisabled();
 
@@ -349,13 +355,16 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await button(page, "Step").click();
     await expect(page.getByRole("status")).toContainText("paused");
     await button(page, "Resume").click();
-    const details = button(page, "Search details");
-    const findings = button(page, "Back to findings");
+    const details = button(page, "Live trace");
+    const findings = button(page, "Results");
     await expect(
-      page.getByRole("heading", { name: "Search results" }),
+      page.getByRole("heading", { name: "Research packet" }),
     ).toBeVisible();
     await expect(page.getByText(/3 of 3 sources incomplete/)).toBeVisible();
-    await expect(page.getByRole("complementary")).toHaveCount(0);
+    await expect(
+      page.getByRole("complementary", { name: "Run inspector" }),
+    ).toBeInViewport();
+    await expect(page.locator(".react-flow__node")).toHaveCount(6);
     await expect(page.getByLabel("search1 coverage")).toHaveCount(0);
     await expect(page.getByText(/Web search hit a rate limit/)).toBeVisible();
     await expect(page.locator("details")).toHaveCount(0);
@@ -371,6 +380,14 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
       exact: true,
     });
     await expect(page.getByText(/Run history ·/)).toBeVisible();
+    const readsBeforeReplay = calls.slice();
+    await button(page, "Replay").click();
+    await button(page, "Next").click();
+    await expect(page.getByText(/Event 2 of/)).toBeVisible();
+    await button(page, "Previous").click();
+    await expect(page.getByText(/Event 1 of/)).toBeVisible();
+    await button(page, "Exit replay").click();
+    expect(calls).toEqual(readsBeforeReplay);
     await findings.click();
     await expect(firm).toContainText("Our analysts");
     await expect(firm).toContainText("Matched “build target lists”");
@@ -387,7 +404,17 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
       path: test.info().outputPath("fixture-evidence.png"),
     });
     const captured = calls.slice();
-    await button(page, "Compare rules · 2").click();
+    await page.locator('[data-id="search2"]').click();
+    await expect(page.getByLabel("search2 coverage")).toContainText("HTTP 429");
+    await expect(page.getByLabel("search1 coverage")).toHaveCount(0);
+    await button(page, "Config").click();
+    await expect(page.locator(".run-config")).toContainText("UK jobs");
+    await expect(page.locator(".run-config")).toContainText("SavedPages/v1");
+    await page.locator('[data-id="criteria"]').click();
+    await expect(button(page, "Compare rules · 2")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     const rules = page.getByLabel("Compare site rules");
     await expect(rules).toContainText("2 → 1 sites");
     await expect(rules).toContainText("Left 1");
@@ -401,6 +428,13 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await rules.getByLabel("Variant").selectOption("1");
     await expect(firm).toContainText("Joined · 1 of 2");
     await expect(rules).toContainText("Joined 1");
+    await details.click();
+    await expect(rules).not.toBeVisible();
+    await findings.click();
+    await expect(rules.getByLabel("Baseline")).toHaveValue("2");
+    await expect(rules.getByLabel("Variant")).toHaveValue("1");
+    await expect(rules.getByLabel("Changes only")).toBeChecked();
+    await expect(firm).toContainText("Joined · 1 of 2");
     await expect(
       firm.getByRole("link", { name: documents[0].url }),
     ).toBeVisible();
@@ -427,6 +461,9 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await page.keyboard.press("Escape");
     await expect(support).toBeFocused();
     await page.setViewportSize({ width: 375, height: 812 });
+    await expect(page.locator(".ordered [aria-pressed=true]")).toBeVisible();
+    await rules.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath("rules-phone.png") });
     await firm.getByRole("button", { name: /We offer automated/ }).click();
     await expect(dialog).toContainText("Source date · unknown");
     await expect(dialog.getByRole("link")).toHaveAttribute(
@@ -754,7 +791,8 @@ test("one goal builds editable cards and requires approval before packet review"
     await button(page, "Done").click();
     await button(page, "Save workflow").click();
     await expect(grant).not.toBeChecked();
-    await expect(button(page, "Run approved sources")).toBeDisabled();
+    for (const label of ["Preview", "Step", "Run approved sources"])
+      await expect(button(page, label)).toBeDisabled();
     expect(calls).toEqual([]);
     expect(ops.filter((op) => op !== "index")).toEqual([
       "converse",
@@ -769,6 +807,7 @@ test("one goal builds editable cards and requires approval before packet review"
     await grant.check();
     await button(page, "Run approved sources").click();
     await page.getByRole("link", { name: "Open research packet" }).click();
+    await page.waitForURL("**/research/saved?**");
     await expect(page.getByText(question, { exact: false })).toBeVisible();
     await expect(
       page.getByRole("button", { name: /Our team checks/ }),
@@ -831,9 +870,9 @@ test("a rate limit keeps the plan and requires fresh approval after the retry bu
     const retry = button(page, "Retry search1");
     await expect(retry).toBeEnabled();
     await expect(page.getByText(/Run history ·/)).toHaveCount(0);
-    await button(page, "Search details").click();
+    await button(page, "Live trace").click();
     await expect(page.getByLabel("search1 coverage")).toContainText("HTTP 429");
-    await button(page, "Back to findings").click();
+    await button(page, "Results").click();
     expect(calls).toEqual([query]);
     await retry.click();
     await expect(page.getByText(/No requests left/)).toBeVisible();
@@ -1026,14 +1065,14 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
   await button(page, "Add card").click();
   await page.getByRole("button", { name: "Source planner" }).click();
   await expect(model).toHaveValue(sol);
-  await button(page, "Ask Eve").click();
+  await expect(page.locator("#goal")).toBeVisible();
   await expect(page.locator("#goal")).toHaveValue(
     "Find fictional UK banks reviewing company documents",
   );
   await button(page, "Send message").click();
-  await expect(page.getByRole("main").getByRole("alert")).toContainText(
-    "replace",
-  );
+  await expect(
+    page.getByRole("alert").filter({ hasText: "replace" }),
+  ).toContainText("replace");
   await page.goto("/");
   await model.selectOption(sol);
   await page
@@ -1046,7 +1085,7 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
   await model.selectOption(luna);
   await expect(status).toContainText(sol);
   await expect(page.locator(".contract")).toContainText(luna);
-  await button(page, "Ask Eve").click();
+  await expect(page.locator("#goal")).toBeVisible();
   await expect(model).toHaveValue(luna);
   await model.selectOption("");
   await page.setViewportSize({ width: 390, height: 844 });
@@ -1254,6 +1293,50 @@ test("box-selected cards move together before release", async ({ page }) => {
   expect(await second.boundingBox()).toEqual(right);
 });
 
+test("a URL reply goes to Eve instead of reading the seller website", async ({
+  page,
+}) => {
+  const url = "https://freight.example/";
+  const ops: string[] = [];
+  await page.route("**/api/ingest", (route) => {
+    const req = route.request().postDataJSON();
+    ops.push(req.op);
+    if (req.op === "index")
+      return route.fulfill({
+        json: { versions: [], runs: [], fixture: false },
+      });
+    if (req.op !== "converse") return route.abort();
+    return route.fulfill({
+      json:
+        req.message === url
+          ? {
+              reply: "Website added to plan",
+              actions: [
+                { action: "websites", target: "website1", values: [url] },
+              ],
+            }
+          : {
+              reply: "Which website?",
+              actions: [{ action: "add", target: "website", values: [] }],
+            },
+    });
+  });
+  await page.goto("/ingest?new");
+  const field = page.locator("#goal");
+  await field.fill("Add a website");
+  await field.press("Enter");
+  await expect(
+    page.getByText("Which website?", { exact: false }),
+  ).toBeVisible();
+  await field.fill(url);
+  await expect(button(page, "Read my website")).toHaveCount(0);
+  await field.press("Enter");
+  await expect(
+    page.getByText("Website added to plan", { exact: false }),
+  ).toBeVisible();
+  expect(ops).toEqual(["index", "converse", "converse"]);
+});
+
 test("Eve asks, edits the shared canvas, opens a card and undoes without losing manual queries", async ({
   page,
 }, info) => {
@@ -1326,10 +1409,22 @@ test("Eve asks, edits the shared canvas, opens a card and undoes without losing 
   await page.locator('[data-id="search1"]').click();
   const queries = page.getByLabel(/Search queries/);
   await queries.fill("manual customs checks\nautomated customs clearance");
-  await button(page, "Ask Eve").click();
+  await expect(page.locator("#goal")).toBeVisible();
+  await expect(page.locator(".eve-selection")).toContainText(
+    "manual customs checks",
+  );
+  await expect(page.locator(".card-inspector")).toContainText(
+    "Unsaved changes",
+  );
+  await button(page, "Live trace").click();
+  await expect(page.locator(".card-inspector")).toContainText("Not run");
+  await button(page, "Config").click();
   await send("UK. Add a qualification rule for manual reviews.");
   const rule = page.locator('[data-id="qualification"]');
   await expect(rule).toContainText("explicit document reviews");
+  expect(
+    JSON.parse(turns[1].canvas).selectedCard.contract.permission,
+  ).toContain("one-run");
   expect(turns[1].history[1].text).toContain("Which region");
   expect(JSON.parse(turns[1].canvas).sources[0].queries[0]).toBe(
     "manual customs checks",
@@ -1341,13 +1436,13 @@ test("Eve asks, edits the shared canvas, opens a card and undoes without losing 
   await expect(queries).toHaveValue(
     "manual customs checks\nautomated customs clearance",
   );
-  await button(page, "Ask Eve").click();
+  await expect(page.locator("#goal")).toBeVisible();
   await button(page, "Add card").click();
   await page
     .locator("#card-picker button")
     .filter({ hasText: "Qualification rule" })
     .click();
-  await button(page, "Ask Eve").click();
+  await expect(page.locator("#goal")).toBeVisible();
   await send("Remove the qualification step");
   await expect(rule).toHaveCount(0);
   await button(page, "Undo").click();
