@@ -225,6 +225,22 @@ export const searchQueries = (
     : p.brief.clues
         .slice(0, 8)
         .map((c) => c + (p.brief.geography === "GB" ? " UK" : ""));
+export const requestLimit = (p: Plan, s: Source) =>
+  s.kind === "website"
+    ? s.pages * 3 + 10
+    : s.kind === "search"
+      ? (searchQueries(p, s).length + s.read) * 2
+      : s.kind === "registry"
+        ? Math.ceil(s.records / 100) * s.sic.length * p.limits.attempts
+        : 150;
+
+export function hasRetryBudget(plan: Plan, source: Source, branch: Branch) {
+  return (
+    (source.kind !== "website" || branch.state.fetched < source.pages) &&
+    branch.requests < requestLimit(plan, source)
+  );
+}
+
 export type SourceStatus =
   | "open"
   | "complete"

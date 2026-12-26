@@ -50,14 +50,7 @@ export type Context = {
 };
 const pageBytes = 2_000_000;
 const pace = () => (fixtureOrigin() ? 40 : 1000);
-export const requestLimit = (p: Plan, s: Source) =>
-  s.kind === "website"
-    ? s.pages * 3 + 10
-    : s.kind === "search"
-      ? (searchQueries(p, s).length + s.read) * 2
-      : s.kind === "registry"
-        ? Math.ceil(s.records / 100) * s.sic.length * p.limits.attempts
-        : 150;
+export { requestLimit } from "./plan";
 export function open(s: Source): State {
   return {
     status: "open",
