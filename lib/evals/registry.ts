@@ -199,6 +199,18 @@ export class EvalRegistry {
   review(suiteKey: string, baseline: Execution, challenger: Execution) {
     return this.evaluate("review", suiteKey, baseline, challenger);
   }
+  private assertFirstReview(candidateId: string, suiteKey: string) {
+    // Older journals can contain multiple reviews before a decision.
+    const first = this.db
+      .prepare(
+        `SELECT key FROM eval_events
+         WHERE kind='review' AND json_extract(payload, '$.challenger.versionId')=?
+         ORDER BY seq LIMIT 1`,
+      )
+      .get(candidateId);
+    if (first && first.key !== suiteKey)
+      throw Error("Candidate already reviewed on another suite");
+  }
   private evaluate(
     stage: "shadow" | "review",
     suiteKey: string,
@@ -227,6 +239,7 @@ export class EvalRegistry {
       const agent = this.require<AgentVersion>("version", challenger.versionId);
       if (this.read("decision", agent.id) || this.read("production", agent.id))
         throw Error("Version already decided");
+      if (stage === "review") this.assertFirstReview(agent.id, suiteKey);
       const shadow =
         stage === "review"
           ? this.require<Review>("shadow", shadowKey)
@@ -272,6 +285,7 @@ export class EvalRegistry {
         return prior;
       }
       if (action === "promote") {
+        this.assertFirstReview(candidate.id, suiteKey);
         if (report.blocks.length) throw Error(report.blocks.join(", "));
         if (this.current(candidate.role)?.id !== report.current.versionId)
           throw Error("Stale review");
