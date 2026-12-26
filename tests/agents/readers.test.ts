@@ -4,6 +4,7 @@ import {
   checkWorkflowStep,
   checksConfigured,
   workflowProposal,
+  workflowVerdict,
 } from "../../lib/research/local";
 import type { DocumentDetail } from "../../lib/ingest/plan";
 import {
@@ -100,6 +101,25 @@ const claim = {
 
 const sentence = "Our team checks customs declarations.";
 const selected = passage(sentence);
+it("locates counterevidence separately from the proposed assertion", () => {
+  const conflict = "Our team no longer checks customs declarations.";
+  const context = { text: sentence + " 🔍 " + conflict, offset: 32 };
+  const verdict = {
+    verdict: "contradicted",
+    supported: 0,
+    contradicted: 95,
+    unknown: 5,
+    conflict,
+  };
+  const quote = passage(sentence, context.offset);
+  expect(workflowVerdict(quote, verdict, context).passage).toEqual(
+    passage(conflict, context.offset + sentence.length + 3),
+  );
+  for (const bad of [undefined, sentence, "We never do this."])
+    expect(() =>
+      workflowVerdict(quote, { ...verdict, conflict: bad }, context),
+    ).toThrow();
+});
 it("rejects identical local weights before dispatch", async () => {
   try {
     vi.stubEnv("STUDIO_LLAMA_COMPLETION", "unused");

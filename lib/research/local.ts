@@ -17,6 +17,7 @@ const judgment = z
     supported: percent,
     contradicted: percent,
     unknown: percent,
+    conflict: z.string().max(1600).optional(),
   })
   .refine((p) => p.supported + p.contradicted + p.unknown === 100);
 const formats = {
@@ -27,7 +28,7 @@ const formats = {
   },
   verifier: {
     prompt:
-      'For this fixed citation, does the quote directly assert the proposed action by this actor? Check surrounding context. Choose contradicted only for explicit negation. Return verdict and whole percentages summing to 100. Example: {"quote":"Our team reviews invoices.","actor":"Our team","action":"reviews invoices"} -> {"verdict":"supported","supported":95,"contradicted":0,"unknown":5}.',
+      'For this fixed citation, does the quote directly assert the proposed action by this actor? Check surrounding context. Choose contradicted only for explicit negation and copy the exact conflicting sentence from context into conflict. Return verdict and whole percentages summing to 100. Example: {"quote":"Our team reviews invoices.","actor":"Our team","action":"reviews invoices"} -> {"verdict":"supported","supported":95,"contradicted":0,"unknown":5}.',
     schema: z.toJSONSchema(judgment),
   },
 };
@@ -70,8 +71,27 @@ export function workflowProposal(quote: Passage, output: unknown) {
   };
 }
 
-function verdict(quote: Passage, output: unknown) {
+export function workflowVerdict(
+  quote: Passage,
+  output: unknown,
+  window: { text: string; offset: number },
+) {
   const p = judgment.parse(output);
+  let passage: Passage | null = p.verdict === "unknown" ? null : quote;
+  if (p.verdict === "contradicted") {
+    const excerpt = p.conflict?.trim();
+    if (!excerpt || !/n['’]t\b|\b(no|not|never|without)\b/i.test(excerpt))
+      throw Error("Missing conflicting clause");
+    const index = window.text.indexOf(excerpt);
+    if (index < 0 || index !== window.text.lastIndexOf(excerpt))
+      throw Error("Ambiguous conflict");
+    const start =
+      window.offset + Array.from(window.text.slice(0, index)).length;
+    const end = start + Array.from(excerpt).length;
+    if (start < quote.locator.end && end > quote.locator.start)
+      throw Error("Expected separate counterevidence");
+    passage = { excerpt, locator: { start, end } };
+  }
   return {
     verdict: p.verdict,
     reason:
@@ -80,7 +100,7 @@ function verdict(quote: Passage, output: unknown) {
         : p.verdict === "contradicted"
           ? "negation"
           : "insufficient_context",
-    passage: p.verdict === "unknown" ? null : quote,
+    passage,
     probabilities: {
       supported: p.supported / 100,
       contradicted: p.contradicted / 100,
@@ -174,7 +194,7 @@ function adapter(
       return JSON.stringify(
         role === "reader"
           ? workflowProposal(focus, output)
-          : verdict(focus, output),
+          : workflowVerdict(focus, output, document),
       );
     },
   };
