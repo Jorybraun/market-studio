@@ -217,15 +217,9 @@ export default function DataIngestion() {
     setGoal(text);
     action(async () => {
       try {
-        const stageModel = activeStages(config).find(
+        const plannerModel = activeStages(config).find(
           (s) => s.id === "source-planner",
         )?.model;
-        const plannerModel =
-          stageModel &&
-          (config.brief.planner === "vercel-ai-gateway" ||
-            stageModel !== DEFAULT_GATEWAY_MODEL)
-            ? stageModel
-            : undefined;
         const proposal = plan.parse(
           await call<Plan>("propose", {
             goal: text,
@@ -774,15 +768,18 @@ export default function DataIngestion() {
                             <label>
                               Vercel AI Gateway model
                               <select
-                                value={stage.model || DEFAULT_GATEWAY_MODEL}
+                                value={stage.model || ""}
                                 onChange={(e) =>
                                   edit(
                                     updateGtmStage(config, stage.id, {
-                                      model: e.target.value,
+                                      model: e.target.value || undefined,
                                     }),
                                   )
                                 }
                               >
+                                <option value="">
+                                  Workspace default ({DEFAULT_GATEWAY_MODEL})
+                                </option>
                                 {[
                                   ...new Set([
                                     ...GATEWAY_MODELS,

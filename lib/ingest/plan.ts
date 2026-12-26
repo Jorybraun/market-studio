@@ -164,7 +164,7 @@ export function defaultGtmStages(model?: string): GtmStage[] {
   return [
     {
       ...GTM_STAGE_TEMPLATES["source-planner"],
-      model: model || DEFAULT_GATEWAY_MODEL,
+      ...(model ? { model } : {}),
     },
     { ...GTM_STAGE_TEMPLATES.identity },
   ];
