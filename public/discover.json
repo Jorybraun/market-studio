@@ -92,11 +92,5 @@
     "paidCalls": 0,
     "pageRows": 100
   },
-  "evals": [
-    "scope",
-    "identity",
-    "lineage",
-    "restart",
-    "child_isolation"
-  ]
+  "evals": ["scope", "identity", "lineage", "restart", "child_isolation"]
 }

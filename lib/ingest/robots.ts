@@ -30,7 +30,7 @@ function glob({ anchored, parts }: Rule, path: string) {
 }
 export function robots(text: string, agent: string) {
   if (Buffer.byteLength(text) > 512000)
-    return { delay: 0, allows: (_path: string) => false };
+    return { delay: 0, allows: () => false };
   const groups: {
     agents: string[];
     rules: Rule[];
