@@ -9,7 +9,7 @@ export async function api<T>(
     body: JSON.stringify({ op, ...data }),
   });
   if (r.status === 403)
-    throw Error("Use the local Studio address and a smaller file.");
+    throw Error("Check the Studio address and request size.");
   const body = await r.json();
   if (!r.ok) throw Error(body.error);
   return body;

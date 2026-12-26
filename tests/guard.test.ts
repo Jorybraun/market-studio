@@ -1,0 +1,68 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, it, vi } from "vitest";
+import { guarded } from "../app/api/guard";
+
+const request = (host: string, origin: string, length = "8") =>
+  new Request("http://localhost:4180/api", {
+    method: "POST",
+    headers: {
+      host,
+      origin,
+      "content-length": length,
+      "content-type": "application/json",
+      "x-forwarded-host": "studio.example",
+    },
+  });
+afterEach(() => vi.unstubAllEnvs());
+
+it("keeps the default workspace loopback-only", () => {
+  vi.stubEnv("STUDIO_PRIVATE_ORIGIN_FILE", undefined);
+  expect(guarded(request("localhost:4180", "http://localhost:4180"), 8)).toBe(
+    true,
+  );
+  expect(guarded(request("localhost:4180", "http://localhost:4181"), 8)).toBe(
+    false,
+  );
+  expect(guarded(request("studio.example", "https://studio.example"), 8)).toBe(
+    false,
+  );
+});
+
+it("requires an explicit HTTPS origin, isolated storage and bounded requests behind a private gateway", () => {
+  const directory = mkdtempSync(join(tmpdir(), "studio-test-"));
+  const file = join(directory, "origin");
+  const origin = "https://studio.example";
+  const valid = request("studio.example", origin);
+  try {
+    vi.stubEnv("STUDIO_PRIVATE_ORIGIN_FILE", file);
+    vi.stubEnv("STUDIO_DIRECTORY", directory);
+    expect(guarded(valid, 8)).toBe(false);
+    for (const invalid of [
+      "*",
+      "null",
+      "http://studio.example",
+      origin + "/path",
+    ]) {
+      writeFileSync(file, invalid);
+      expect(guarded(valid, 8)).toBe(false);
+    }
+    writeFileSync(file, origin + "\n");
+    expect(guarded(valid, 8)).toBe(true);
+    expect(guarded(request("127.0.0.1:4190", origin), 8)).toBe(true);
+    expect(guarded(valid, 7)).toBe(false);
+    expect(guarded(request("studio.example", origin, "-1"), 8)).toBe(false);
+    expect(guarded(request("localhost:4180", "http://localhost:4180"), 8)).toBe(
+      false,
+    );
+    expect(guarded(request("other.example", origin), 8)).toBe(false);
+    expect(
+      guarded(request("studio.example", origin + ".other.example"), 8),
+    ).toBe(false);
+    vi.stubEnv("STUDIO_DIRECTORY", undefined);
+    expect(guarded(valid, 8)).toBe(false);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
