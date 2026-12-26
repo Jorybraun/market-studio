@@ -78,7 +78,7 @@ function provider(modelOverride?: string) {
     kind: "managed-agent-v1" as const,
     baseUrl: url.toString().replace(/\/+$/, ""),
     apiKey,
-    model: approvedModel(modelOverride, model),
+    model,
     reasoning: process.env.STUDIO_AGENT_REASONING || "high",
   };
 }

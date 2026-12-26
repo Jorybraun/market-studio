@@ -217,9 +217,15 @@ export default function DataIngestion() {
     setGoal(text);
     action(async () => {
       try {
-        const plannerModel = activeStages(config).find(
+        const stageModel = activeStages(config).find(
           (s) => s.id === "source-planner",
         )?.model;
+        const plannerModel =
+          stageModel &&
+          (config.brief.planner === "vercel-ai-gateway" ||
+            stageModel !== DEFAULT_GATEWAY_MODEL)
+            ? stageModel
+            : undefined;
         const proposal = plan.parse(
           await call<Plan>("propose", {
             goal: text,
