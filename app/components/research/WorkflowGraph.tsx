@@ -80,6 +80,7 @@ export function WorkflowGraph({
   select,
   run,
   dirty = false,
+  template = false,
   drafting = false,
   onGenerate,
   onAddSource,
@@ -92,6 +93,7 @@ export function WorkflowGraph({
   select: (s: string) => void;
   run?: IngestRun;
   dirty?: boolean;
+  template?: boolean;
   drafting?: boolean;
   onGenerate?: () => void;
   onAddSource?: (kind: "search" | "website") => void;
@@ -112,7 +114,8 @@ export function WorkflowGraph({
   }, [selection]);
   const { brief, sources } = config;
   const status =
-    run?.status ?? (drafting ? "Drafting" : dirty ? "Draft" : "Idle");
+    run?.status ??
+    (template ? "Template" : drafting ? "Drafting" : dirty ? "Draft" : "Idle");
   const reading = run?.status === "running" || run?.status === "stepping";
   const stages = activeStages(config);
   const byId = new Map(stages.map((s) => [s.id, s]));
@@ -144,7 +147,10 @@ export function WorkflowGraph({
     rows.push([
       {
         id: planner.id,
-        tag: stageTag(planner),
+        tag:
+          brief.planner === "local-rules-v1"
+            ? "Local rules"
+            : stageTag(planner),
         title: planner.title,
         info: planner.objective,
         caption: "Edit source planner",

@@ -15,8 +15,6 @@ test.use({ screenshot: "off" });
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
-const openTemplate = (page: Page) =>
-  button(page, "Open blank template").click();
 const history = (page: Page) => page.getByLabel("Plans and run history");
 
 async function newSearch(page: Page, name: string) {
@@ -760,7 +758,7 @@ test("one goal builds editable cards and requires approval before packet review"
     await input.fill(
       "Find UK freight forwarders who manually process customs documents",
     );
-    await expect(page.locator(".study-canvas")).toHaveCount(0);
+    await expect(page.locator(".study-canvas")).toBeVisible();
     await expect(page.locator(".planner-status")).toContainText(
       "Local rules · no model",
     );
@@ -1067,26 +1065,31 @@ test("Build with Eve waits through clarification and failure before showing a dr
   const input = page.locator("#goal");
   const canvas = page.locator(".study-canvas");
   await expect(input).toBeEditable();
-  await expect(canvas).toHaveCount(0);
-  await expect(button(page, "Test flow")).toBeHidden();
+  await expect(canvas).toBeVisible();
+  await expect(page.locator(".planner-status")).toContainText("Blank template");
+  await expect(button(page, "Test flow")).toBeVisible();
   await expect(page.locator(".planner-status")).toContainText("Configured");
   await input.fill(goal);
   expect(requests).toEqual(["index"]);
   await input.press("Enter");
   await expect(page.getByText("Which country?")).toBeVisible();
-  await expect(canvas).toHaveCount(0);
+  await expect(canvas).toBeVisible();
+  await expect(page.locator(".planner-status")).toContainText("Blank template");
   await input.fill("UK");
   await input.press("Enter");
-  await expect(page.getByRole("alert")).toContainText("No draft created");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    "No draft created",
+  );
   await expect(input).toHaveValue("UK");
-  await expect(canvas).toHaveCount(0);
+  await expect(canvas).toBeVisible();
+  await expect(page.locator(".planner-status")).toContainText("Blank template");
   await page.screenshot({ path: info.outputPath("failed-draft.png") });
   await input.press("Enter");
   await expect(canvas).toBeVisible();
   await expect(page.locator(".planner-status")).toContainText(
     "Drafted by Vercel AI Gateway · " + model,
   );
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
   expect(requests).toEqual(["index", "converse", "converse", "converse"]);
 });
 
@@ -1106,8 +1109,7 @@ test("an unavailable planner offers manual editing without claiming a generated 
   await page.goto("/ingest?new");
   await expect(page.getByText(/Eve is unavailable/)).toBeVisible();
   await expect(page.locator("#goal")).toHaveCount(0);
-  await openTemplate(page);
-  await expect(page.locator(".planner-status")).toHaveText("Blank template");
+  await expect(page.locator(".planner-status")).toContainText("Blank template");
   await page.locator('[data-id="market"]').click();
   await expect(page.getByLabel("Market question")).toBeEditable();
 });
@@ -1155,7 +1157,6 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
   const planner = page.locator('.react-flow__node[data-id="source-planner"]');
   await expect(planner).toHaveCount(0);
   await model.selectOption(sol);
-  await openTemplate(page);
   await button(page, "Review workflow").click();
   await button(page, "Ask Eve").click();
   await expect(model).toHaveValue(sol);
@@ -1232,6 +1233,16 @@ test("rejected goal stays editable without saving or starting a search", async (
   await expect(button(page, "Run approved sources")).toHaveCount(0);
 });
 
+test("manual setup keeps the canvas when reopening Eve", async ({ page }) => {
+  await page.goto("/ingest?new");
+  await button(page, "Workflow options").click();
+  await button(page, "Set up manually").click();
+  await button(page, "Workflow").click();
+  await button(page, "Ask Eve").click();
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+  await expect(page.locator("#goal")).toBeEditable();
+});
+
 test("the blank template opens on the live canvas with editable sources, handoffs and zero-network dry run", async ({
   page,
 }) => {
@@ -1241,8 +1252,7 @@ test("the blank template opens on the live canvas with editable sources, handoff
       ops.push(r.postDataJSON().op);
   });
   await page.goto("/ingest?new");
-  await openTemplate(page);
-  await expect(page.locator(".planner-status")).toHaveText("Blank template");
+  await expect(page.locator(".planner-status")).toContainText("Blank template");
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
   await expect(page.locator(".react-flow__edge")).toHaveCount(3);
   await expect(page.getByText("MarketSpec")).toBeVisible();
@@ -1284,7 +1294,6 @@ test("dragging a GTM card to the canvas edge keeps the viewport, drawer and othe
 }, info) => {
   await page.setViewportSize({ width: 1024, height: 803 });
   await page.goto("/ingest?new");
-  await openTemplate(page);
   const flow = page.locator(".study-canvas .react-flow");
   const market = flow.locator('[data-id="market"]');
   const search = flow.locator('[data-id="search1"]');
@@ -1339,11 +1348,6 @@ test("narrow workflow keeps card actions and the ordered steps accessible", asyn
 }, info) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/ingest?new");
-  await expect(page.locator("#goal")).toBeInViewport();
-  await expect(page.locator(".ordered")).toHaveCount(0);
-  await expect(button(page, "Open blank template")).toBeInViewport();
-  await page.screenshot({ path: info.outputPath("mobile-entry.png") });
-  await openTemplate(page);
   await expect(page.locator("#goal")).toBeVisible();
   await expect(page.locator(".workflow-viewport")).toBeHidden();
   await expect(page.locator(".ordered button")).toHaveCount(4);
@@ -1364,7 +1368,6 @@ test("keyboard focus brings a panned-away card back without dragging", async ({
   page,
 }) => {
   await page.goto("/ingest?new");
-  await openTemplate(page);
   const flow = page.locator(".workflow-viewport");
   const market = flow.locator('[data-id="market"]');
   await expect(page.getByText("MarketSpec")).toBeVisible();
@@ -1382,7 +1385,6 @@ test("keyboard focus brings a panned-away card back without dragging", async ({
 
 test("box-selected cards move together before release", async ({ page }) => {
   await page.goto("/ingest?new");
-  await openTemplate(page);
   const nodes = page.locator(".workflow-viewport .react-flow__node");
   await expect(page.getByText("MarketSpec")).toBeVisible();
   const first = nodes.nth(0);
@@ -1525,7 +1527,6 @@ test("Eve asks, edits the shared canvas, opens a card and undoes without losing 
     await page.locator("#goal").press("Enter");
   };
   await expect(button(page, "Edit company")).toBeVisible();
-  await openTemplate(page);
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
   await page.screenshot({ path: info.outputPath("home.png") });
   await page.locator('[data-id="market"]').click();

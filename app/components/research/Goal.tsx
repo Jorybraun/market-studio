@@ -3,7 +3,6 @@ import {
   Workflow,
   ArrowUp,
   Sparkles,
-  CornerDownLeft,
   Building2,
   Undo2,
   Ellipsis,
@@ -87,7 +86,6 @@ export function Goal({
   runtime,
   canPrompt,
   fresh,
-  startManually,
   value,
   change,
   submit,
@@ -106,7 +104,6 @@ export function Goal({
   runtime?: PlannerRuntime;
   canPrompt: boolean;
   fresh: boolean;
-  startManually?: () => void;
   messages: ChatMessage[];
   undo?: () => void;
   review?: () => void;
@@ -151,20 +148,24 @@ export function Goal({
     }
   }
   async function suggest(company: Profile) {
-    setPending("Matching your services to buyer workflows…");
+    setPending(
+      local ? "Saving company…" : "Matching your services to buyer workflows…",
+    );
     setError("");
     try {
-      const result = await api<IndustryIdea[]>(
-        "industries",
-        { company: company.description, model: gateway?.model },
-        "/api/ingest",
-      );
+      const result = local
+        ? []
+        : await api<IndustryIdea[]>(
+            "industries",
+            { company: company.description, model: gateway?.model },
+            "/api/ingest",
+          );
       localStorage.setItem(key, JSON.stringify(company));
       setProfile(company);
       setIdeas(result);
       if (!result.length)
         setError(
-          "Profile saved. Industry suggestions need a configured AI provider. Enter a goal to build with local rules.",
+          "Profile saved. Industry suggestions need a configured AI provider.",
         );
       setDraft(undefined);
       if (address) change("");
@@ -286,7 +287,7 @@ export function Goal({
               </button>
             ))}
             <div className="line wrap">
-              <button onClick={reset}>Back to goal</button>
+              <button onClick={reset}>Back to chat</button>
               <button
                 onClick={() => {
                   setIdeas([]);
@@ -301,20 +302,6 @@ export function Goal({
         {pending && <small role="status">{pending}</small>}
       </section>
     );
-  const starters = local
-    ? [
-        "Find UK freight firms that check customs forms by hand",
-        "Find manufacturers hiring staff to review invoices",
-      ]
-    : profile
-      ? [
-          "Which buyers would need our service most?",
-          "What evidence would rule them out?",
-        ]
-      : [
-          "Find UK freight firms that check customs forms by hand",
-          "Which signals would challenge this market?",
-        ];
   const companyTools = (
     <>
       <button
@@ -343,13 +330,7 @@ export function Goal({
     <div className="eve">
       <div className="line eve-heading">
         <Sparkles size={16} />
-        <strong>{startManually ? "Build with Eve" : "Eve"}</strong>
-        {startManually && (
-          <small className="planner-status">
-            {model ? "Configured · " : ""}
-            {plannerLabel(runtime, gateway?.model)}
-          </small>
-        )}
+        <strong>Eve</strong>
         {focus ? (
           <>
             <ChevronRight size={13} />
@@ -398,51 +379,23 @@ export function Goal({
       </div>
       <Conversation className="thread" aria-label="Conversation with Eve">
         <ConversationContent className="turns">
-          {unavailable ? (
+          {unavailable && (
             <p>
               {busy
                 ? "Checking planner…"
-                : "Eve is unavailable. You can still edit the template manually."}
+                : "Eve is unavailable. You can still edit the cards manually."}
             </p>
-          ) : (
-            !messages.length &&
-            !focus &&
-            fresh && (
-              <>
-                <Message from="assistant">
-                  <MessageContent>
-                    <h2>Who should we investigate?</h2>
-                    {local ? (
-                      "Describe a buyer and a task. Local rules create a first draft from your words, without AI. Edit the cards manually afterward."
-                    ) : profile ? (
-                      <>
-                        I’ll use your profile for{" "}
-                        <b>{profile.site || "this company"}</b> to connect a
-                        buyer’s work to what you sell.
-                      </>
-                    ) : (
-                      "Describe a buyer and a task. Eve can ask questions or draft a research plan. Searches need your approval."
-                    )}
-                  </MessageContent>
-                </Message>
-                <div className="suggestions">
-                  {starters.map((text) => (
-                    <button
-                      type="button"
-                      key={text}
-                      disabled={locked}
-                      onClick={() => {
-                        change(text);
-                        document.getElementById("goal")?.focus();
-                      }}
-                    >
-                      {text}
-                      <CornerDownLeft size={13} />
-                    </button>
-                  ))}
-                </div>
-              </>
-            )
+          )}
+          {!unavailable && !messages.length && !focus && fresh && (
+            <div>
+              <h2>Explore an industry</h2>
+              <p>
+                These cards are a blank template. Edit them directly or{" "}
+                {local
+                  ? "use local rules to draft searches and evidence checks."
+                  : "work with Eve to plan which companies to research and what evidence to look for."}
+              </p>
+            </div>
           )}
           {focus && (
             <div className="eve-selection" key={focus} title={focusDetail}>
@@ -537,12 +490,12 @@ export function Goal({
               value={value}
               placeholder={
                 local
-                  ? "Describe the companies and the task…"
+                  ? "Draft with local rules…"
                   : focus
                     ? "Ask Eve to edit this card…"
                     : messages.length
                       ? "Ask Eve to change a card…"
-                      : "Message Eve or paste a website…"
+                      : "Message Eve…"
               }
               onChange={(e) => {
                 change(e.target.value);
@@ -562,7 +515,6 @@ export function Goal({
                 title={sendLabel}
                 disabled={locked || !value.trim() || !!address}
               >
-                {startManually && (local ? "Draft plan" : "Send")}{" "}
                 <ArrowUp size={17} />
               </button>
             </div>
@@ -573,16 +525,6 @@ export function Goal({
               : "No sources are read until you approve."}
           </small>
         </form>
-      )}
-      {startManually && (
-        <button
-          type="button"
-          className="quiet template-link"
-          disabled={locked}
-          onClick={startManually}
-        >
-          <Workflow size={15} /> Open blank template
-        </button>
       )}
     </div>
   );
