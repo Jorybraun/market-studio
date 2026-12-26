@@ -30,7 +30,7 @@ beforeEach(async () => {
     requests.push(path);
     if (path === "/robots.txt") {
       res.writeHead(200, { "Content-Type": "text/plain" });
-      return res.end("User-agent: *\nAllow: /\n");
+      return res.end("User-agent: *\nAllow: /\nDisallow: /blocked\n");
     }
     const body = pages.get(path);
     res.writeHead(body === undefined ? 503 : 200, {
@@ -64,7 +64,10 @@ function reopen() {
   ingest = new Ingest(new Store(database));
 }
 
-function site(id: string, ...paths: string[]): Source {
+function site(
+  id: string,
+  ...paths: string[]
+): Extract<Source, { kind: "website" }> {
   return {
     id,
     kind: "website",
@@ -212,6 +215,46 @@ it("ingest_keeps_success_when_one_source_fails and dates late evidence at retry"
   expect(asOf(justBefore)).toEqual([{ id: first.id }]);
   expect(asOf(late.observed)).toEqual([{ id: first.id }, { id: late.id }]);
   expect(ingest.events(run, 0).slice(0, events.length)).toEqual(events);
+});
+
+it("keeps robots exclusions when a transient website failure recovers", async () => {
+  const version = save(site("web", "/advisory", "/blocked", "/late"));
+  const run = ingest.start(version, ["web"], false, crypto.randomUUID());
+  await drive(run);
+  expect(ingest.run(run).status).toBe("partial");
+  expect(ingest.branches(run)[0].state.skipped).toEqual({
+    "Blocked by robots.txt": 1,
+    "Unavailable (HTTP 503)": 1,
+  });
+  reopen();
+  pages.set("/late", processPage);
+  ingest.control(run, "retry", ingest.run(run).epoch);
+  await drive(run);
+  expect(pageRequests()).toEqual(["/advisory", "/late", "/late"]);
+  expect(ingest.run(run).status).toBe("partial");
+  expect(ingest.branches(run)[0]).toMatchObject({
+    requests: requests.length,
+    state: {
+      status: "limited",
+      skipped: { "Blocked by robots.txt": 1 },
+      issue: "1 × Blocked by robots.txt",
+      fetched: 2,
+      missed: [],
+    },
+  });
+  expect(() => ingest.control(run, "retry", ingest.run(run).epoch)).toThrow(
+    /Nothing/,
+  );
+});
+
+it("does not reopen a website at its page limit for a missed page", async () => {
+  const version = save({ ...site("web", "/late", "/advisory"), pages: 1 });
+  const run = ingest.start(version, ["web"], false, crypto.randomUUID());
+  await drive(run);
+  expect(ingest.run(run).status).toBe("partial");
+  expect(() => ingest.control(run, "retry", ingest.run(run).epoch)).toThrow(
+    /Nothing/,
+  );
 });
 
 async function capture(version: number) {

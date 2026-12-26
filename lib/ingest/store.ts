@@ -65,6 +65,18 @@ function upgradeDocumentKeys(s: Store) {
   }
 }
 
+function reopenMisses(state: State) {
+  state.status = "open";
+  state.issue = undefined;
+  const pages = state.missed.map(({ url, depth, reason }) => {
+    // Older checkpoints lack a reason. Keep any gap we cannot attribute.
+    if (reason && --state.skipped[reason] === 0) delete state.skipped[reason];
+    return { url, depth };
+  });
+  state.queue.unshift(...pages);
+  state.missed = [];
+}
+
 export class Ingest {
   constructor(readonly s: Store) {
     upgradeDocumentKeys(s);
@@ -262,23 +274,24 @@ export class Ingest {
           )
             continue;
           if (readiness(source)) continue;
-          const fresh =
-            st.status === "limited"
-              ? {
-                  ...st,
-                  status: "open" as const,
-                  issue: undefined,
-                  skipped: {},
-                  queue: [...st.missed, ...st.queue],
-                  missed: [],
-                }
-              : { ...open(source), done: st.done };
-          this.s.write(
-            "update ingest_sources set state=?,requests=0 where run=? and source=?",
-            json(fresh),
-            id,
-            b.source,
-          );
+          if (source.kind === "website") {
+            if (
+              st.fetched >= source.pages ||
+              b.requests >= requestLimit(d, source)
+            )
+              continue;
+            if (st.missed.length) {
+              reopenMisses(st);
+              this.put(id, b.source, st);
+            } else this.put(id, b.source, { ...open(source), done: st.done });
+          } else {
+            this.s.write(
+              "update ingest_sources set state=?,requests=0 where run=? and source=?",
+              json({ ...open(source), done: st.done }),
+              id,
+              b.source,
+            );
+          }
           retried++;
         }
         if (!retried)
