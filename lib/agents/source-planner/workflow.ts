@@ -593,7 +593,8 @@ const interviewPrompt = [
 ].join("\n");
 
 function signalIdeas(contexts: string[], placement: boolean) {
-  const freight = /\b(customs|freight|logistics|shipping)\b/i;
+  const freight =
+    /\b(customs|freight|logistics|shipping (?:goods|cargo|containers?|companies|routes?|carriers?))\b/i;
   const software =
     /\b(engineer\w*|developers?|software|integrations?|deployment\w*)\b/i;
   const context = contexts.find(

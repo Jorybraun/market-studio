@@ -227,6 +227,17 @@ it("rejects authority changes, invented URLs and invalid batches without mutatin
   expect(original).toEqual(copy);
 });
 
+it("does not mistake shipping software releases for freight", async () => {
+  const { draft } = await converse({
+    ...request,
+    interview: true,
+    company: "We build deployment tools",
+    history: [{ role: "user", text: "shipping software releases" }],
+    message: "I don't know",
+  });
+  expect(draft?.name).toBe("enterprise software vendors");
+});
+
 it("interviews a first-time seller without counting uncertainty as a buyer or evidence", async () => {
   const history: { role: "user" | "assistant"; text: string }[] = [];
   const send = async (message: string) => {
