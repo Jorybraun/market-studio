@@ -327,13 +327,12 @@ function rawNodeContract(
         "Max 45 total requests",
         "0 paid calls without grant",
       ],
-      identityRule:
-        "Never fabricates company lists or private contact targets.",
+      identityRule: "Never invent company lists or target individuals.",
       evidenceRule:
         "Every proposed source names expected fields, counterexample queries and access caveats.",
       failureRoutes: [
         "Source absent from catalog → refuse",
-        "Personal contact data requested → refuse",
+        "Individual contact data requested → refuse",
         "Unknown paid cost → hold for approval",
       ],
     };
@@ -366,7 +365,7 @@ function rawNodeContract(
         "Every field stores event time, observation time, source receipt and connector revision; unknown is never zero.",
       failureRoutes: [
         "Source unavailable → isolate failure & mark coverage gap",
-        "Private contact data → drop & block",
+        "Individual contact data → drop & block",
       ],
     };
   if (stage?.id === "qualification")

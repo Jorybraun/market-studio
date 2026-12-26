@@ -380,6 +380,14 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
       exact: true,
     });
     await expect(page.getByText(/Run history ·/)).toBeVisible();
+    const readsBeforeReplay = calls.slice();
+    await button(page, "Replay").click();
+    await button(page, "Next").click();
+    await expect(page.getByText(/Event 2 of/)).toBeVisible();
+    await button(page, "Previous").click();
+    await expect(page.getByText(/Event 1 of/)).toBeVisible();
+    await button(page, "Exit replay").click();
+    expect(calls).toEqual(readsBeforeReplay);
     await findings.click();
     await expect(firm).toContainText("Our analysts");
     await expect(firm).toContainText("Matched “build target lists”");
@@ -783,7 +791,8 @@ test("one goal builds editable cards and requires approval before packet review"
     await button(page, "Done").click();
     await button(page, "Save workflow").click();
     await expect(grant).not.toBeChecked();
-    await expect(button(page, "Run approved sources")).toBeDisabled();
+    for (const label of ["Preview", "Step", "Run approved sources"])
+      await expect(button(page, label)).toBeDisabled();
     expect(calls).toEqual([]);
     expect(ops.filter((op) => op !== "index")).toEqual([
       "converse",
@@ -798,6 +807,7 @@ test("one goal builds editable cards and requires approval before packet review"
     await grant.check();
     await button(page, "Run approved sources").click();
     await page.getByRole("link", { name: "Open research packet" }).click();
+    await page.waitForURL("**/research/saved?**");
     await expect(page.getByText(question, { exact: false })).toBeVisible();
     await expect(
       page.getByRole("button", { name: /Our team checks/ }),
@@ -1055,14 +1065,14 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
   await button(page, "Add card").click();
   await page.getByRole("button", { name: "Source planner" }).click();
   await expect(model).toHaveValue(sol);
-  await button(page, "Ask Eve").click();
+  await expect(page.locator("#goal")).toBeVisible();
   await expect(page.locator("#goal")).toHaveValue(
     "Find fictional UK banks reviewing company documents",
   );
   await button(page, "Send message").click();
-  await expect(page.getByRole("main").getByRole("alert")).toContainText(
-    "replace",
-  );
+  await expect(
+    page.getByRole("alert").filter({ hasText: "replace" }),
+  ).toContainText("replace");
   await page.goto("/");
   await model.selectOption(sol);
   await page
@@ -1075,7 +1085,7 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
   await model.selectOption(luna);
   await expect(status).toContainText(sol);
   await expect(page.locator(".contract")).toContainText(luna);
-  await button(page, "Ask Eve").click();
+  await expect(page.locator("#goal")).toBeVisible();
   await expect(model).toHaveValue(luna);
   await model.selectOption("");
   await page.setViewportSize({ width: 390, height: 844 });
@@ -1399,10 +1409,22 @@ test("Eve asks, edits the shared canvas, opens a card and undoes without losing 
   await page.locator('[data-id="search1"]').click();
   const queries = page.getByLabel(/Search queries/);
   await queries.fill("manual customs checks\nautomated customs clearance");
-  await button(page, "Ask Eve").click();
+  await expect(page.locator("#goal")).toBeVisible();
+  await expect(page.locator(".eve-selection")).toContainText(
+    "manual customs checks",
+  );
+  await expect(page.locator(".card-inspector")).toContainText(
+    "Unsaved changes",
+  );
+  await button(page, "Live trace").click();
+  await expect(page.locator(".card-inspector")).toContainText("Not run");
+  await button(page, "Config").click();
   await send("UK. Add a qualification rule for manual reviews.");
   const rule = page.locator('[data-id="qualification"]');
   await expect(rule).toContainText("explicit document reviews");
+  expect(
+    JSON.parse(turns[1].canvas).selectedCard.contract.permission,
+  ).toContain("one-run");
   expect(turns[1].history[1].text).toContain("Which region");
   expect(JSON.parse(turns[1].canvas).sources[0].queries[0]).toBe(
     "manual customs checks",
@@ -1414,13 +1436,13 @@ test("Eve asks, edits the shared canvas, opens a card and undoes without losing 
   await expect(queries).toHaveValue(
     "manual customs checks\nautomated customs clearance",
   );
-  await button(page, "Ask Eve").click();
+  await expect(page.locator("#goal")).toBeVisible();
   await button(page, "Add card").click();
   await page
     .locator("#card-picker button")
     .filter({ hasText: "Qualification rule" })
     .click();
-  await button(page, "Ask Eve").click();
+  await expect(page.locator("#goal")).toBeVisible();
   await send("Remove the qualification step");
   await expect(rule).toHaveCount(0);
   await button(page, "Undo").click();

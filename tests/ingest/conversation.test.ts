@@ -6,8 +6,9 @@ import {
 import {
   applyCanvasActions,
   canvasAction,
+  canvasContext,
 } from "../../lib/ingest/conversation";
-import { initialPlan } from "../../lib/ingest/plan";
+import { GTM_STAGE_TEMPLATES, initialPlan } from "../../lib/ingest/plan";
 const request = {
   history: [],
   message: "Find freight operators",
@@ -33,6 +34,46 @@ it("accepts public email workflow topics but blocks contact details before gener
     "email automation a@example.org",
   ])
     await expect(converse(input(query), reply)).rejects.toThrow(/contact data/);
+});
+
+it("shares selected card settings and routes without sending website paths or blocking safe chat", async () => {
+  const stages = Object.values(GTM_STAGE_TEMPLATES);
+  const config = {
+    ...initialPlan(),
+    stages,
+    sources: [
+      {
+        kind: "website" as const,
+        id: "website1",
+        seeds: ["https://freight.example/internal?test=1"],
+        path: "/internal",
+        pages: 1,
+        depth: 0,
+      },
+    ],
+  };
+  for (const id of [
+    "market",
+    "criteria",
+    "packet",
+    "website1",
+    ...stages.map((s) => s.id),
+  ]) {
+    const context = canvasContext(config, id);
+    expect(
+      context.selectedCard?.contract?.failureRoutes.length,
+    ).toBeGreaterThan(0);
+    const canvas = JSON.stringify(context);
+    expect(canvas).not.toContain("internal?");
+    expect(canvas).not.toContain("/internal");
+    await expect(
+      converse({ ...request, canvas }, async () => ({
+        reply: "Ready",
+        draft: null,
+        actions: [],
+      })),
+    ).resolves.toMatchObject({ reply: "Ready" });
+  }
 });
 
 it("supports clarification and a validated research draft from an answer", async () => {

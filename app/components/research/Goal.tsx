@@ -91,6 +91,9 @@ export function Goal({
   review,
   focus,
   focusLabel,
+  focusDetail,
+  nextStep,
+  drafting,
   open,
   clear,
 }: {
@@ -99,6 +102,9 @@ export function Goal({
   review?: () => void;
   focus?: string;
   focusLabel?: string;
+  focusDetail?: string;
+  nextStep?: string;
+  drafting?: boolean;
   open: (id: string) => void;
   clear: () => void;
   value: string;
@@ -307,7 +313,7 @@ export function Goal({
       </div>
       <Conversation className="thread" aria-label="Conversation with Eve">
         <ConversationContent className="turns">
-          {!messages.length && (
+          {!messages.length && !focus && (
             <>
               <Message from="assistant">
                 <MessageContent>
@@ -324,10 +330,7 @@ export function Goal({
                 </MessageContent>
               </Message>
               <div className="suggestions">
-                {(focus
-                  ? ["What does this card pass on?", "Add a qualification rule"]
-                  : starters
-                ).map((text) => (
+                {starters.map((text) => (
                   <button
                     type="button"
                     key={text}
@@ -349,7 +352,14 @@ export function Goal({
               <MessageContent>{text}</MessageContent>
             </Message>
           ))}
-          {busy && <span role="status">Eve is checking the workflow…</span>}
+          {focus && (
+            <div className="eve-selection" key={focus}>
+              <strong>{focusLabel}</strong>
+              <small>Next · {nextStep}</small>
+              <p>{focusDetail}</p>
+            </div>
+          )}
+          {drafting && <span role="status">Eve is checking the workflow…</span>}
           {!busy && (review || undo) && (
             <div className="line wrap">
               {review && (
@@ -370,7 +380,10 @@ export function Goal({
         className="compose"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!locked && !address && value.trim()) submit(value.trim());
+          if (!locked && !address && value.trim()) {
+            setError("");
+            submit(value.trim());
+          }
         }}
       >
         {error && <p role="alert">{error}</p>}
@@ -450,9 +463,11 @@ export function Goal({
             disabled={locked}
             value={value}
             placeholder={
-              messages.length
-                ? "Ask Eve to change a card…"
-                : "Message Eve or paste a website…"
+              focus
+                ? "Ask Eve about " + focusLabel + "…"
+                : messages.length
+                  ? "Ask Eve to change a card…"
+                  : "Message Eve or paste a website…"
             }
             onChange={(e) => {
               change(e.target.value);
