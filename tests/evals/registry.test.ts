@@ -420,6 +420,64 @@ test("holdout_once: exact pairs, replay after restart and fresh groups only", ()
   }
 });
 
+test("a candidate gets only one final review across fresh suites", () => {
+  const { registry, key, candidate, current, review } = setup();
+  const fresh = suite("fresh");
+  const other = registry.register(fresh);
+  registry.shadow(
+    other,
+    run(fresh, "current", [unknown], "development"),
+    run(fresh, "candidate", [yes], "development"),
+  );
+  candidate.grades = current.grades;
+  const first = review();
+  expect(first.blocks).toContain("insufficient gain");
+  const retry = () =>
+    registry.review(
+      other,
+      run(fresh, "current", [yes, unknown, no, unknown]),
+      run(fresh, "candidate", [yes, yes, no, unknown]),
+    );
+  expect(retry).toThrow(/already reviewed/);
+  expect(registry.snapshot(other).examples.map((e) => e.split)).toEqual([
+    "train",
+    "development",
+  ]);
+  expect(() => registry.decide(other, "promote", "better result")).toThrow(
+    /Missing review/,
+  );
+  expect(registry.review(key, current, candidate)).toEqual(first);
+  registry.decide(key, "retire", "null result");
+  expect(registry.current("reader")?.id).toBe("current");
+});
+
+test("a later review saved by an older registry cannot override the first", () => {
+  const { registry, db, candidate, current, review } = setup();
+  candidate.grades = current.grades;
+  expect(review().gain).toBe(0);
+  const fresh = suite("fresh");
+  const other = registry.register(fresh);
+  const legacy = setup(fresh);
+  const report = legacy.review();
+  expect(report.blocks).toEqual([]);
+  db.prepare(
+    "INSERT INTO eval_events(kind,key,role,actor,payload,created_at) VALUES('review',?,'reader',?,?,?)",
+  ).run(
+    other,
+    JSON.stringify(human()),
+    JSON.stringify({
+      report,
+      baseline: legacy.current,
+      challenger: legacy.candidate,
+    }),
+    fresh.cutoff,
+  );
+  expect(registry.report(other)).toEqual(report);
+  expect(() => registry.decide(other, "promote", "better result")).toThrow(
+    /already reviewed/,
+  );
+});
+
 test("a competing promotion invalidates a stale review", () => {
   const { registry, key, review } = setup();
   review();
