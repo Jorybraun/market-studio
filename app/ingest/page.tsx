@@ -126,7 +126,9 @@ function validated(draft: Plan) {
 
 export default function DataIngestion() {
   const [mode, setMode] = useState<"goal" | "graph" | "manual">("goal");
-  const [goal, setGoal] = useState("");
+  const [goal, setGoal] = useState<{ text: string; model?: string }>({
+    text: "",
+  });
   const [node, select] = useState("");
   const [testing, setTesting] = useState(false);
   const [sampleText, setSampleText] = useState(
@@ -210,13 +212,14 @@ export default function DataIngestion() {
     edit(next?.config ?? marketSearch());
     setMode(!next ? "goal" : next.config.brief.planner ? "graph" : "manual");
     select("");
-    setGoal(next?.config.brief.question ?? "");
+    setGoal({ text: next?.config.brief.question ?? "" });
     setVersion(next?.id ?? 0);
     setRunId(id);
   }
-  const plannerModel = activeStages(config).find(
+  const plannerCard = activeStages(config).find(
     (s) => s.id === "source-planner",
-  )?.model;
+  );
+  const plannerModel = plannerCard ? plannerCard.model : goal.model;
   const gatewayModel =
     index.planner?.kind === "vercel-ai-gateway"
       ? index.planner.model
@@ -228,7 +231,7 @@ export default function DataIngestion() {
 
   function build(text: string, existing = index.versions, idea?: IndustryIdea) {
     setDrafting(true);
-    setGoal(text);
+    setGoal({ text, model: plannerModel });
     action(async () => {
       try {
         const proposal = plan.parse(
@@ -246,6 +249,7 @@ export default function DataIngestion() {
         window.history.replaceState(null, "", "/ingest?new");
         setOffsets({});
         edit(proposal);
+        setGoal({ text });
         setVersion(0);
         setRunId(0);
         select("");
@@ -531,7 +535,7 @@ export default function DataIngestion() {
                   onClick={() => {
                     setTesting(false);
                     select("");
-                    setGoal(config.brief.question);
+                    setGoal({ text: config.brief.question });
                     setAllowed([]);
                     setMode(mode === "goal" ? "graph" : "goal");
                   }}
@@ -651,18 +655,18 @@ export default function DataIngestion() {
                               model: plannerModel,
                               workspace: gatewayModel,
                               choose: (model) =>
-                                edit(
-                                  updateGtmStage(
-                                    addGtmStage(config, "source-planner").plan,
-                                    "source-planner",
-                                    { model },
-                                  ),
-                                ),
+                                plannerCard
+                                  ? edit(
+                                      updateGtmStage(config, plannerCard.id, {
+                                        model,
+                                      }),
+                                    )
+                                  : setGoal({ ...goal, model }),
                             }
                           : undefined
                       }
-                      value={goal}
-                      change={setGoal}
+                      value={goal.text}
+                      change={(text) => setGoal({ ...goal, text })}
                       busy={drafting}
                       submit={(text, idea) => build(text, index.versions, idea)}
                     />
@@ -672,7 +676,10 @@ export default function DataIngestion() {
                         setVersion(0);
                         edit({
                           ...marketSearch(),
-                          brief: { ...marketSearch().brief, question: goal },
+                          brief: {
+                            ...marketSearch().brief,
+                            question: goal.text,
+                          },
                         });
                         setMode("manual");
                       }}

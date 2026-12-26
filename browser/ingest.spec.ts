@@ -979,6 +979,11 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
     .getByLabel("Your company website or research goal")
     .fill("Find fictional UK banks reviewing company documents");
   await page.screenshot({ path: info.outputPath("planner.png") });
+  const planner = page.locator('.react-flow__node[data-id="source-planner"]');
+  await expect(planner).toHaveCount(0);
+  await model.selectOption(sol);
+  await model.selectOption("");
+  await expect(planner).toHaveCount(0);
   await button(page, "Describe my company").click();
   await page
     .getByLabel("What does your company offer?")
