@@ -149,12 +149,15 @@ export function applyCanvasActions(
             ),
           };
         } else if (action === "websites" && source?.kind === "website") {
+          const seeds = [
+            ...new Set([...source.seeds.filter(Boolean), ...values]),
+          ];
           const updated = {
             ...source,
-            seeds: values,
+            seeds,
             ...(!original.sources.some((s) => s.id === target)
-              ? { pages: values.length, depth: 0 }
-              : {}),
+              ? { pages: seeds.length, depth: 0 }
+              : { pages: Math.max(seeds.length, source.pages) }),
           };
           plan.shape.sources.parse([updated]);
           next = {

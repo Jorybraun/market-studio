@@ -79,6 +79,30 @@ it("supports clarification and a validated research draft from an answer", async
   expect(plan.sources[1]).toMatchObject({ pages: 1, depth: 0 });
   expect(() => validateWorkflow(plan)).not.toThrow();
 });
+it("only needs the new address to extend a website card without losing existing URLs", async () => {
+  const first = "https://first.example/services";
+  const second = "https://second.example";
+  const target = "website1";
+  const { plan } = applyCanvasActions({ ...initialPlan(), sources: [] }, [
+    { action: "add", target: "website", values: [] },
+    { action: "websites", target, values: [first] },
+  ]);
+  const turn = await converse(
+    { ...request, fresh: false, message: second },
+    async () => ({
+      reply: "Added",
+      draft: null,
+      actions: [{ action: "websites", target, values: [second, second] }],
+    }),
+  );
+  expect(applyCanvasActions(plan, turn.actions).plan.sources[0]).toMatchObject({
+    seeds: [first, second],
+    pages: 2,
+    depth: 0,
+  });
+  expect(plan.sources[0]).toMatchObject({ seeds: [first] });
+});
+
 it("rejects authority changes, invented URLs and invalid batches without mutating the draft", async () => {
   for (const action of [
     "start",
