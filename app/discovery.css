@@ -829,18 +829,66 @@ td button {
   padding: 12px;
   background: var(--paper);
 }
+.study-canvas {
+  flex-direction: column;
+  background: radial-gradient(var(--dot) 0.7px, transparent 0.85px) center /
+    19px 19px var(--paper);
+}
+.workflow-viewport {
+  flex: 1;
+  min-height: 0;
+  margin-bottom: 43px;
+  background: var(--paper);
+}
 .study-canvas .node {
-  width: 278px;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-rows: 32px 42px 1fr 33px;
+  grid-template-columns: minmax(0, 1fr);
+  border-radius: 12px;
+}
+.study-canvas .top {
+  padding: 3px 12px 0;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.study-canvas .status {
+  flex: none;
+}
+.study-canvas .nodename {
+  padding: 0 12px;
+}
+.study-canvas .iconbox {
+  width: 30px;
+  height: 30px;
 }
 .study-canvas .tools {
-  height: 88px;
+  min-height: 0;
+  padding: 3px 12px 2px;
   align-items: flex-start;
+  line-height: 1.25;
+}
+.study-canvas .react-flow__controls {
+  border-radius: 8px;
+  overflow: hidden;
+  margin: 10px 14px;
+  box-shadow: 0 1px 5px #0001;
+  border: 1px solid var(--line);
+}
+.study-canvas .react-flow__controls-button {
+  min-height: 30px;
+  width: 32px;
+  border-radius: 0;
 }
 .study-canvas .tools .pill {
   background: none;
   padding: 0;
   border: 0;
   font: inherit;
+  min-width: 0;
   color: var(--muted);
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -849,7 +897,7 @@ td button {
 }
 .study-canvas .ordered button {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
   justify-items: start;
 }
 .study-canvas .ordered small {
@@ -886,24 +934,70 @@ td button {
   padding: 0;
   background: transparent;
   box-shadow: none;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
+}
+.study-review .goal label {
+  font-size: 19px;
+  line-height: 1.28;
+  margin: 8px 0 2px;
+}
+.study-review .goal textarea {
+  font-size: 14px;
+  margin-bottom: 2px;
+}
+.study-review .goal .primary {
+  margin-top: 6px;
 }
 .canvas-topbar {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  right: 12px;
-  z-index: 5;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  padding: 12px 14px 6px;
   gap: 8px;
-  pointer-events: none;
+  white-space: nowrap;
 }
-.canvas-topbar > * {
-  pointer-events: auto;
+.canvas-topbar button {
+  white-space: nowrap;
+  font-size: 12px;
+  gap: 6px;
+  padding: 6px 10px;
+  min-height: 32px;
+}
+.card-picker {
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  width: min(264px, calc(100vw - 24px));
+  padding: 6px;
+  box-shadow: 0 6px 24px #0002;
+  max-height: min(385px, 85dvh);
+  overflow: auto;
+}
+@supports (position-area: bottom) {
+  .card-picker {
+    inset: auto;
+    margin: 6px 0;
+    position-area: bottom span-left;
+    position-try-fallbacks: flip-block, flip-inline;
+    justify-self: end;
+  }
+}
+.card-picker small {
+  padding: 8px 10px 5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.card-picker button {
+  width: 100%;
+  justify-content: flex-start;
+  border: 0;
+  box-shadow: none;
+  font-size: 13px;
+  min-height: 36px;
 }
 .canvas-pill {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -930,7 +1024,7 @@ td button {
 .canvas-badge {
   position: absolute;
   right: 12px;
-  bottom: 12px;
+  bottom: 13px;
   z-index: 5;
   display: inline-flex;
   align-items: center;
@@ -957,13 +1051,51 @@ td button {
   font-size: 12px;
 }
 @media (max-width: 820px) {
+  .workflow-actions {
+    flex-basis: 100%;
+    gap: 4px;
+  }
+  .workflow-actions button {
+    flex: auto;
+    padding: 6px;
+    font-size: 12px;
+    gap: 4px;
+  }
   .work:has(.study-canvas) {
     display: block;
   }
+  .workflow-viewport {
+    display: none;
+  }
+  .study-canvas .canvas-badge {
+    position: static;
+    align-self: center;
+    margin-bottom: 12px;
+  }
   .study-canvas .ordered {
+    background: none;
     overflow: visible;
   }
   .study-review {
     overflow: visible;
+  }
+}
+
+@media (max-width: 380px) {
+  .workflow-actions button svg {
+    display: none;
+  }
+  .canvas-topbar {
+    padding-inline: 8px;
+  }
+  .canvas-pill {
+    padding-inline: 6px;
+    font-size: 11px;
+  }
+  .canvas-topbar .canvas-actions > button {
+    padding-inline: 7px;
+  }
+  .canvas-topbar .canvas-actions > button svg:first-child {
+    display: none;
   }
 }

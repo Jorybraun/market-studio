@@ -20,11 +20,16 @@ const request = z.discriminatedUnion("op", [
     op: z.literal("companyPage"),
     approvedPage: z.string().trim().min(1).max(500),
   }),
-  z.strictObject({ op: z.literal("industries"), company: z.string().max(500) }),
+  z.strictObject({
+    op: z.literal("industries"),
+    company: z.string().max(500),
+    model: z.string().trim().min(1).max(120).optional(),
+  }),
   z.strictObject({
     op: z.literal("propose"),
     idea: industryIdea.optional(),
     company: z.string().max(500).optional(),
+    model: z.string().trim().min(1).max(120).optional(),
     goal: z
       .string()
       .trim()
@@ -69,12 +74,14 @@ export async function POST(req: Request) {
     if (q.op === "companyPage")
       return Response.json(await readCompanyPage(q.approvedPage, req.signal));
     if (q.op === "industries")
-      return Response.json(await suggestIndustries(q.company));
+      return Response.json(
+        await suggestIndustries(q.company, undefined, q.model),
+      );
     if (q.op === "propose")
       return Response.json(
         q.idea
           ? await planIndustry(q.idea)
-          : await buildWorkflow(q.goal, undefined, q.company),
+          : await buildWorkflow(q.goal, undefined, q.company, q.model),
       );
     if ("config" in q) validateWorkflow(q.config);
     const s = ingest();

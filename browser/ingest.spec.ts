@@ -701,8 +701,8 @@ test("one goal builds editable cards and requires approval before packet review"
     await expect(button(page, "Save workflow")).toBeVisible({ timeout: 55000 });
     await expect(page.getByText("M&A target research")).toHaveCount(0);
     await expect(page.getByRole("textbox")).toHaveCount(0);
-    await expect(page.locator(".react-flow__node")).toHaveCount(4);
-    await expect(page.locator(".react-flow__edge")).toHaveCount(3);
+    await expect(page.locator(".react-flow__node")).toHaveCount(6);
+    await expect(page.locator(".react-flow__edge")).toHaveCount(5);
     await expect(page.getByRole("complementary")).toContainText(/customs/i);
     await page.screenshot({ path: info.outputPath("workflow.png") });
     await page.getByRole("button", { name: /Edit web search/ }).click();
@@ -913,7 +913,7 @@ test("a company website needs approval and an edited profile guides the workflow
     expect(prompts[0].company).toBe(company);
     expect(prompts[0].goal).toContain(market);
     expect(prompts[0].goal).not.toContain(origin);
-    await expect(page.locator(".react-flow__node")).toHaveCount(4);
+    await expect(page.locator(".react-flow__node")).toHaveCount(6);
     await expect(
       page
         .getByRole("listitem")
@@ -969,12 +969,26 @@ test("new workflow opens on the live canvas with editable sources, handoffs and 
   await expect(page.getByText("SavedPages")).toBeVisible();
   await expect(page.getByText("CitedPassages")).toBeVisible();
 
+  await button(page, "Add card").click();
   await page.getByRole("button", { name: "Website" }).click();
   await expect(page.locator(".react-flow__node")).toHaveCount(5);
   await expect(page.getByText("Handoff")).toBeVisible();
-  await expect(page.getByText(/Passes Saved pages/)).toBeVisible();
+  await expect(page.getByText(/Passes SavedPages\/v1/)).toBeVisible();
 
   await page.getByRole("button", { name: "Remove source" }).click();
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+
+  await button(page, "Add card").click();
+  await page.getByRole("button", { name: "Enrich cohort" }).click();
+  await expect(page.locator(".react-flow__node")).toHaveCount(5);
+  await expect(page.getByLabel("Vercel AI Gateway model")).toBeVisible();
+  await page
+    .getByLabel("Vercel AI Gateway model")
+    .selectOption("openai/gpt-6.3-astra");
+  await expect(
+    page.getByText("Vercel AI Gateway · openai/gpt-6.3-astra"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Remove card" }).click();
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
 
   await page.getByRole("button", { name: "Test flow" }).click();
@@ -983,4 +997,129 @@ test("new workflow opens on the live canvas with editable sources, handoffs and 
   ).toBeVisible();
   await expect(page.getByText("03 · Check passages")).toBeVisible();
   expect(ops).toEqual(["index"]);
+});
+
+test("dragging a GTM card to the canvas edge keeps the viewport, drawer and other cards still", async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 1024, height: 803 });
+  await page.goto("/ingest?new");
+  const flow = page.locator(".study-canvas .react-flow");
+  const market = flow.locator('[data-id="market"]');
+  const search = flow.locator('[data-id="search1"]');
+  const drawer = page.getByRole("complementary");
+  const toolbar = page.locator(".canvas-topbar");
+  await expect(market).toBeVisible();
+  await expect(flow.locator(".react-flow__edge")).toHaveCount(3);
+  await button(page, "Generate").click();
+  await expect(page.locator("#goal")).toBeFocused();
+  await page.locator("#goal").fill("Find fictional freight firms");
+  const box = async (target: typeof flow) => (await target.boundingBox())!;
+  const first = await box(market);
+  const other = await box(search);
+  const panel = await box(drawer);
+  const bar = await box(toolbar);
+  const frame = await box(flow);
+  expect(bar.height).toBeLessThanOrEqual(56);
+  await page.screenshot({ path: info.outputPath("initial.png") });
+  const middle = first.y + first.height / 2;
+  await page.mouse.move(first.x + first.width / 2, middle);
+  await page.mouse.down();
+  await page.mouse.move(frame.x + 4, middle + 40, { steps: 14 });
+  await page.screenshot({ path: info.outputPath("drag.png") });
+  expect(await box(search)).toEqual(other);
+  expect(await box(drawer)).toEqual(panel);
+  expect(await box(toolbar)).toEqual(bar);
+  await expect(flow.locator(".react-flow__node:visible")).toHaveCount(4);
+  await expect(flow.locator(".react-flow__edge-text:visible")).toHaveCount(3);
+  await page.mouse.up();
+  const dropped = await box(market);
+  expect(dropped.x).toBeGreaterThanOrEqual(frame.x);
+  expect(dropped.x).toBeLessThan(first.x);
+  expect(dropped.y - first.y).toBeGreaterThan(30);
+  expect(dropped.y - first.y).toBeLessThanOrEqual(41);
+  expect(await box(search)).toEqual(other);
+  await expect(page.locator("#goal")).toHaveValue(
+    "Find fictional freight firms",
+  );
+  await button(page, "Add card").click();
+  await expect(button(page, "Website")).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath("picker.png") });
+  await page.keyboard.press("Escape");
+  await expect(button(page, "Website")).toBeHidden();
+  await search.click();
+  await expect(page.getByLabel(/Search queries/)).toBeVisible();
+  expect(await box(market)).toEqual(dropped);
+  expect(await box(search)).toEqual(other);
+});
+
+test("narrow workflow keeps card actions and the ordered steps accessible", async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/ingest?new");
+  await expect(page.locator("#goal")).toBeVisible();
+  await expect(page.locator(".workflow-viewport")).toBeHidden();
+  await expect(page.locator(".ordered button")).toHaveCount(4);
+  await page.screenshot({ path: info.outputPath("mobile.png") });
+  await expect(button(page, "Generate")).toBeInViewport({ ratio: 1 });
+  await button(page, "Add card").click();
+  await expect(button(page, "Website")).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath("mobile-picker.png") });
+  await button(page, "Website").click();
+  await expect(page.locator(".ordered button")).toHaveCount(5);
+  await expect(button(page, "Remove source")).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375);
+});
+
+test("keyboard focus brings a panned-away card back without dragging", async ({
+  page,
+}) => {
+  await page.goto("/ingest?new");
+  const flow = page.locator(".workflow-viewport");
+  const market = flow.locator('[data-id="market"]');
+  await expect(page.getByText("MarketSpec")).toBeVisible();
+  const bounds = (await flow.boundingBox())!;
+  await page.mouse.move(bounds.x + bounds.width - 12, bounds.y + 15);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + 15, bounds.y + 15, { steps: 10 });
+  await page.mouse.up();
+  await expect(market).not.toBeInViewport();
+  await market.getByRole("button").focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(market).toBeFocused();
+  await expect(market).toBeInViewport({ ratio: 0.99 });
+});
+
+test("box-selected cards move together before release", async ({ page }) => {
+  await page.goto("/ingest?new");
+  const nodes = page.locator(".workflow-viewport .react-flow__node");
+  await expect(page.getByText("MarketSpec")).toBeVisible();
+  const first = nodes.nth(0);
+  const second = nodes.nth(1);
+  const a = (await first.boundingBox())!;
+  const b = (await second.boundingBox())!;
+  await page.keyboard.down("Shift");
+  await page.mouse.move(a.x - 12, a.y - 12);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width + 12, b.y + b.height + 12, { steps: 8 });
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  const group = page.locator(".react-flow__nodesselection-rect");
+  await expect(group).toBeVisible();
+  const box = (await group.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 40, {
+    steps: 12,
+  });
+  const left = (await first.boundingBox())!;
+  const right = (await second.boundingBox())!;
+  expect(left.y).toBeLessThan(a.y - 30);
+  expect(right.y).toBeCloseTo(left.y);
+  await page.mouse.up();
+  expect(await first.boundingBox()).toEqual(left);
+  expect(await second.boundingBox()).toEqual(right);
 });

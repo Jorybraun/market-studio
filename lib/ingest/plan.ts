@@ -89,6 +89,86 @@ export type Finding = Mention & {
   url: string;
   title: string;
 };
+export const GATEWAY_MODELS = [
+  "anthropic/claude-sonnet-5.6",
+  "anthropic/claude-opus-5.6",
+  "openai/gpt-6.3-astra",
+  "openai/gpt-6.2-sol",
+  "google/gemini-3.1-pro-preview",
+  "google/gemini-3-flash",
+] as const;
+export const DEFAULT_GATEWAY_MODEL = GATEWAY_MODELS[0];
+export const gtmStageId = z.enum([
+  "source-planner",
+  "identity",
+  "enrichment",
+  "qualification",
+  "outcome",
+]);
+export type GtmStageId = z.infer<typeof gtmStageId>;
+export const gtmStage = z.strictObject({
+  id: gtmStageId,
+  title: z.string().trim().min(2).max(60),
+  kind: z.enum(["agent", "function", "gate"]),
+  role: z.string().trim().min(2).max(60),
+  model: z.string().trim().min(1).max(120).optional(),
+  objective: z.string().trim().min(4).max(240),
+});
+export type GtmStage = z.infer<typeof gtmStage>;
+export const GTM_STAGE_TEMPLATES: Record<
+  GtmStageId,
+  Omit<GtmStage, "model">
+> = {
+  "source-planner": {
+    id: "source-planner",
+    title: "Source planner",
+    kind: "agent",
+    role: "Source planning agent",
+    objective:
+      "Turn the market thesis into bounded search queries, approved websites, registries and counterexample queries within budget.",
+  },
+  identity: {
+    id: "identity",
+    title: "Identity & cohort",
+    kind: "function",
+    role: "Canonical entity resolver",
+    objective:
+      "Resolve legal entities by registry number before domain, hold fuzzy matches for review and freeze the point-in-time cohort.",
+  },
+  enrichment: {
+    id: "enrichment",
+    title: "Enrich cohort",
+    kind: "agent",
+    role: "Cohort enrichment agent",
+    objective:
+      "Collect dated public filings, pages, jobs, news and public business roles for frozen cohort members without inventing scores.",
+  },
+  qualification: {
+    id: "qualification",
+    title: "Qualification rule",
+    kind: "function",
+    role: "Scientific rule comparison",
+    objective:
+      "Apply one versioned typed rule to the frozen cohort and report exact joined, left, changed, retained and unknown accounts.",
+  },
+  outcome: {
+    id: "outcome",
+    title: "Outcome evaluation",
+    kind: "gate",
+    role: "Independent outcome gate",
+    objective:
+      "Track independently verified commercial outcomes after human-approved actions to test whether signals predict results.",
+  },
+};
+export function defaultGtmStages(model?: string): GtmStage[] {
+  return [
+    {
+      ...GTM_STAGE_TEMPLATES["source-planner"],
+      ...(model ? { model } : {}),
+    },
+    { ...GTM_STAGE_TEMPLATES.identity },
+  ];
+}
 export type Firm = {
   site: string;
   documents: number;
@@ -112,10 +192,23 @@ export const plan = z.strictObject({
     against: z.array(phrase).max(12),
     reviewQuestion: z.string().trim().min(3).max(300).optional(),
     planner: z
-      .enum(["managed-agent-v1", "local-model-v1", "local-rules-v1"])
+      .enum([
+        "vercel-ai-gateway",
+        "managed-agent-v1",
+        "local-model-v1",
+        "local-rules-v1",
+      ])
       .optional(),
     plannerModel: z.string().trim().min(1).max(120).optional(),
   }),
+  stages: z
+    .array(gtmStage)
+    .max(5)
+    .refine(
+      (v) => new Set(v.map((s) => s.id)).size === v.length,
+      "Duplicate stage",
+    )
+    .optional(),
   sources: z
     .array(z.discriminatedUnion("kind", [search, website, registry, monid]))
     .min(1, "Add a source")

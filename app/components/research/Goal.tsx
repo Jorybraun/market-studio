@@ -73,7 +73,7 @@ export function Goal({
       setIdeas(result);
       if (!result.length)
         setError(
-          "Profile saved. Industry suggestions need a local model. Enter a goal to build with local rules.",
+          "Profile saved. Industry suggestions need a configured AI provider. Enter a goal to build with local rules.",
         );
       setDraft(undefined);
       if (address) change("");
