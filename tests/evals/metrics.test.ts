@@ -138,3 +138,21 @@ test("a planner only gains from a new independent publisher", () => {
   expect(mixed.gain).toBe(0);
   expect(mixed.blocks).toEqual(["insufficient gain"]);
 });
+
+test("recall from eight to nine of ten meets an exact ten-point floor", () => {
+  const rows = Array.from({ length: 10 }, (_, index) => example(String(index)));
+  const checks = {
+    role: "reader",
+    negation: true,
+    dates: true,
+    injection: true,
+  } as const;
+  const exact = evaluate(rows, checks, "recall", 0.1, 8, 9);
+  expect(exact.current.metrics.recall).toBe(0.8);
+  expect(exact.candidate.metrics.recall).toBe(0.9);
+  expect(exact.blocks).toEqual([]);
+  expect(exact.gain).toBe(0.1);
+
+  const higher = evaluate(rows, checks, "recall", 0.10000000000000002, 8, 9);
+  expect(higher.blocks).toEqual(["insufficient gain"]);
+});

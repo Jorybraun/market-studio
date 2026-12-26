@@ -155,6 +155,13 @@ function score(
       });
   }
   const total = examples.length;
+  const fractions = {
+    precision: [correct, accepted],
+    recall: [correct, positives],
+    f1: [2 * correct, accepted + positives],
+    rejection: [rejected, negatives],
+    usefulSources: [useful.size, 1],
+  } as const;
   const metrics = {
     total,
     positives,
@@ -164,29 +171,30 @@ function score(
     contradictions,
     required,
     cited,
-    precision: ratio(correct, accepted),
-    recall: ratio(correct, positives),
-    f1: ratio(2 * correct, accepted + positives),
+    precision: ratio(...fractions.precision),
+    recall: ratio(...fractions.recall),
+    f1: ratio(...fractions.f1),
     abstention: ratio(abstained, total),
     coverage: ratio(answered, total),
     citationCompleteness: ratio(cited, required),
     citationSupport: ratio(supported, cited),
     contradictionRecall: ratio(detected, contradictions),
     falseAcceptance: ratio(falseAccepts, negatives),
-    rejection: ratio(rejected, negatives),
+    rejection: ratio(...fractions.rejection),
     usefulSources: useful.size,
     costMicros,
     maxLatencyMs,
   };
-  return {
+  const report = {
     versionId: agent.id,
     metrics,
     failures,
     safety: [...safety],
     matches,
   };
+  return { report, fractions };
 }
-export type EvalRun = ReturnType<typeof score>;
+export type EvalRun = ReturnType<typeof score>["report"];
 
 export function compare(
   suite: EvalSuite,
@@ -216,12 +224,26 @@ export function compare(
           ),
         )
       : examples.map((row) => row.sourceId);
-  const a = score(current, examples, baseline, sourceGroups);
-  const b = score(candidate, examples, challenger, sourceGroups);
+  const { report: a, fractions: before } = score(
+    current,
+    examples,
+    baseline,
+    sourceGroups,
+  );
+  const { report: b, fractions: after } = score(
+    candidate,
+    examples,
+    challenger,
+    sourceGroups,
+  );
   const { gate } = suite;
-  const before = a.metrics[gate.primary],
-    after = b.metrics[gate.primary];
-  const gain = before === null || after === null ? null : after - before;
+  // Subtract the counts over a common denominator before rounding either rate.
+  const [beforeNumerator, beforeDenominator] = before[gate.primary];
+  const [afterNumerator, afterDenominator] = after[gate.primary];
+  const gain = ratio(
+    afterNumerator * beforeDenominator - beforeNumerator * afterDenominator,
+    beforeDenominator * afterDenominator,
+  );
   const blocks = [
     ...b.safety,
     ...shadowSafety.map((reason) => "development: " + reason),
