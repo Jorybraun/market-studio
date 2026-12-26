@@ -53,6 +53,22 @@
   max-width: 64ch;
   margin-bottom: 22px;
 }
+.review section.decision {
+  border-left: 4px solid #2d7463;
+}
+.decision h2 {
+  font-size: 21px;
+}
+.assessment {
+  margin-bottom: 16px;
+}
+.assessment select {
+  display: block;
+  margin: 8px 0;
+  width: 100%;
+  min-height: 42px;
+  font-size: 15px;
+}
 .columns {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
@@ -92,6 +108,10 @@
   width: 100%;
   margin: 12px 0;
   resize: vertical;
+}
+.review dialog button {
+  position: sticky;
+  top: 0;
 }
 .review dialog {
   width: min(760px, 95vw);

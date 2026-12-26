@@ -7,6 +7,8 @@ import type { DocumentDetail, DocumentRow } from "../../../lib/ingest/plan";
 import type { SavedPacket } from "./packet/route";
 import styles from "./review.module.css";
 
+type Quote = SavedPacket["evidence"][number];
+type Assessment = NonNullable<SavedPacket["reviews"][number]["assessment"]>;
 const path = "/research/saved/packet";
 
 export default function Review({ run, site }: { run: number; site: string }) {
@@ -14,7 +16,9 @@ export default function Review({ run, site }: { run: number; site: string }) {
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
-  const [doc, setDoc] = useState<DocumentRow>();
+  const [doc, setDoc] = useState<{ page: DocumentRow; quote?: Quote }>();
+  const [citation, setCitation] = useState("");
+  const [verdict, setVerdict] = useState<Assessment["verdict"]>("unknown");
   const [audit, setAudit] = useState(false);
   useEffect(() => {
     let cancelled = false;
@@ -43,12 +47,15 @@ export default function Review({ run, site }: { run: number; site: string }) {
             site,
             epoch: packet.epoch,
             note,
+            assessment: citation ? { citation, verdict } : undefined,
             previous: packet.reviews.at(-1)?.id ?? 0,
           },
           path,
         ),
       );
       setNote("");
+      setCitation("");
+      setVerdict("unknown");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save review.");
     } finally {
@@ -56,6 +63,36 @@ export default function Review({ run, site }: { run: number; site: string }) {
     }
   }
   const gaps = packet?.coverage.filter((s) => s.status !== "complete").length;
+  const evidencePages = new Map(
+    packet?.pages.map((page) => [page.id, page]) ?? [],
+  );
+  const captured = packet?.pages
+    .map((page) => page.observed)
+    .sort()
+    .at(-1)
+    ?.slice(0, 10);
+  const counter = packet?.evidence.filter((q) => q.stance === "against") ?? [];
+  const support = packet?.evidence.filter((q) => q.stance === "for") ?? [];
+  const context = packet?.evidence.filter((q) => q.stance === "context") ?? [];
+  function passage(quote: Quote) {
+    const page = evidencePages.get(quote.document)!;
+    const review = packet?.reviews.findLast(
+      (r) => r.assessment?.citation === quote.id,
+    );
+    return (
+      <button
+        className={styles.quote}
+        key={quote.id}
+        onClick={() => setDoc({ page, quote })}
+      >
+        “{quote.excerpt}”
+        <span>
+          {quote.category} · {page.observed.slice(0, 10)} · Open source →
+        </span>
+        {review && <b>Human review: {review.assessment?.verdict}</b>}
+      </button>
+    );
+  }
   return (
     <main className={styles.review}>
       <div>
@@ -79,9 +116,9 @@ export default function Review({ run, site }: { run: number; site: string }) {
           <>
             <div className={styles.kicker}>
               {packet.pages.some((p) => p.origin === "fixture")
-                ? "Fictional example · "
-                : ""}
-              Website review · Identity unverified
+                ? "Fictional test evidence"
+                : `Captured public evidence${captured ? ` · ${captured}` : ""}`}
+              {" · "}Identity unverified
             </div>
             <h1>{packet.site}</h1>
             <p className={styles.question}>{packet.question}</p>
@@ -107,7 +144,7 @@ export default function Review({ run, site }: { run: number; site: string }) {
                 ))}
                 <h2>Saved pages</h2>
                 {packet.pages.map((page) => (
-                  <button key={page.id} onClick={() => setDoc(page)}>
+                  <button key={page.id} onClick={() => setDoc({ page })}>
                     {page.title || page.url}
                   </button>
                 ))}
@@ -117,7 +154,7 @@ export default function Review({ run, site }: { run: number; site: string }) {
                 )}
                 {packet.reviews.map((r) => (
                   <section key={r.id}>
-                    {r.at}
+                    {r.at} {r.assessment && <b> · {r.assessment.verdict}</b>}
                     <p>{r.note}</p>
                   </section>
                 ))}
@@ -126,55 +163,84 @@ export default function Review({ run, site }: { run: number; site: string }) {
                 )}
                 {packet.priorReviews.map((r) => (
                   <section key={r.id}>
-                    {r.at}
+                    {r.at} {r.assessment && <b> · {r.assessment.verdict}</b>}
                     <p>{r.note}</p>
                   </section>
                 ))}
               </>
             ) : (
               <>
+                <section className={styles.decision}>
+                  <h2>
+                    {counter.length
+                      ? "Check the contrary evidence"
+                      : support.length
+                        ? "Check how the work is done"
+                        : "Insufficient evidence"}
+                  </h2>
+                  <p>{packet.nextCheck}</p>
+                  <span>
+                    Saved text checked · Claims not independently verified
+                  </span>
+                </section>
+                {context.length > 0 && (
+                  <section>
+                    <h2>Workflow context</h2>
+                    {context.map(passage)}
+                  </section>
+                )}
                 <div className={styles.columns}>
-                  {(["for", "against"] as const).map((stance) => {
-                    const matches = packet.pages.flatMap((page) =>
-                      page.mentions
-                        .filter((m) => m.stance === stance)
-                        .map((m) => ({ page, m })),
-                    );
-                    return (
-                      <section key={stance}>
-                        <h2>
-                          {stance === "for"
-                            ? "Possible support"
-                            : "Contrary evidence"}
-                        </h2>
-                        {matches.length === 0 && (
-                          <p>Unknown · no matching passage</p>
-                        )}
-                        {matches.map(({ page, m }, i) => (
-                          <button
-                            className={styles.quote}
-                            key={i}
-                            onClick={() => setDoc(page)}
-                          >
-                            “{m.excerpt}”<span>{page.title || page.url} →</span>
-                          </button>
-                        ))}
-                      </section>
-                    );
-                  })}
+                  <section>
+                    <h2>Matching passages</h2>
+                    {support.length ? (
+                      support.map(passage)
+                    ) : (
+                      <p>No supporting clue matched the saved pages.</p>
+                    )}
+                  </section>
+                  <section>
+                    <h2>Contrary evidence</h2>
+                    {counter.length ? (
+                      counter.map(passage)
+                    ) : (
+                      <p>
+                        No contrary clue matched. This does not rule out other
+                        explanations.
+                      </p>
+                    )}
+                  </section>
                 </div>
                 <section>
                   <h2>Still unknown</h2>
                   <p>
-                    Who operates this site and how the team works internally are
-                    unverified.{" "}
-                    {gaps
-                      ? gaps +
-                        " of " +
-                        packet.coverage.length +
-                        " sources incomplete."
-                      : ""}
+                    These matches do not establish manual effort, cost, errors
+                    or buying intent.
                   </p>
+                  <p>
+                    {packet.identityChecks.length
+                      ? "Check the printed registration numbers against the register:"
+                      : "Confirm which legal entity operates this site."}
+                  </p>
+                  {packet.identityChecks.map((c) => (
+                    <button
+                      key={c.document + ":" + c.number}
+                      onClick={() =>
+                        setDoc({ page: evidencePages.get(c.document)! })
+                      }
+                    >
+                      {c.number} · unverified →
+                    </button>
+                  ))}
+                  {!!gaps && (
+                    <p>
+                      {gaps} of {packet.coverage.length} sources incomplete:{" "}
+                      {packet.coverage
+                        .filter((s) => s.status !== "complete")
+                        .map((s) => s.source + " (" + s.status + ")")
+                        .join(", ")}
+                      .
+                    </p>
+                  )}
                 </section>
                 <form
                   onSubmit={(e) => {
@@ -182,6 +248,54 @@ export default function Review({ run, site }: { run: number; site: string }) {
                     void save();
                   }}
                 >
+                  {packet.evidence.length > 0 && (
+                    <div className={styles.assessment}>
+                      <label>
+                        Review a passage
+                        <select
+                          disabled={saving}
+                          value={citation}
+                          onChange={(e) => {
+                            setCitation(e.target.value);
+                            setVerdict("unknown");
+                          }}
+                        >
+                          <option value="">General note</option>
+                          {packet.evidence.map((q, i) => (
+                            <option key={q.id} value={q.id}>
+                              {i + 1}. {q.excerpt.slice(0, 90)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {citation && (
+                        <>
+                          <p>
+                            {
+                              packet.evidence.find((q) => q.id === citation)
+                                ?.excerpt
+                            }
+                          </p>
+                          <label>
+                            Does it support the market question?
+                            <select
+                              disabled={saving}
+                              value={verdict}
+                              onChange={(e) =>
+                                setVerdict(
+                                  e.target.value as Assessment["verdict"],
+                                )
+                              }
+                            >
+                              <option value="unknown">Unknown</option>
+                              <option value="supported">Supported</option>
+                              <option value="contradicted">Contradicted</option>
+                            </select>
+                          </label>
+                        </>
+                      )}
+                    </div>
+                  )}
                   <label htmlFor="note">What needs checking next?</label>
                   <p role="status">
                     {packet.reviews.length
@@ -208,7 +322,7 @@ export default function Review({ run, site }: { run: number; site: string }) {
                     </button>
                     <button
                       type="button"
-                      disabled={saving || !!note.trim()}
+                      disabled={saving || !!note.trim() || !!citation}
                       onClick={() => download("site-review.json", packet)}
                     >
                       Export packet
@@ -218,7 +332,7 @@ export default function Review({ run, site }: { run: number; site: string }) {
                 </form>
               </>
             )}
-            {doc && <Original page={doc} close={() => setDoc(undefined)} />}
+            {doc && <Original {...doc} close={() => setDoc(undefined)} />}
           </>
         )}
       </div>
@@ -226,7 +340,17 @@ export default function Review({ run, site }: { run: number; site: string }) {
   );
 }
 
-function Original({ page, close }: { page: DocumentRow; close: () => void }) {
+function Original({
+  page,
+  quote,
+  close,
+}: {
+  page: DocumentRow;
+  quote?: Quote;
+  close: () => void;
+}) {
+  const mark = useRef<HTMLElement>(null);
+  const [parts, setParts] = useState<string[]>();
   const dialog = useRef<HTMLDialogElement>(null);
   const [detail, setDetail] = useState<DocumentDetail>();
   const [failed, setFailed] = useState(false);
@@ -244,6 +368,16 @@ function Original({ page, close }: { page: DocumentRow; close: () => void }) {
           row.source !== page.source
         )
           throw Error();
+        if (quote) {
+          const points = Array.from(row.text);
+          const { start, end } = quote.locator;
+          if (points.slice(start, end).join("") !== quote.excerpt)
+            throw Error();
+          setParts([
+            points.slice(0, start).join(""),
+            points.slice(end).join(""),
+          ]);
+        }
         setDetail(row);
       })
       .catch(() => {
@@ -253,7 +387,10 @@ function Original({ page, close }: { page: DocumentRow; close: () => void }) {
       cancelled = true;
       node.close();
     };
-  }, [page]);
+  }, [page, quote]);
+  useEffect(() => {
+    mark.current?.scrollIntoView({ block: "center" });
+  }, [parts]);
   return (
     <dialog ref={dialog} aria-label="Saved page" onClose={close}>
       <button className="push" onClick={() => dialog.current?.close()}>
@@ -271,7 +408,17 @@ function Original({ page, close }: { page: DocumentRow; close: () => void }) {
         </p>
       ) : detail ? (
         <>
-          <pre>{detail.text}</pre>
+          <pre>
+            {parts && quote ? (
+              <>
+                {parts[0]}
+                <mark ref={mark}>{quote.excerpt}</mark>
+                {parts[1]}
+              </>
+            ) : (
+              detail.text
+            )}
+          </pre>
           <small>
             {page.source} · SHA-256 {page.hash}
           </small>
