@@ -109,9 +109,15 @@ export function Sheet({
       .filter(
         ({ row: r }) => (!subset || subset.has(r.id)) && matches(r, filter),
       )
-      .sort((a, b) =>
-        (a.row.row[sort] ?? "").localeCompare(b.row.row[sort] ?? ""),
-      );
+      .sort((a, b) => {
+        const left = a.row.row[sort] ?? "",
+          right = b.row.row[sort] ?? "";
+        if (sort !== "observed_at") return left.localeCompare(right);
+        const x = Date.parse(left),
+          y = Date.parse(right);
+        if (Number.isNaN(x)) return Number.isNaN(y) ? 0 : 1;
+        return Number.isNaN(y) ? -1 : x - y;
+      });
   }, [changes, records, filter, mode, bar, sort]);
   async function ask(question: string) {
     const seq = ++sequence.current;

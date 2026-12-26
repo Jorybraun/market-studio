@@ -3,7 +3,7 @@ import { header } from "../lib/source";
 const csv = [
   header,
   "Fictional Slate,GB,SC123456,05101,active,row:1,2025-01-01T00:00:00Z",
-  "Fictional River,GB,00002002,64191,active,row:2,2025-01-02T00:00:00Z",
+  "Fictional River,GB,00002002,64191,active,row:2,2025-01-01T01:00:00+02:00",
   "Fictional Hold,GB,,invalid,active,row:3,2025-01-02T00:00:00Z",
 ].join("\n");
 test("market to saved evidence, nested rule, replay and frozen input comparison", async ({
@@ -43,6 +43,10 @@ test("market to saved evidence, nested rule, replay and frozen input comparison"
   await expect(page.getByText("Run 1 · complete")).toBeVisible();
   await shot("trace");
   await btn("View results").click();
+  await page.getByLabel("Sort by").selectOption("observed_at");
+  await expect(page.locator("tbody tr").first()).toContainText(
+    "Fictional River",
+  );
   await expect(page.locator('option[value="invalid"]')).toHaveCount(0);
   await btn("Companies by sector").click();
   await expect(page.locator(".bar")).toHaveCount(2);
