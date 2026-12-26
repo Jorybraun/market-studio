@@ -101,8 +101,16 @@ const claim = {
 
 const sentence = "Our team checks customs declarations.";
 const selected = passage(sentence);
-it("locates counterevidence separately from the proposed assertion", () => {
-  const conflict = "Our team no longer checks customs declarations.";
+it.each([
+  "Our team no longer checks customs declarations.",
+  "Our team cannot check customs declarations.",
+])("locates counterevidence separately: %s", (conflict) => {
+  expect(
+    workflowProposal(passage(conflict), {
+      actor: "Our team",
+      action: conflict.slice(9, -1),
+    }).state,
+  ).toBe("unknown");
   const context = { text: sentence + " 🔍 " + conflict, offset: 32 };
   const verdict = {
     verdict: "contradicted",
