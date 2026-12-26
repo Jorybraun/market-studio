@@ -8,6 +8,16 @@ export type StepHandoff = {
   passesTo: string;
 };
 
+export type NodeContract = {
+  permission: string;
+  inputSchema: string;
+  outputSchema: string;
+  limits: string[];
+  identityRule: string;
+  evidenceRule: string;
+  failureRoutes: string[];
+};
+
 export type DryRunResult = {
   market: string;
   plannedSources: { id: string; kind: string; targets: string[] }[];
@@ -69,6 +79,103 @@ export function stepHandoff(config: Plan, nodeId: string): StepHandoff {
     inputName: "Market scope",
     outputName: "Saved pages",
     passesTo: "Check passages",
+  };
+}
+
+export function nodeContract(config: Plan, nodeId: string): NodeContract {
+  if (nodeId === "market")
+    return {
+      permission: "Local edit only",
+      inputSchema: "ResearchGoal/v1",
+      outputSchema: "MarketScope/v1",
+      limits: ["One geography", "Up to 8 observable clues"],
+      identityRule: "No company identity is created at this step.",
+      evidenceRule: "A market rule is a hypothesis, not evidence.",
+      failureRoutes: ["Incomplete scope → operator review"],
+    };
+  if (nodeId === "criteria")
+    return {
+      permission: "Read saved passages only",
+      inputSchema: "SavedPage[]/v1",
+      outputSchema: "CitedPassage[]/v1",
+      limits: [
+        config.brief.clues.length + " supporting phrases",
+        config.brief.against.length + " contrary phrases",
+      ],
+      identityRule: "Passages remain attached to their source page and firm.",
+      evidenceRule:
+        "Exact dated passages only; missing evidence stays unknown.",
+      failureRoutes: [
+        "No match → unknown",
+        "Contrary match → retain for review",
+        "Parse failure → stop",
+      ],
+    };
+  if (nodeId === "packet")
+    return {
+      permission: "Human review required",
+      inputSchema: "CitedPassage[]/v1",
+      outputSchema: "ReviewedPacket/v1",
+      limits: ["No outreach", "No automatic qualification"],
+      identityRule: "Packets group evidence by canonical firm identity.",
+      evidenceRule:
+        "Corrections append review state and never rewrite evidence.",
+      failureRoutes: [
+        "Unresolved identity → hold",
+        "Rejected claim → retain reason",
+      ],
+    };
+  const source = config.sources.find((s) => s.id === nodeId);
+  if (!source) throw Error("Unknown workflow node.");
+  if (source.kind === "search")
+    return {
+      permission: "Explicit one-run approval",
+      inputSchema: "MarketScope/v1",
+      outputSchema: "SearchResult[]/v1",
+      limits: [
+        source.results + " results per query",
+        source.read + " result pages read overall",
+        "0 paid calls",
+      ],
+      identityRule:
+        "URLs are observations, not company identities; canonical matching happens later.",
+      evidenceRule:
+        "Save URL, title, retrieval time and exact passage before interpretation.",
+      failureRoutes: [
+        "Rate limit → partial coverage",
+        "Unavailable source → unknown",
+        "Out of scope → exclude with reason",
+      ],
+    };
+  if (source.kind === "website")
+    return {
+      permission: "Explicit one-run approval",
+      inputSchema: "MarketScope/v1 + ApprovedURL[]",
+      outputSchema: "SavedPage[]/v1",
+      limits: [
+        source.pages + " pages",
+        "Depth " + source.depth,
+        "Path " + source.path,
+        "0 paid calls",
+      ],
+      identityRule:
+        "A hostname is a source locator, not a verified company identity.",
+      evidenceRule:
+        "Respect robots.txt and preserve the exact dated source passage.",
+      failureRoutes: [
+        "Outside approved path → stop branch",
+        "robots.txt denial → unavailable",
+        "Fetch failure → partial coverage",
+      ],
+    };
+  return {
+    permission: "Disabled until separately approved",
+    inputSchema: "MarketScope/v1",
+    outputSchema: "SourceObservation[]/v1",
+    limits: ["No paid calls"],
+    identityRule: "Provider records require canonical identity resolution.",
+    evidenceRule: "Provider output is an observation, not qualification.",
+    failureRoutes: ["No grant → stop branch"],
   };
 }
 

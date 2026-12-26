@@ -22,6 +22,7 @@ import { summarizeCoverage } from "../../lib/ingest/market";
 import {
   addSourceStep,
   dryRunFlow,
+  nodeContract,
   removeSourceStep,
   stepHandoff,
 } from "../../lib/ingest/ops";
@@ -698,6 +699,7 @@ export default function DataIngestion() {
               ) : node ? (
                 (() => {
                   const handoff = stepHandoff(config, node);
+                  const contract = nodeContract(config, node);
                   const isSource = config.sources.some((s) => s.id === node);
                   return (
                     <>
@@ -734,6 +736,42 @@ export default function DataIngestion() {
                         <small>
                           Passes {handoff.outputName} → {handoff.passesTo}
                         </small>
+                      </section>
+                      <section className="surface contract">
+                        <b>Execution contract</b>
+                        <p>
+                          <strong>Permission</strong>
+                          <br />
+                          {contract.permission}
+                        </p>
+                        <p>
+                          <strong>Input → output</strong>
+                          <br />
+                          {contract.inputSchema} → {contract.outputSchema}
+                        </p>
+                        <p>
+                          <strong>Limits</strong>
+                          <br />
+                          {contract.limits.join(" · ")}
+                        </p>
+                        <p>
+                          <strong>Identity & deduplication</strong>
+                          <br />
+                          {contract.identityRule}
+                        </p>
+                        <p>
+                          <strong>Evidence saved</strong>
+                          <br />
+                          {contract.evidenceRule}
+                        </p>
+                        <div>
+                          <strong>Failure routes</strong>
+                          <ul>
+                            {contract.failureRoutes.map((route) => (
+                              <li key={route}>{route}</li>
+                            ))}
+                          </ul>
+                        </div>
                       </section>
                       {isSource && config.sources.length > 1 && (
                         <button

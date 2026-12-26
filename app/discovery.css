@@ -944,9 +944,17 @@ td button {
   pointer-events: none;
 }
 .handoff-box,
-.dry-run {
+.dry-run,
+.contract {
   display: grid;
   gap: 6px;
+}
+.contract p,
+.contract ul {
+  margin: 0;
+}
+.contract strong {
+  font-size: 12px;
 }
 @media (max-width: 820px) {
   .work:has(.study-canvas) {

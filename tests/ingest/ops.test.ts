@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import {
   addSourceStep,
   dryRunFlow,
+  nodeContract,
   removeSourceStep,
   stepHandoff,
 } from "../../lib/ingest/ops";
@@ -20,6 +21,14 @@ test("workflow operations add and remove bounded source steps and compute handof
   });
   expect(stepHandoff(added.plan, "criteria").receivesFrom).toBe(
     "search1, website1",
+  );
+  expect(nodeContract(added.plan, "search1")).toMatchObject({
+    permission: "Explicit one-run approval",
+    inputSchema: "MarketScope/v1",
+    outputSchema: "SearchResult[]/v1",
+  });
+  expect(nodeContract(added.plan, "search1").failureRoutes).toContain(
+    "Rate limit → partial coverage",
   );
 
   const removed = removeSourceStep(added.plan, "website1");
