@@ -1025,6 +1025,28 @@ test("a company website needs approval and an edited profile guides the workflow
   }
 });
 
+test("a saved offer starts the local interview at the work question", async ({
+  page,
+}) => {
+  await page.goto("/ingest?new");
+  await button(page, "Describe my company").click();
+  await page
+    .getByLabel("What does your company offer?")
+    .fill("We place candidates in technical roles.");
+  await button(page, "Save company").click();
+  const chat = page.getByRole("log");
+  await expect(chat).toContainText("What kind of candidate");
+  await page.reload();
+  await expect(chat).toContainText("Using your saved company description");
+  const field = page.getByLabel("Interview answer");
+  await field.fill("forward deployed engineers");
+  await field.press("Enter");
+  await expect(chat).toContainText("What kind of company");
+  await field.fill("I don’t know yet");
+  await field.press("Enter");
+  await expect(chat).toContainText("Buyer: enterprise software vendors");
+});
+
 test("a first-customer interview builds testable phrases without a source run", async ({
   page,
 }, info) => {

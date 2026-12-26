@@ -1,6 +1,8 @@
 import {
   canvasAction,
   chatMessage,
+  firstQuestion,
+  placesCandidates,
   unsure,
   type Turn,
 } from "../../ingest/conversation";
@@ -658,19 +660,21 @@ function signalIdeas(contexts: string[], placement: boolean) {
       ];
 }
 
-async function localInterview(answers: string[]): Promise<Turn> {
+async function localInterview(
+  answers: string[],
+  seller?: string,
+): Promise<Turn> {
   const uncertain = unsure.test(answers.at(-1)!);
   const known = answers.filter((answer) => !unsure.test(answer));
-  const [offer, work, ...revisions] = known;
+  const [offer, work, ...revisions] = seller ? [seller, ...known] : known;
   const ask = (reply: string) => ({ reply, actions: [] });
   if (!offer)
     return ask(
       "No past customers needed. What could your team deliver for someone tomorrow?",
     );
-  const placements = /\b(candidates?|recruit\w*|staffing|placements?)\b/i.test(
-    offer,
-  );
-  for (const [i, answer] of known.entries()) {
+  const placements = placesCandidates(offer);
+  for (const [index, answer] of known.entries()) {
+    const i = seller ? index + 1 : index;
     const limit = i === 0 ? 180 : i === 1 ? 90 : 48;
     if (
       answer.length < 3 ||
@@ -686,13 +690,11 @@ async function localInterview(answers: string[]): Promise<Turn> {
   }
   if (!work)
     return ask(
-      placements
-        ? uncertain
+      !uncertain
+        ? firstQuestion(offer)
+        : placements
           ? "What work would a candidate take off a team's plate?"
-          : "What kind of candidate can you place? A role or specialty is enough."
-        : uncertain
-          ? "What would a buyer stop doing by hand?"
-          : "What specific task would your offer change?",
+          : "What would a buyer stop doing by hand?",
     );
   if (!revisions.length && !uncertain)
     return ask(
@@ -712,7 +714,7 @@ async function localInterview(answers: string[]): Promise<Turn> {
   const buyer = niche || example;
   const goal = `Could “${trigger}” at ${buyer} increase the need for ${work}? Check for “${alternative}” before assuming a need.`;
   const draft = await buildWorkflow(
-    goal + " Our offer: " + offer,
+    goal + " Our offer: " + offer.slice(0, 180),
     async () => ({
       name: buyer,
       source: "case studies",
@@ -755,10 +757,13 @@ export async function converse(
   const configured = generate ? undefined : provider(model);
   if (!configured && !generate) {
     if (input.interview)
-      return localInterview([
-        ...history.filter((m) => m.role === "user").map((m) => m.text),
-        message,
-      ]);
+      return localInterview(
+        [
+          ...history.filter((m) => m.role === "user").map((m) => m.text),
+          message,
+        ],
+        seller,
+      );
     if (!fresh)
       return {
         reply:

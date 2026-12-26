@@ -20,7 +20,16 @@ import {
   updateGtmStage,
 } from "./ops";
 
-export const firstQuestion = "What does your team sell, in your own words?";
+export function placesCandidates(offer: string) {
+  return /\b(candidates?|recruit\w*|staffing|placements?)\b/i.test(offer);
+}
+
+export function firstQuestion(offer?: string) {
+  if (!offer) return "What does your team sell, in your own words?";
+  return placesCandidates(offer)
+    ? "What kind of candidate can you place? A role or specialty is enough."
+    : "What specific task would your offer change?";
+}
 
 export const unsure =
   /^(?:(?:(?:i|we) )?(?:(?:don['’]?t|do not) (?:even )?know|have no idea)|(?:i['’]?m |i am |we['’]?re |we are )?(?:not sure|unsure)|no idea|idk|we have no customers)(?: yet)?[.!?]*$/i;

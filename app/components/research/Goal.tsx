@@ -407,7 +407,8 @@ export function Goal({
                   Let’s turn your offer into a signal you can check on public
                   company pages.
                 </p>
-                {firstQuestion}
+                {profile && <p>Using your saved company description.</p>}
+                {firstQuestion(profile?.description)}
               </MessageContent>
             </Message>
           )}

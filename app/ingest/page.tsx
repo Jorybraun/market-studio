@@ -318,7 +318,12 @@ export default function DataIngestion() {
     const user: ChatMessage = { role: "user", text };
     const history: ChatMessage[] =
       interview && !idea && !messages.length
-        ? [{ role: "assistant", text: firstQuestion }]
+        ? [
+            {
+              role: "assistant",
+              text: firstQuestion(savedCompany()?.description),
+            },
+          ]
         : messages;
     const confirmed =
       interview &&
