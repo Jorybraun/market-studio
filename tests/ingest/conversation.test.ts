@@ -243,7 +243,7 @@ it("interviews a first-time seller without counting uncertainty as a buyer or ev
     return result;
   };
   for (const message of [
-    "We automate customs checks",
+    "We automate customs checks with software",
     "checking declarations",
   ]) {
     const turn = await send(message);

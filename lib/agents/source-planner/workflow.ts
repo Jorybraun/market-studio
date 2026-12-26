@@ -589,12 +589,14 @@ const interviewPrompt = [
   "No links, contact data, tools, grants, outreach, spending or claims of research, buying intent or confirmed timing.",
 ].join("\n");
 
-function signalIdeas(context: string, placement: boolean) {
-  if (
-    /\b(engineer\w*|developers?|software|integrations?|deployment\w*)\b/i.test(
-      context,
-    )
-  )
+function signalIdeas(contexts: string[], placement: boolean) {
+  const freight = /\b(customs|freight|logistics|shipping)\b/i;
+  const software =
+    /\b(engineer\w*|developers?|software|integrations?|deployment\w*)\b/i;
+  const context = contexts.find(
+    (text) => freight.test(text) || software.test(text),
+  );
+  if (context && !freight.test(context))
     return [
       [
         "enterprise software vendors",
@@ -609,7 +611,7 @@ function signalIdeas(context: string, placement: boolean) {
         "self-service onboarding",
       ],
     ];
-  if (/\b(customs|freight|logistics|shipping)\b/i.test(context))
+  if (context)
     return [
       [
         "freight forwarders",
@@ -703,7 +705,7 @@ async function localInterview(answers: string[]): Promise<Turn> {
       answer,
     );
   const niche = revisions.findLast((answer) => !another(answer));
-  const options = signalIdeas([offer, work, niche].join(" "), placements);
+  const options = signalIdeas([niche ?? "", work, offer], placements);
   const [example, trigger, clue, alternative] =
     options[revisions.filter(another).length % options.length];
   const buyer = niche || example;
