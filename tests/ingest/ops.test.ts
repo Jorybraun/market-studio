@@ -28,8 +28,8 @@ test("workflow operations add and remove bounded source steps and compute handof
   );
   expect(nodeContract(added.plan, "search1")).toMatchObject({
     permission: "Explicit one-run approval",
-    inputSchema: "SourcePlan[]/v1",
-    outputSchema: "SearchResult[]/v1",
+    inputSchema: "MarketSpec/v1",
+    outputSchema: "SavedPages/v1",
   });
   expect(nodeContract(added.plan, "search1").failureRoutes).toContain(
     "Rate limit → partial coverage",
@@ -55,6 +55,13 @@ test("GTM specialist cards compose in scientific order with visible Vercel AI Ga
     "qualification",
     "outcome",
   ]);
+  const withoutIdentity = addGtmStage(initialPlan(), "enrichment").plan;
+  expect(nodeContract(withoutIdentity, "enrichment").inputSchema).toBe(
+    stepHandoff(withoutIdentity, "enrichment").inputName,
+  );
+  expect(nodeContract(config, "enrichment").inputSchema).toBe(
+    "FrozenCohort/v1",
+  );
   expect(nodeContract(config, "enrichment").runtime).toContain(
     DEFAULT_GATEWAY_MODEL,
   );

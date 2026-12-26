@@ -218,6 +218,16 @@ export function stepHandoff(config: Plan, nodeId: string): StepHandoff {
 }
 
 export function nodeContract(config: Plan, nodeId: string): NodeContract {
+  const contract = rawNodeContract(config, nodeId);
+  const handoff = stepHandoff(config, nodeId);
+  return {
+    ...contract,
+    inputSchema: handoff.inputName,
+    outputSchema: handoff.outputName,
+  };
+}
+
+function rawNodeContract(config: Plan, nodeId: string): NodeContract {
   const stage = activeStages(config).find((s) => s.id === nodeId);
   if (nodeId === "market")
     return {
