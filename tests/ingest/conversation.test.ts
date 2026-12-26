@@ -1,5 +1,8 @@
 import { it, expect } from "vitest";
-import { converse } from "../../lib/agents/source-planner/workflow";
+import {
+  converse,
+  validateWorkflow,
+} from "../../lib/agents/source-planner/workflow";
 import {
   applyCanvasActions,
   canvasAction,
@@ -44,6 +47,16 @@ it("supports clarification and a validated research draft from an answer", async
   );
   expect(turn.draft?.brief.geography).toBe("GB");
   expect(turn.draft?.sources).toHaveLength(1);
+  const { plan } = applyCanvasActions(turn.draft!, [
+    { action: "add", target: "website", values: [] },
+    {
+      action: "websites",
+      target: "website1",
+      values: ["https://freight.example"],
+    },
+  ]);
+  expect(plan.sources[1]).toMatchObject({ pages: 1, depth: 0 });
+  expect(() => validateWorkflow(plan)).not.toThrow();
 });
 it("rejects authority changes, invented URLs and invalid batches without mutating the draft", async () => {
   for (const action of [

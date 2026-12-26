@@ -149,7 +149,13 @@ export function applyCanvasActions(
             ),
           };
         } else if (action === "websites" && source?.kind === "website") {
-          const updated = { ...source, seeds: values };
+          const updated = {
+            ...source,
+            seeds: values,
+            ...(!original.sources.some((s) => s.id === target)
+              ? { pages: values.length, depth: 0 }
+              : {}),
+          };
           plan.shape.sources.parse([updated]);
           next = {
             ...next,
