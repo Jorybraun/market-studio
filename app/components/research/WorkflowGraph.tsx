@@ -430,7 +430,6 @@ export function WorkflowGraph({
           nodesConnectable={false}
           deleteKeyCode={null}
           autoPanOnNodeDrag={false}
-          autoPanOnNodeFocus={false}
           multiSelectionKeyCode={null}
           onInit={(flow) => {
             viewport.current = flow.getViewport;

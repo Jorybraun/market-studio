@@ -1073,3 +1073,22 @@ test("narrow workflow keeps card actions and the ordered steps accessible", asyn
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(375);
 });
+
+test("keyboard focus brings a panned-away card back without dragging", async ({
+  page,
+}) => {
+  await page.goto("/ingest?new");
+  const flow = page.locator(".workflow-viewport");
+  const market = flow.locator('[data-id="market"]');
+  await expect(page.getByText("MarketSpec")).toBeVisible();
+  const bounds = (await flow.boundingBox())!;
+  await page.mouse.move(bounds.x + bounds.width - 12, bounds.y + 15);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + 15, bounds.y + 15, { steps: 10 });
+  await page.mouse.up();
+  await expect(market).not.toBeInViewport();
+  await market.getByRole("button").focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(market).toBeFocused();
+  await expect(market).toBeInViewport({ ratio: 0.99 });
+});
