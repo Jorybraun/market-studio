@@ -242,6 +242,33 @@ it("pins one corrected row to the original version and never edits the source", 
   ).toThrow();
   s.db.close();
 });
+it("withdrawal pauses the registry run and invalidates outstanding reads", async () => {
+  vi.stubEnv("COMPANIES_HOUSE_KEY", "fictional");
+  const fetch = vi
+    .fn()
+    .mockResolvedValue(Response.json({ hits: 0, items: [] }));
+  vi.stubGlobal("fetch", fetch);
+  const s = new Store(":memory:");
+  try {
+    const d = initial();
+    d.market.source = "registry";
+    const run = s.start(s.save(d, 0), "", true, false, "withdraw");
+    const inFlight = s.advance(run);
+    s.control(run, "pause", s.job(run).epoch, false);
+    await inFlight;
+    await s.advance(run);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(s.job(run).status).toBe("paused");
+    expect(s.events(run)).toHaveLength(2);
+    expect(() => s.control(run, "resume", s.job(run).epoch, false)).toThrow(
+      /Allow registry/,
+    );
+  } finally {
+    s.db.close();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
+});
 it("isolates a failed registry sector, holds the run, and retries only that sector", async () => {
   vi.stubEnv("COMPANIES_HOUSE_KEY", "fictional");
   const record = {

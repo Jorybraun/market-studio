@@ -687,8 +687,13 @@ export default function Studio() {
               <label className="grant">
                 <input
                   type="checkbox"
-                  checked={grant}
-                  onChange={(e) => allow(e.target.checked)}
+                  checked={!!live(r) || grant}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    allow(checked);
+                    if (!checked && live(r)) control("pause");
+                  }}
                 />{" "}
                 Allow registry reads for this market
               </label>
