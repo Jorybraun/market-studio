@@ -51,6 +51,27 @@ it("requires an explicit HTTPS origin, isolated storage and bounded requests beh
     writeFileSync(file, origin + "\n");
     expect(guarded(valid, 8)).toBe(true);
     expect(guarded(request("127.0.0.1:4190", origin), 8)).toBe(true);
+    const internal = "http://localhost:4260";
+    const proxy = request("localhost:4260", internal);
+    proxy.headers.set("sec-fetch-site", "same-origin");
+    proxy.headers.set("x-studio-origin", encodeURIComponent(origin));
+    expect(guarded(proxy, 8)).toBe(false);
+    vi.stubEnv("STUDIO_PRIVATE_PROXY_ORIGIN", internal);
+    expect(guarded(proxy, 8)).toBe(true);
+    expect(guarded(proxy, 7)).toBe(false);
+    for (const [header, value] of [
+      ["host", "localhost:4261"],
+      ["origin", "http://localhost:4261"],
+      ["origin", "https://other.example"],
+      ["sec-fetch-site", "cross-site"],
+      ["x-studio-origin", encodeURIComponent("https://other.example")],
+      ["x-studio-origin", ""],
+      ["sec-fetch-site", ""],
+    ]) {
+      const invalid = proxy.clone();
+      invalid.headers.set(header, value);
+      expect(guarded(invalid, 8)).toBe(false);
+    }
     expect(guarded(valid, 7)).toBe(false);
     expect(guarded(request("studio.example", origin, "-1"), 8)).toBe(false);
     expect(guarded(request("localhost:4180", "http://localhost:4180"), 8)).toBe(

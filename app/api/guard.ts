@@ -9,15 +9,21 @@ function sameOrigin(req: Request) {
 
   // Authentication belongs to the private gateway. Never trust forwarded
   // headers or infer the allowed origin from the first visitor.
-  if (!process.env.STUDIO_DIRECTORY || !origin?.startsWith("https://"))
-    return false;
+  if (!process.env.STUDIO_DIRECTORY || !origin) return false;
   try {
     const expected = readFileSync(file, "utf8").trim();
     const url = new URL(expected);
+    if (expected !== url.origin || url.protocol !== "https:") return false;
+    if (origin === expected) return host === url.host || loopback;
+
+    // Some authenticated gateways replace both Host and Origin. Require
+    // browser fetch metadata and the original origin on a non-simple header.
     return (
-      expected === url.origin &&
-      origin === expected &&
-      (host === url.host || loopback)
+      loopback &&
+      origin === "http://" + host &&
+      origin === process.env.STUDIO_PRIVATE_PROXY_ORIGIN &&
+      req.headers.get("sec-fetch-site") === "same-origin" &&
+      req.headers.get("x-studio-origin") === encodeURIComponent(expected)
     );
   } catch {
     return false;
