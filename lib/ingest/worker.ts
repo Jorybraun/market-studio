@@ -1,10 +1,27 @@
 import { store } from "../worker";
 import { active, Ingest } from "./store";
+import { SignalWatch } from "./watch";
 const state = globalThis as typeof globalThis & {
   ingest?: Ingest;
   ingestJob?: { run: number; abort: AbortController };
+  watch?: SignalWatch;
+  watchTimer?: NodeJS.Timeout;
 };
 export const ingest = () => (state.ingest ??= new Ingest(store()));
+export const signalWatch = () => (state.watch ??= new SignalWatch(ingest()));
+
+export function wakeWatch() {
+  if (state.watchTimer) return;
+  const check = () => {
+    try {
+      signalWatch().tick();
+    } catch {
+      console.error("Signal watch unavailable. Check workspace storage.");
+    }
+  };
+  state.watchTimer = setInterval(check, 1000).unref();
+  check();
+}
 export function interrupt(run: number) {
   if (state.ingestJob?.run === run) state.ingestJob.abort.abort();
 }

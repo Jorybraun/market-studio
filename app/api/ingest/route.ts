@@ -4,7 +4,13 @@ import { readCompanyPage } from "../../../lib/ingest/company";
 import { summarizeCoverage } from "../../../lib/ingest/market";
 import { fixtureOrigin, Skip } from "../../../lib/ingest/net";
 import { plan } from "../../../lib/ingest/plan";
-import { ingest, interrupt, wakeIngest } from "../../../lib/ingest/worker";
+import {
+  ingest,
+  interrupt,
+  signalWatch,
+  wakeIngest,
+} from "../../../lib/ingest/worker";
+import { watchCommand } from "../../../lib/ingest/watch";
 import { guarded } from "../guard";
 import {
   buildWorkflow,
@@ -19,6 +25,7 @@ import {
 const id = z.int().positive(),
   allowed = z.array(z.string().max(40)).max(8);
 const request = z.discriminatedUnion("op", [
+  ...watchCommand.options,
   conversationRequest.extend({ op: z.literal("converse") }),
   z.strictObject({
     op: z.literal("companyPage"),
@@ -91,6 +98,12 @@ export async function POST(req: Request) {
     if ("config" in q) validateWorkflow(q.config);
     const s = ingest();
     switch (q.op) {
+      case "watch":
+      case "monitor":
+      case "retryWatch":
+      case "decide":
+      case "feedback":
+        return Response.json(signalWatch().command(q));
       case "index":
         wakeIngest();
         return Response.json({

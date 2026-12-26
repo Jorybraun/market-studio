@@ -1,0 +1,124 @@
+.acquisition .mast .watch-open {
+  width: auto;
+  padding-inline: 6px;
+}
+.signal-watch {
+  width: min(900px, 96vw);
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.signal-watch > .line {
+  margin: 0;
+}
+.watch-source {
+  padding: 16px 20px;
+  background: var(--paper);
+}
+.signal-watch [role="alert"] {
+  color: light-dark(#963817, #ffc996);
+  background: light-dark(#fff3ed, #331e14);
+}
+.watch-body {
+  display: grid;
+  grid-template-columns: 30% 1fr;
+  height: min(565px, 62dvh);
+}
+.watch-list,
+.watch-evidence,
+.watch-trace {
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.watch-list {
+  border-right: 1px solid var(--line);
+  padding: 10px;
+  background: var(--paper);
+}
+.watch-list button {
+  align-items: start;
+  flex-direction: column;
+  width: 100%;
+  white-space: normal;
+  text-align: left;
+  padding: 14px;
+  border-color: transparent;
+  gap: 4px;
+  box-shadow: none;
+  background: transparent;
+}
+.watch-list button[aria-pressed="true"] {
+  background: var(--card);
+  border-color: var(--line);
+  box-shadow: 0 2px 6px #00000008;
+}
+.watch-list button span {
+  color: var(--muted);
+  text-transform: capitalize;
+}
+.watch-evidence,
+.watch-empty,
+.watch-trace {
+  padding: 22px 26px;
+}
+.watch-evidence h2 {
+  font-size: 22px;
+  margin: 6px 0;
+  letter-spacing: -0.04em;
+}
+.watch-evidence blockquote {
+  margin: 20px 0 10px;
+  border-left: 2px solid var(--good);
+  padding: 0 16px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.watch-evidence details {
+  margin-top: 10px;
+  color: var(--muted);
+}
+.signal-watch code {
+  display: block;
+  margin: 10px 0;
+  font-size: 12px;
+}
+.watch-action {
+  background: var(--tint);
+  margin: 20px 0;
+  border-radius: 12px;
+  padding: 18px;
+}
+.watch-action h3 {
+  margin: 6px 0 12px;
+  font-size: 15px;
+  font-weight: 550;
+}
+.watch-evidence textarea {
+  width: 100%;
+  resize: vertical;
+  margin: 10px 0;
+}
+.watch-trace {
+  max-height: 60dvh;
+}
+.watch-trace > div {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+}
+@media (max-width: 660px) {
+  .watch-body {
+    display: block;
+    height: auto;
+  }
+  .watch-list {
+    max-height: 160px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .watch-evidence,
+  .watch-empty,
+  .watch-trace {
+    padding: 14px;
+  }
+}
