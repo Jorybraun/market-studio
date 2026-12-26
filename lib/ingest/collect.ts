@@ -227,7 +227,7 @@ async function website(s: Site, state: State, c: Context): Promise<Step> {
       const address = clean(target);
       if (state.seen.includes(address)) continue;
       if (state.seen.length >= 1000) {
-        state.issue = "Link limit reached";
+        state.skipped["Link limit reached"] = 1;
         break;
       }
       state.seen.push(address);
@@ -282,7 +282,7 @@ async function website(s: Site, state: State, c: Context): Promise<Step> {
     if (!(e instanceof Skip)) throw e;
     bump(state, e.message);
     if (e.transient || e.message === "robots.txt unavailable")
-      state.missed.push(next);
+      state.missed.push({ ...next, reason: e.message });
     return {
       state,
       documents: [],

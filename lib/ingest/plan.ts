@@ -243,7 +243,7 @@ export type State = {
   queue: { url: string; depth: number }[];
   seen: string[];
   done: string[];
-  missed: { url: string; depth: number }[];
+  missed: { url: string; depth: number; reason?: string }[];
   skipped: Record<string, number>;
   robots: Record<string, string>;
   outside: number;
