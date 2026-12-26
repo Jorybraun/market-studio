@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
 import { expect, it, vi } from "vitest";
+import {
+  checkWorkflowStep,
+  checksConfigured,
+  workflowProposal,
+  workflowVerdict,
+} from "../../lib/research/local";
 import type { DocumentDetail } from "../../lib/ingest/plan";
 import {
   agentVersion,
@@ -92,6 +98,116 @@ const claim = {
   eventTime: "2026-01-01",
   passage: passage(statement),
 };
+
+const sentence = "Our team checks customs declarations.";
+const selected = passage(sentence);
+it.each([
+  "Our team no longer checks customs declarations.",
+  "Our team cannot check customs declarations.",
+])("locates counterevidence separately: %s", (conflict) => {
+  expect(
+    workflowProposal(passage(conflict), {
+      actor: "Our team",
+      action: conflict.slice(9, -1),
+    }).state,
+  ).toBe("unknown");
+  const context = { text: sentence + " 🔍 " + conflict, offset: 32 };
+  const verdict = {
+    verdict: "contradicted",
+    supported: 0,
+    contradicted: 95,
+    unknown: 5,
+    conflict,
+  };
+  const quote = passage(sentence, context.offset);
+  expect(workflowVerdict(quote, verdict, context).passage).toEqual(
+    passage(conflict, context.offset + sentence.length + 3),
+  );
+  for (const bad of [undefined, sentence, "We never do this."])
+    expect(() =>
+      workflowVerdict(quote, { ...verdict, conflict: bad }, context),
+    ).toThrow();
+});
+it("rejects identical local weights before dispatch", async () => {
+  try {
+    vi.stubEnv("STUDIO_LLAMA_COMPLETION", "unused");
+    vi.stubEnv("STUDIO_READER_GGUF", import.meta.filename);
+    vi.stubEnv("STUDIO_VERIFIER_GGUF", import.meta.filename);
+    await expect(
+      checkWorkflowStep({
+        ...fixture(sentence, "workflow_step"),
+        focus: selected,
+      }),
+    ).rejects.toThrow("Two distinct models required");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+const step = { actor: "Our team", action: "checks customs declarations" };
+
+it("abstains rather than dropping a qualifier, object or negation", () => {
+  for (const quote of [
+    "Our team never checks customs declarations.",
+    "Our team checks customs declarations if requested.",
+    "Our team checks customs declarations each day.",
+  ])
+    expect(workflowProposal(passage(quote), step).state).toBe("unknown");
+  expect(workflowProposal(selected, { ...step, action: "checks" }).state).toBe(
+    "unknown",
+  );
+  expect(workflowProposal(selected, step)).toMatchObject({
+    state: "observed",
+    value: { ...step, mode: "unspecified" },
+  });
+});
+
+it("binds a bounded reader window to the original Unicode location", async () => {
+  const prefix = "🔍".repeat(10000);
+  const input = fixture(prefix + sentence + " More context.", "workflow_step");
+  input.focus = passage(sentence, 10000);
+  const reader = model(
+    input.readerVersion,
+    workflowProposal(input.focus, step),
+  );
+  const fact = await readFact(input, reader);
+  expect(fact.evidence?.locator).toEqual(input.focus.locator);
+  const data = JSON.parse(reader.complete.mock.calls[0][0].input);
+  expect(data.document).toMatchObject({
+    offset: 9820,
+    text: "🔍".repeat(180) + sentence + " More context.",
+  });
+  input.focus = passage(sentence, 0);
+  expect((await readFact(input, reader)).proposal).toMatchObject({
+    state: "unknown",
+    reason: "quote_mismatch",
+  });
+  expect(reader.complete).toHaveBeenCalledTimes(1);
+});
+
+it.skipIf(!checksConfigured())(
+  "runs two local models on a fictional passage",
+  async () => {
+    const result = await checkWorkflowStep({
+      ...fixture(
+        sentence + " We also provide automated clearance.",
+        "workflow_step",
+      ),
+      focus: selected,
+    });
+    expect(result.fact.proposal).toMatchObject({
+      state: "observed",
+      value: step,
+    });
+    expect(result.check).toMatchObject({
+      verdict: "supported",
+      passage: { excerpt: sentence },
+    });
+    expect(result.fact.context.readerVersion.modelRef).not.toEqual(
+      result.fact.context.verifierVersion.modelRef,
+    );
+  },
+  45000,
+);
 const supported = {
   verdict: "supported",
   reason: "entailed",
