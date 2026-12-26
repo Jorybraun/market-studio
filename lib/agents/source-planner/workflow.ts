@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   DEFAULT_GATEWAY_MODEL,
   defaultGtmStages,
+  GATEWAY_MODELS,
   keywords,
   newSource,
   plan,
@@ -41,17 +42,29 @@ const gatewayModelId = z
   .trim()
   .regex(/^[a-z0-9._-]+\/[a-z0-9._:-]+$/i, "Use provider/model format.");
 
+function approvedModel(modelOverride: string | undefined, fallback: string) {
+  if (!modelOverride) return fallback;
+  const allowed = new Set<string>([...GATEWAY_MODELS, fallback]);
+  if (!allowed.has(modelOverride))
+    throw Error("Select an approved model from the workspace allowlist.");
+  return modelOverride;
+}
+
 function provider(modelOverride?: string) {
   const baseUrl = process.env.STUDIO_AGENT_BASE_URL;
   const apiKey = process.env.STUDIO_AGENT_API_KEY;
   const model = process.env.STUDIO_AGENT_MODEL;
   const gatewayKey = process.env.AI_GATEWAY_API_KEY;
   if (gatewayKey && !baseUrl) {
-    const chosen = modelOverride || model || DEFAULT_GATEWAY_MODEL;
+    const configured = gatewayModelId.parse(model || DEFAULT_GATEWAY_MODEL);
+    const chosen = approvedModel(
+      modelOverride ? gatewayModelId.parse(modelOverride) : undefined,
+      configured,
+    );
     return {
       kind: "vercel-ai-gateway" as const,
       apiKey: gatewayKey,
-      model: gatewayModelId.parse(chosen),
+      model: chosen,
       reasoning: process.env.STUDIO_AGENT_REASONING || "high",
     };
   }
@@ -65,7 +78,7 @@ function provider(modelOverride?: string) {
     kind: "managed-agent-v1" as const,
     baseUrl: url.toString().replace(/\/+$/, ""),
     apiKey,
-    model: modelOverride || model,
+    model: approvedModel(modelOverride, model),
     reasoning: process.env.STUDIO_AGENT_REASONING || "high",
   };
 }
