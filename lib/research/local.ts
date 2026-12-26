@@ -33,6 +33,9 @@ const formats = {
   },
 };
 
+const negative =
+  /n['’]t\b|\b(no|not|never|without|cannot|neither|nor|unable to)\b/i;
+
 export function workflowProposal(quote: Passage, output: unknown) {
   const { actor, action } = step.parse(output);
   const text = quote.excerpt.trim().replace(/[.!]$/, "");
@@ -41,9 +44,8 @@ export function workflowProposal(quote: Passage, output: unknown) {
     !actor.trim() ||
     !/\S\s+\S/.test(action) ||
     actor + " " + action !== text ||
-    /[?]|n['’]t\b|\b(no|not|never|without|if|unless|could|would|may|might|should|will|can)\b/i.test(
-      text,
-    )
+    negative.test(text) ||
+    /[?]|\b(if|unless|could|would|may|might|should|will|can)\b/i.test(text)
   )
     return {
       state: "unknown",
@@ -80,7 +82,7 @@ export function workflowVerdict(
   let passage: Passage | null = p.verdict === "unknown" ? null : quote;
   if (p.verdict === "contradicted") {
     const excerpt = p.conflict?.trim();
-    if (!excerpt || !/n['’]t\b|\b(no|not|never|without)\b/i.test(excerpt))
+    if (!excerpt || !negative.test(excerpt))
       throw Error("Missing conflicting clause");
     const index = window.text.indexOf(excerpt);
     if (index < 0 || index !== window.text.lastIndexOf(excerpt))
