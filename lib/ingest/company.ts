@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { collect, open } from "./collect";
 import { Budget, fixtureOrigin } from "./net";
 import { plan, requestLimit, webUrl } from "./plan";
@@ -7,11 +8,11 @@ export async function readCompanyPage(address: string, signal: AbortSignal) {
   const url = webUrl(address);
   if (
     !url ||
-    url.search ||
-    url.hash ||
+    /[?#]/.test(address) ||
     (url.origin !== fixtureOrigin() &&
       (url.protocol !== "https:" ||
         url.port ||
+        isIP(url.hostname) ||
         !url.hostname.includes(".") ||
         /(?:^|\.)(?:local|localhost|internal)\.?$/i.test(url.hostname)))
   )
@@ -43,8 +44,9 @@ export async function readCompanyPage(address: string, signal: AbortSignal) {
     limits: { attempts: 1, paidCalls: 0 },
   });
   const source = config.sources[0];
-  let remaining = requestLimit(config, source);
+  let remaining = Math.min(2, requestLimit(config, source));
   const { documents, state } = await collect(source, open(source), {
+    exactPageOnly: true,
     plan: config,
     signal: AbortSignal.any([signal, AbortSignal.timeout(45000)]),
     reserve: () => {

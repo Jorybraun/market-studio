@@ -42,6 +42,7 @@ export type Step = {
   detail: Record<string, unknown>;
 };
 export type Context = {
+  exactPageOnly?: boolean;
   plan: Plan;
   signal: AbortSignal;
   reserve: () => void;
@@ -129,6 +130,7 @@ async function website(s: Site, state: State, c: Context): Promise<Step> {
           ...options("text/plain"),
           maxBytes: 512000,
           redirect: (t) => {
+            if (c.exactPageOnly) throw new Skip("robots.txt redirected");
             if (t.origin !== u.origin || !inside(t))
               throw new Skip("robots.txt unavailable");
           },
@@ -164,6 +166,7 @@ async function website(s: Site, state: State, c: Context): Promise<Step> {
       {
         ...options("text/html, text/plain;q=0.8"),
         redirect: async (target) => {
+          if (c.exactPageOnly) throw new Skip("Page redirected");
           await permitted(target);
           await wait(delay, c.signal);
         },
