@@ -76,4 +76,21 @@ test("preview explains review rows, stages a fixed-input rule and replays withou
   await expect(page.locator("tbody tr")).toHaveCount(3);
   await button("Saved list").click();
   await expect(page.locator("tbody tr")).toHaveCount(6);
+  await button("Close").click();
+  await page.getByLabel("Run history").selectOption(run);
+  await button("Test a change").click();
+  await expect(button("Use rule in draft")).toBeDisabled();
+  const copy = page.getByLabel("New workflow name");
+  await copy.fill("Fixed industry study");
+  await expect(button("Use rule in draft")).toBeDisabled();
+  await copy.fill("Banking comparison");
+  await button("Use rule in draft").click();
+  await expect(page.getByLabel("Or reuse a frozen CSV")).toHaveValue(run);
+  await button("Run").click();
+  await expect(
+    page.getByText("Run " + (Number(run) + 2) + " · complete"),
+  ).toBeVisible();
+  await expect(
+    page.getByLabel("Saved workflows").locator("option:checked"),
+  ).toContainText("Banking comparison · v1");
 });

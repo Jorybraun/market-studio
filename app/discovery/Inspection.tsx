@@ -6,7 +6,7 @@ import {
   type Result,
 } from "../../lib/contracts";
 import { included, testIndustry } from "../../lib/discovery";
-import type { Event, Preview, Run } from "../../lib/store";
+import type { Event, Preview, Run, Version } from "../../lib/store";
 
 export function Sample({
   preview,
@@ -107,19 +107,26 @@ export function RuleTest({
   config,
   rows,
   run,
+  versions,
   apply,
   close,
 }: {
   config: Definition;
   rows: Result[];
   run?: Run;
-  apply: (code: string) => void;
+  versions: Version[];
+  apply: (code: string, name: string) => void;
   close: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
   }, []);
+  const needsCopy =
+    run &&
+    versions.some((v) => v.name === run.name && v.revision > run.revision);
+  const [name, rename] = useState("");
+  const taken = versions.some((v) => v.name === name.trim());
   const [code, setCode] = useState(config.market.sic[0]);
   const [filter, show] = useState("Left view");
   const [limit, more] = useState(25);
@@ -213,9 +220,30 @@ export function RuleTest({
           limit && <button onClick={() => more(limit + 25)}>Show more</button>}
       </div>
       {run && (
-        <button className="primary" onClick={() => apply(code)}>
-          Use rule in draft
-        </button>
+        <>
+          {needsCopy && (
+            <label>
+              New workflow name
+              <input
+                maxLength={80}
+                value={name}
+                onChange={(e) => rename(e.target.value)}
+              />
+              <small>
+                {taken
+                  ? "That name is in use. Choose another."
+                  : "A newer version exists. Name a copy to test this earlier version."}
+              </small>
+            </label>
+          )}
+          <button
+            className="primary"
+            disabled={needsCopy && (!name.trim() || taken)}
+            onClick={() => apply(code, needsCopy ? name.trim() : config.name)}
+          >
+            Use rule in draft
+          </button>
+        </>
       )}
     </dialog>
   );

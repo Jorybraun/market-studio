@@ -933,10 +933,11 @@ export default function Studio() {
           rows={comparison}
           config={example ? initial() : d}
           run={example ? undefined : r}
+          versions={index.versions}
           close={() => compare(undefined)}
-          apply={(code) => {
+          apply={(code, name) => {
             setReuse(runId);
-            patch({ sic: [code] });
+            edit({ ...d, name, market: { ...m, sic: [code] } });
             choose("parent");
           }}
         />
