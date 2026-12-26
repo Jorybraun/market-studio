@@ -467,7 +467,7 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await expect(
       page.getByText("Confirm which steps are manual."),
     ).toBeVisible();
-    await expect(page.getByText(/HTTP 503/)).toBeVisible();
+    await expect(page.getByText(/HTTP 429/)).toBeVisible();
     await button(page, "Back to review").click();
     await page.setViewportSize({ width: 1360, height: 864 });
     await page.screenshot({ path: test.info().outputPath("site-review.png") });
