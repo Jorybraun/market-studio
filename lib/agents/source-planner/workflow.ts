@@ -135,16 +135,10 @@ function companyDescription(input: string) {
 
 function alternative(idea: IndustryIdea) {
   const clues = [idea.clue, idea.task].map(keywords);
-  const options = [
-    idea.existingSolution,
-    "straight-through processing",
-    "workflow automation",
-    "automated approvals",
-  ];
-  const choice = options.find((value) => {
+  const distinct = (value: string) => {
     const words = keywords(value);
     return (
-      words.length &&
+      words.length > 0 &&
       !/\bmanual(ly)?\b/i.test(value) &&
       clues.every(
         (clue) =>
@@ -152,9 +146,15 @@ function alternative(idea: IndustryIdea) {
           !words.every((word) => clue.includes(word)),
       )
     );
-  });
-  if (!choice) throw Error("Choose a distinct competing solution.");
-  return choice;
+  };
+  if (distinct(idea.existingSolution)) return idea.existingSolution;
+  const subject = (idea.clue
+    .replace(/\bmanual(ly)?\b/gi, "")
+    .trim()
+    .match(/[\p{L}\p{N}]{3,}/gu) ?? [])[0];
+  const fallback = subject ? "automated " + subject.toLowerCase() : "";
+  if (fallback && distinct(fallback)) return fallback;
+  throw Error("Choose a distinct competing solution.");
 }
 
 export async function suggestIndustries(
