@@ -50,6 +50,8 @@ const call = <T,>(op: string, data: object = {}) =>
 const active = (r?: IngestRun) =>
   !!r && ["running", "stepping"].includes(r.status);
 const open = (r?: IngestRun) => active(r) || r?.status === "paused";
+const missedCount = (state: { missed: unknown[]; missedSearch?: unknown[] }) =>
+  state.missed.length + (state.missedSearch?.length ?? 0);
 const keyless = (s: Source) =>
   s.kind === "website" || (s.kind === "search" && !s.account);
 const clean = (rows: string[]) => rows.map((s) => s.trim()).filter(Boolean);
@@ -122,7 +124,7 @@ export default function DataIngestion() {
       const state = run?.branches.find((b) => b.source === s.id)?.state;
       if (!state) return false;
       if (run?.status === "paused") return state.status !== "open";
-      return state.status === "not allowed" && !state.missed.length;
+      return state.status === "not allowed" && !missedCount(state);
     }),
     retryable =
       run && safeControl && ["partial", "failed"].includes(run.status)
@@ -130,7 +132,7 @@ export default function DataIngestion() {
             ({ state }) =>
               !state.remote?.submitted &&
               (["failed", "disconnected"].includes(state.status) ||
-                state.missed.length),
+                missedCount(state)),
           )
         : [];
 
@@ -846,7 +848,7 @@ function RunReport({ run, config }: { run: IngestRun; config: Plan }) {
                       " · reported credits " + state.credits}
                   </small>
                   <small>
-                    Cursor {state.cursor} · {state.missed.length} missed ·{" "}
+                    Cursor {state.cursor} · {missedCount(state)} missed ·{" "}
                     {state.queue.length + (state.results?.length ?? 0)} queued ·{" "}
                     {state.outside} outside scope
                   </small>

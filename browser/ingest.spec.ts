@@ -228,8 +228,18 @@ test("coverage_truth · incomplete history keeps gaps and paid sources disabled"
     "Query exhaustion unverified",
   );
   await expect(page.getByText(/No documents observed/)).toHaveCount(0);
+  run.status = "partial";
+  Object.assign(run.branches[0].state, {
+    status: "limited",
+    missedSearch: [{ query: "UK jobs", reason: "HTTP 503" }],
+  });
+  await page.reload();
+  await expect(page.getByLabel("search1 coverage")).toContainText("1 missed");
+  await expect(button(page, "Retry search1")).toBeEnabled();
+  run.status = "complete";
   config.sources = [newSource("registry", [])];
   run.branches[0].source = config.sources[0].id;
+  run.branches[0].requests = 1;
   run.branches[0].state = {
     ...open(config.sources[0]),
     status: "complete",
@@ -333,7 +343,7 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await expect(page.getByLabel("website1 coverage")).toContainText(
       "not allowed",
     );
-    await expect(page.getByLabel("search1 coverage")).toContainText("3 saved");
+    await expect(page.getByLabel("search1 coverage")).toContainText("6 saved");
     await expect(page.getByText(/3 of 3 sources incomplete/)).toBeVisible();
     const firm = page.getByRole("article", {
       name: "juniper.example",
@@ -407,7 +417,7 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await allow.check();
     await button(page, "Run").click();
     const capped = page.getByLabel("search1 coverage");
-    await expect(capped).toContainText("3 saved");
+    await expect(capped).toContainText("6 saved");
     await expect(capped).toContainText("0 queued");
     await expect(capped).toContainText("partial");
     await expect(capped).toContainText("Query exhaustion unverified");
