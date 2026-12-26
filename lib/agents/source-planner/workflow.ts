@@ -3,6 +3,7 @@ import { isIP } from "node:net";
 import { promisify } from "node:util";
 import { z } from "zod";
 import {
+  keywords,
   newSource,
   plan,
   webUrl,
@@ -127,6 +128,30 @@ function companyDescription(input: string) {
   return description;
 }
 
+function alternative(idea: IndustryIdea) {
+  const clues = [idea.clue, idea.task].map(keywords);
+  const options = [
+    idea.existingSolution,
+    "straight-through processing",
+    "workflow automation",
+    "automated approvals",
+  ];
+  const choice = options.find((value) => {
+    const words = keywords(value);
+    return (
+      words.length &&
+      !/\bmanual(ly)?\b/i.test(value) &&
+      clues.every(
+        (clue) =>
+          !clue.every((word) => words.includes(word)) &&
+          !words.every((word) => clue.includes(word)),
+      )
+    );
+  });
+  if (!choice) throw Error("Choose a distinct competing solution.");
+  return choice;
+}
+
 export async function suggestIndustries(
   input: string,
   generate?: (description: string) => Promise<unknown>,
@@ -158,11 +183,7 @@ export async function suggestIndustries(
   const ideas = result.data.ideas.map((idea) => ({
     ...idea,
     task: idea.task.replace(/[.!?]+$/, "").trim(),
-    existingSolution:
-      idea.clue.toLowerCase() === idea.existingSolution.toLowerCase() ||
-      /\bmanual(ly)?\b/i.test(idea.existingSolution)
-        ? (idea.clue.replace(/\bmanual(ly)?\b/gi, "").trim() + " system").trim()
-        : idea.existingSolution,
+    existingSolution: alternative(idea),
   }));
   if (new Set(ideas.map(({ industry }) => industry.toLowerCase())).size !== 3)
     throw Error(

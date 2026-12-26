@@ -16,6 +16,7 @@ import {
   type PlannerSnapshot,
 } from "../../lib/agents/source-planner";
 import { newSource } from "../../lib/ingest/plan";
+import { mentions } from "../../lib/ingest/extract";
 
 const cutoffAt = "2026-02-01T00:00:00.000Z";
 const after = "2026-02-01T00:00:00.001Z";
@@ -514,7 +515,11 @@ test("repeated clues and manual work cannot become the competing solution", asyn
     clue: "invoice validation",
     why: "Software flags missing approvals.",
     source: "careers",
-    existingSolution: index ? "manual checks" : "Invoice Validation",
+    existingSolution: [
+      "manual checks",
+      "Invoice Validation",
+      "invoice validation system",
+    ][index],
   }));
   const suggestions = await suggestIndustries(
     "We check invoices against orders.",
@@ -522,7 +527,14 @@ test("repeated clues and manual work cannot become the competing solution", asyn
   );
   for (const idea of suggestions) {
     const draft = await planIndustry(idea);
-    expect(draft.brief.against).toEqual(["invoice validation system"]);
+    expect(
+      mentions(
+        idea.existingSolution,
+        draft.brief.clues,
+        draft.brief.against,
+      ).map((m) => m.stance),
+    ).toEqual(["against"]);
+    expect(idea.existingSolution).not.toMatch(/manual/i);
     expect(draft.brief.question).not.toContain("..");
   }
 });
