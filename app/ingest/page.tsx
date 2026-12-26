@@ -23,6 +23,8 @@ import {
   activeStages,
   addGtmStage,
   addSourceStep,
+  compareSiteRules,
+  distinctClues,
   draftOrigin,
   dryRunFlow,
   plannerLabel,
@@ -1652,6 +1654,7 @@ function RunReport({
         (data ? (
           <SavedEvidence
             key={run.epoch}
+            clues={config.brief.clues}
             sources={config.sources}
             data={data}
             runId={run.id}
@@ -1693,17 +1696,32 @@ function PageCitation({
 }
 
 function SavedEvidence({
+  clues,
   sources,
   data,
   runId,
   epoch,
 }: {
+  clues: string[];
   sources: Source[];
   data: Evidence;
   runId: number;
   epoch: number;
 }) {
   const [tab, setTab] = useState(data.firms.length ? "Sites" : "Documents");
+  const limit = distinctClues(clues).length;
+  const [baseline, setBaseline] = useState(limit > 1 ? 1 : 0);
+  const [variant, setVariant] = useState(Math.min(2, limit));
+  const [onlyChanges, setOnlyChanges] = useState(false);
+  const comparing = tab === "Compare rules";
+  const comparison = comparing
+    ? compareSiteRules(data.firms, clues, baseline, variant)
+    : undefined;
+  const rows = comparison
+    ? comparison.rows.filter(
+        ({ result }) => !onlyChanges || result.before !== result.after,
+      )
+    : data.firms.map((firm) => ({ firm, result: undefined }));
   const [selected, setSelected] = useState<DocumentRow>();
   const [reviewed, setReviewed] = useState<Set<string> | null>();
   useEffect(() => {
@@ -1736,6 +1754,7 @@ function SavedEvidence({
   const byId = new Map(data.documents.map((doc) => [doc.id, doc]));
   const tabs = {
     Sites: data.firms.length,
+    ...(data.firms.length ? { "Compare rules": data.firms.length } : {}),
     Documents: data.documents.length,
     "Company numbers": data.companies.length,
   };
@@ -1759,11 +1778,71 @@ function SavedEvidence({
           {reviewed === null && " Review status unavailable. Reload to retry."}
         </p>
       )}
-      {tab === "Sites" &&
-        data.firms
-          .slice()
-          .sort((a, b) => a.site.localeCompare(b.site))
-          .map((firm) => {
+      {comparison && (
+        <section
+          className="surface rule-comparison"
+          aria-label="Compare site rules"
+        >
+          <h3>Minimum supporting clues</h3>
+          <p>
+            Run #{runId} · Snapshot {epoch} · {data.firms.length} saved sites.
+            Each distinct keyword set counts once per site, even across pages.
+            No new searches. This compares research lists, not qualified
+            companies.
+          </p>
+          <div className="line wrap">
+            {(
+              [
+                ["Baseline", baseline, setBaseline],
+                ["Variant", variant, setVariant],
+              ] as const
+            ).map(([label, value, set]) => (
+              <label key={label}>
+                {label}
+                <select
+                  value={value}
+                  onChange={(e) => set(Number(e.target.value))}
+                >
+                  {Array.from({ length: limit + 1 }, (_, n) => (
+                    <option key={n} value={n}>
+                      {n ? "At least " + n : "All saved sites"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+            <label className="line">
+              <input
+                type="checkbox"
+                checked={onlyChanges}
+                onChange={(e) => setOnlyChanges(e.target.checked)}
+              />
+              Changes only
+            </label>
+          </div>
+          <p aria-live="polite">
+            <b>
+              {comparison.counts.Retained + comparison.counts.Left} →{" "}
+              {comparison.counts.Retained + comparison.counts.Joined} sites
+            </b>
+            {Object.entries(comparison.counts).map(([label, n]) => (
+              <span key={label}>
+                {" "}
+                · {label} {n}
+              </span>
+            ))}
+          </p>
+          <small>
+            Missing clues mean unknown, not absent. Contrary evidence stays
+            visible and does not change the count.
+          </small>
+          {!rows.length && <p>No sites changed lists.</p>}
+        </section>
+      )}
+      {(tab === "Sites" || comparing) &&
+        rows
+          .sort((a, b) => a.firm.site.localeCompare(b.firm.site))
+          .map(({ firm, result }) => {
             const docs = pages.get(firm.site) ?? [];
             return (
               <article
@@ -1791,6 +1870,16 @@ function SavedEvidence({
                     Open research packet
                   </Link>
                 </div>
+                {result && (
+                  <p className="rule-reason">
+                    <b>{result.change}</b> · {result.matches} of {limit}{" "}
+                    distinct supporting clues matched. Baseline:{" "}
+                    {result.before ? "in" : "out"} · Variant:{" "}
+                    {result.after ? "in" : "out"}.
+                    {result.missing.length > 0 &&
+                      " Not observed: " + result.missing.join(" · ")}
+                  </p>
+                )}
                 <div className="passages">
                   {(["for", "against"] as const).map((stance) => {
                     const matches = docs.flatMap((doc) =>

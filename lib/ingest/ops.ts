@@ -1,6 +1,8 @@
 import { mentions } from "./extract";
 import {
   type PlannerRuntime,
+  keywords,
+  type Firm,
   GTM_STAGE_TEMPLATES,
   newSource,
   searchQueries,
@@ -9,6 +11,40 @@ import {
   type Mention,
   type Plan,
 } from "./plan";
+
+// Passage matching uses keyword sets, not the spelling or order of a phrase.
+const clueKey = (clue: string) => keywords(clue).sort().join(" ");
+
+export function distinctClues(clues: string[]) {
+  return [...new Map(clues.map((clue) => [clueKey(clue), clue])).values()];
+}
+
+export function compareSiteRules(
+  firms: Firm[],
+  clues: string[],
+  baseline: number,
+  variant: number,
+) {
+  const criteria = distinctClues(clues);
+  const counts = { Joined: 0, Left: 0, Retained: 0, Outside: 0 };
+  const rows = firms.map((firm) => {
+    const observed = new Set(firm.support.map((m) => clueKey(m.clue)));
+    const missing = criteria.filter((clue) => !observed.has(clueKey(clue)));
+    const matches = criteria.length - missing.length;
+    const before = matches >= baseline;
+    const after = matches >= variant;
+    const change = before
+      ? after
+        ? "Retained"
+        : "Left"
+      : after
+        ? "Joined"
+        : "Outside";
+    counts[change]++;
+    return { firm, result: { change, matches, missing, before, after } };
+  });
+  return { counts, rows };
+}
 
 export const GTM_STAGE_ORDER: GtmStageId[] = [
   "source-planner",

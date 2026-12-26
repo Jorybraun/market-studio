@@ -3,6 +3,7 @@ import {
   activeStages,
   addGtmStage,
   addSourceStep,
+  compareSiteRules,
   dryRunFlow,
   nodeContract,
   removeGtmStage,
@@ -11,6 +12,48 @@ import {
   updateGtmStage,
 } from "../../lib/ingest/ops";
 import { initialPlan } from "../../lib/ingest/plan";
+
+test("site comparison counts keyword sets once and preserves unknowns and contrary evidence", () => {
+  const finding = {
+    document: 1,
+    url: "https://oak.example/intake",
+    title: "Intake",
+    clue: "check documents",
+    stance: "for" as const,
+    count: 4,
+    excerpt: "We check documents.",
+  };
+  const contrary = {
+    ...finding,
+    clue: "automatic",
+    stance: "against" as const,
+  };
+  const firm = {
+    site: "oak.example",
+    documents: 2,
+    numbers: [],
+    support: [finding, { ...finding, document: 2 }],
+    against: [contrary],
+  };
+  const sites = [firm, { ...firm, site: "elm.example", support: [] }];
+  const clues = ["check documents", "Documents CHECK", "paper forms"];
+  const stricter = compareSiteRules(sites, clues, 1, 2);
+  expect(stricter.counts).toEqual({
+    Joined: 0,
+    Left: 1,
+    Retained: 0,
+    Outside: 1,
+  });
+  expect(stricter.rows[0].result).toMatchObject({
+    matches: 1,
+    change: "Left",
+    missing: ["paper forms"],
+  });
+  expect(stricter.rows[0].firm.against).toEqual([contrary]);
+  expect(stricter.rows[1].result.matches).toBe(0);
+  expect(compareSiteRules(sites, clues, 2, 1).counts.Joined).toBe(1);
+  expect(compareSiteRules(sites, clues, 0, 0).counts.Retained).toBe(2);
+});
 
 test("workflow operations add and remove bounded source steps and compute handoffs", () => {
   const base = initialPlan();
