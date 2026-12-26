@@ -38,7 +38,15 @@ export function wake() {
         });
       });
     }
-    setTimeout(drain, 60);
+    setTimeout(tick, 60);
   }
-  setTimeout(drain, 10);
+  function tick() {
+    drain().catch(() => {
+      state.busyDiscovery = false;
+      console.error(
+        "Discovery worker stopped: check workspace storage before restarting.",
+      );
+    });
+  }
+  setTimeout(tick, 10);
 }

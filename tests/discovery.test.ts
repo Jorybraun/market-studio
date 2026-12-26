@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initial, definition } from "../lib/contracts";
 import { header } from "../lib/source";
+import { wake } from "../lib/worker";
 import { Store, answer } from "../lib/store";
 function line(id: string, i: number, code = "64191") {
   return [
@@ -212,6 +213,32 @@ it("stops at a checkpoint and retains only committed work", async () => {
   expect(s.records(id, true)).toHaveLength(2);
   expect(() => s.control(id, "resume", 1, false)).toThrow();
   s.db.close();
+});
+it("a failed recovery write stops the worker without rejecting the timer", async () => {
+  const s = new Store(":memory:");
+  const run = s.start(s.save(initial(), 0), file, false, false, "failure");
+  vi.useFakeTimers();
+  vi.stubGlobal("discovery", s);
+  vi.stubGlobal("busyDiscovery", false);
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const write = vi.spyOn(s, "tx").mockImplementation(() => {
+      throw Error("disk full");
+    });
+    wake();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(log).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+    write.mockRestore();
+    wake();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(s.job(run).status).toBe("complete");
+  } finally {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    s.db.close();
+  }
 });
 it("measures ten thousand rows in an isolated file", async () => {
   const dir = mkdtempSync(join(tmpdir(), "studio-"));
