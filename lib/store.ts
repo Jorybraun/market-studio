@@ -630,8 +630,10 @@ export function answer(
   if (question === "review")
     return [
       {
-        label: "Unresolved in this run",
-        ids: rows.filter((r) => r.decision === "unresolved").map((r) => r.id),
+        label: "Awaiting review",
+        ids: rows
+          .filter((r) => r.decision === "unresolved" && !r.review)
+          .map((r) => r.id),
       },
     ];
   const map = new Map<string, Set<number>>();

@@ -279,6 +279,11 @@ it("pins one corrected row to the original version and never edits the source", 
   await s.advance(next);
   expect(s.records(next)).toHaveLength(1);
   expect(s.records(next, true)).toHaveLength(7);
+  const pending = () =>
+    answer(s.records(id), { q: "", sic: "" }, "review")[0].ids;
+  expect(pending()).toEqual([s.records(id)[8].id]);
+  s.review(s.records(id)[8].id, "Hold");
+  expect(pending()).toEqual([]);
   expect(s.records(id)[9]).toMatchObject({
     decision: "unresolved",
     original: row.original,
