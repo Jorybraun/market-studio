@@ -415,6 +415,7 @@ export async function buildWorkflow(
   generate?: (goal: string, seller?: string) => Promise<unknown>,
   company?: string,
   modelOverride?: string,
+  buyerScope = input,
 ): Promise<Plan> {
   const goal = plan.shape.brief.shape.question.min(6).parse(input);
   if (privateData.test(goal))
@@ -482,7 +483,7 @@ export async function buildWorkflow(
     name: p.name,
     brief: {
       question: goal,
-      geography: /\b(UK|GB|United Kingdom|Britain)\b/i.test(goal)
+      geography: /\b(UK|GB|United Kingdom|Britain)\b/i.test(buyerScope)
         ? "GB"
         : "any",
       clues,
@@ -721,6 +722,9 @@ async function localInterview(answers: string[]): Promise<Turn> {
       against: alternative,
       check: `Does dated evidence connect “${trigger}” to “${work}”, or do they already use “${alternative}”?`,
     }),
+    undefined,
+    undefined,
+    buyer,
   );
   return {
     draft,

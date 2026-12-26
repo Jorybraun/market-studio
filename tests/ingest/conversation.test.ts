@@ -243,7 +243,7 @@ it("interviews a first-time seller without counting uncertainty as a buyer or ev
     return result;
   };
   for (const message of [
-    "We automate customs checks with software",
+    "We automate customs checks with software in the UK",
     "checking declarations",
   ]) {
     const turn = await send(message);
@@ -258,7 +258,10 @@ it("interviews a first-time seller without counting uncertainty as a buyer or ev
   ]) {
     const suggested = await send(answer);
     expect(suggested.draft?.name).toBe("freight forwarders");
+    expect(suggested.draft?.brief.geography).toBe("any");
   }
+  const us = await send("US freight firms");
+  expect(us.draft?.brief.geography).toBe("any");
   const { draft } = await send("UK freight firms");
   expect(draft?.brief).toMatchObject({
     planner: "local-rules-v1",
