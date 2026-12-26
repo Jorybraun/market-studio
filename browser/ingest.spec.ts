@@ -482,6 +482,18 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await expect(page.getByText(/3 of 3 sources incomplete/)).toBeVisible();
     await findings.click();
     await expect(firm).toContainText("Our analysts");
+    await firm.getByRole("link", { name: "Review findings" }).click();
+    await expect(page.getByRole("status")).toContainText(
+      "Check the quoted pages",
+    );
+    await button(page, "Sources & history").click();
+    await expect(page.getByText(/Earlier snapshots/)).toBeVisible();
+    await expect(
+      page.getByText("Check whether list building is automated."),
+    ).toBeVisible();
+    await expect(page.getByText("stale", { exact: true })).toHaveCount(0);
+    await page.getByRole("link", { name: /Search results/ }).click();
+    await expect(firm).toContainText("Our analysts");
     expect(calls).toEqual([...before, "UK jobs"]);
 
     const original = await history(page).inputValue();
