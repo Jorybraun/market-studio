@@ -1,6 +1,6 @@
 import { mentions } from "./extract";
 import {
-  DEFAULT_GATEWAY_MODEL,
+  type PlannerRuntime,
   GTM_STAGE_TEMPLATES,
   newSource,
   searchQueries,
@@ -106,9 +106,47 @@ export function removeSourceStep(config: Plan, sourceId: string): Plan {
   return { ...config, sources };
 }
 
-function stageRuntime(stage: GtmStage): string {
+export function plannerLabel(runtime?: PlannerRuntime, override?: string) {
+  switch (runtime?.kind) {
+    case "vercel-ai-gateway":
+      return "Vercel AI Gateway · " + (override || runtime.model);
+    case "managed-agent-v1":
+      return "Managed agent · " + runtime.model;
+    case "local-rules-v1":
+      return "Local rules · no model";
+    case "unavailable":
+      return "Planner configuration unavailable";
+    default:
+      return "Workspace default";
+  }
+}
+
+export function draftOrigin(brief: Plan["brief"]) {
+  switch (brief.planner) {
+    case "vercel-ai-gateway":
+      return (
+        "Vercel AI Gateway · " + (brief.plannerModel || "model not recorded")
+      );
+    case "managed-agent-v1":
+      return "Managed agent · " + (brief.plannerModel || "model not recorded");
+    case "local-model-v1":
+      return "Legacy local model";
+    case "local-rules-v1":
+      return "Local rules · no model";
+    default:
+      return "Manual draft";
+  }
+}
+
+function stageRuntime(stage: GtmStage, runtime?: PlannerRuntime): string {
+  if (stage.id === "source-planner") return plannerLabel(runtime, stage.model);
   if (stage.kind === "agent")
-    return "Vercel AI Gateway · " + (stage.model || DEFAULT_GATEWAY_MODEL);
+    return (
+      "Planned · " +
+      (stage.model
+        ? "Vercel AI Gateway · " + stage.model
+        : plannerLabel(runtime))
+    );
   if (stage.kind === "gate") return "Human review gate · no model";
   return "Deterministic application function";
 }
@@ -210,8 +248,12 @@ export function stepHandoff(config: Plan, nodeId: string): StepHandoff {
   };
 }
 
-export function nodeContract(config: Plan, nodeId: string): NodeContract {
-  const contract = rawNodeContract(config, nodeId);
+export function nodeContract(
+  config: Plan,
+  nodeId: string,
+  runtime?: PlannerRuntime,
+): NodeContract {
+  const contract = rawNodeContract(config, nodeId, runtime);
   const handoff = stepHandoff(config, nodeId);
   return {
     ...contract,
@@ -220,17 +262,15 @@ export function nodeContract(config: Plan, nodeId: string): NodeContract {
   };
 }
 
-function rawNodeContract(config: Plan, nodeId: string): NodeContract {
+function rawNodeContract(
+  config: Plan,
+  nodeId: string,
+  runtime?: PlannerRuntime,
+): NodeContract {
   const stage = activeStages(config).find((s) => s.id === nodeId);
   if (nodeId === "market")
     return {
-      runtime:
-        config.brief.planner === "vercel-ai-gateway"
-          ? "Vercel AI Gateway · " +
-            (config.brief.plannerModel || DEFAULT_GATEWAY_MODEL)
-          : config.brief.planner === "managed-agent-v1"
-            ? "Managed agent · " + (config.brief.plannerModel || "configured")
-            : "Local rules · no model",
+      runtime: draftOrigin(config.brief),
       permission: "Local edit only",
       inputSchema: "ResearchGoal/v1",
       outputSchema: "MarketSpec/v1",
@@ -242,7 +282,7 @@ function rawNodeContract(config: Plan, nodeId: string): NodeContract {
     };
   if (stage?.id === "source-planner")
     return {
-      runtime: stageRuntime(stage),
+      runtime: stageRuntime(stage, runtime),
       permission: "Proposal only · catalog read only",
       inputSchema: "MarketSpec/v1 + SourceCatalog/v1",
       outputSchema: "SourcePlan[]/v1",
@@ -263,7 +303,7 @@ function rawNodeContract(config: Plan, nodeId: string): NodeContract {
     };
   if (stage?.id === "identity")
     return {
-      runtime: stageRuntime(stage),
+      runtime: stageRuntime(stage, runtime),
       permission: "Local canonical registry write",
       inputSchema: "SavedPages/v1",
       outputSchema: "FrozenCohort/v1",
@@ -279,7 +319,7 @@ function rawNodeContract(config: Plan, nodeId: string): NodeContract {
     };
   if (stage?.id === "enrichment")
     return {
-      runtime: stageRuntime(stage),
+      runtime: stageRuntime(stage, runtime),
       permission: "Frozen cohort only · scoped source grants required",
       inputSchema: "FrozenCohort/v1",
       outputSchema: "CohortEnrichment/v1",
@@ -295,7 +335,7 @@ function rawNodeContract(config: Plan, nodeId: string): NodeContract {
     };
   if (stage?.id === "qualification")
     return {
-      runtime: stageRuntime(stage),
+      runtime: stageRuntime(stage, runtime),
       permission: "Read frozen cohort & verified facts only",
       inputSchema: "VerifiedFacts/v1 + TypedRule/v1",
       outputSchema: "RuleComparison/v1",
@@ -311,7 +351,7 @@ function rawNodeContract(config: Plan, nodeId: string): NodeContract {
     };
   if (stage?.id === "outcome")
     return {
-      runtime: stageRuntime(stage),
+      runtime: stageRuntime(stage, runtime),
       permission: "Human-verified commercial outcomes only",
       inputSchema: "ReviewedPacket/v1 + OutcomeLedger/v1",
       outputSchema: "OutcomeEval/v1",
@@ -326,11 +366,7 @@ function rawNodeContract(config: Plan, nodeId: string): NodeContract {
     };
   if (nodeId === "criteria")
     return {
-      runtime:
-        config.brief.planner === "vercel-ai-gateway"
-          ? "Vercel AI Gateway · " +
-            (config.brief.plannerModel || DEFAULT_GATEWAY_MODEL)
-          : "Deterministic passage check · independent verifier ready",
+      runtime: "Deterministic passage check · independent verifier ready",
       permission: "Read saved passages only",
       inputSchema: "SavedPage[]/v1",
       outputSchema: "VerifiedFacts/v1",
@@ -420,7 +456,11 @@ function rawNodeContract(config: Plan, nodeId: string): NodeContract {
 }
 
 // Local zero-network dry run of the passage matcher against sample text.
-export function dryRunFlow(config: Plan, sampleText: string): DryRunResult {
+export function dryRunFlow(
+  config: Plan,
+  sampleText: string,
+  runtime?: PlannerRuntime,
+): DryRunResult {
   const clues = config.brief.clues.map((c) => c.trim()).filter(Boolean);
   const against = config.brief.against.map((c) => c.trim()).filter(Boolean);
   const found = mentions(sampleText, clues, against);
@@ -432,7 +472,7 @@ export function dryRunFlow(config: Plan, sampleText: string): DryRunResult {
     stages: activeStages(config).map((s) => ({
       id: s.id,
       title: s.title,
-      runtime: stageRuntime(s),
+      runtime: stageRuntime(s, runtime),
     })),
     plannedSources: config.sources.map((s) => ({
       id: s.id,

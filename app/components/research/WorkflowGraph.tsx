@@ -485,7 +485,7 @@ export function WorkflowGraph({
         </ReactFlow>
       </div>
       <div className="canvas-badge">
-        <Lock size={12} /> Local only · No searches until approved
+        <Lock size={12} /> No searches until approved
       </div>
     </div>
   );

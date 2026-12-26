@@ -92,12 +92,16 @@ export type Finding = Mention & {
 export const GATEWAY_MODELS = [
   "anthropic/claude-sonnet-5.6",
   "anthropic/claude-opus-5.6",
+  "openai/gpt-6-luna",
   "openai/gpt-6.3-astra",
   "openai/gpt-6.2-sol",
   "google/gemini-3.1-pro-preview",
   "google/gemini-3-flash",
 ] as const;
 export const DEFAULT_GATEWAY_MODEL = GATEWAY_MODELS[0];
+export type PlannerRuntime =
+  | { kind: "vercel-ai-gateway" | "managed-agent-v1"; model: string }
+  | { kind: "local-rules-v1" | "unavailable" };
 export const gtmStageId = z.enum([
   "source-planner",
   "identity",

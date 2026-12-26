@@ -945,6 +945,28 @@ td button {
   font-size: 14px;
   margin-bottom: 2px;
 }
+.study-review .goal .model-choice {
+  font-size: 12px;
+  font-weight: 550;
+  letter-spacing: normal;
+  margin: 0;
+}
+.model-choice select {
+  width: 100%;
+  text-overflow: ellipsis;
+}
+.runbar .planner-status {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 821px) {
+  .runbar .planner-status {
+    flex: 1 1 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
 .study-review .goal .primary {
   margin-top: 6px;
 }

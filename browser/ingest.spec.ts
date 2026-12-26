@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { open } from "../lib/ingest/collect";
 import {
+  defaultGtmStages,
   initialPlan,
   newSource,
   type IngestRun,
@@ -938,6 +939,78 @@ test("a company website needs approval and an edited profile guides the workflow
     server.closeAllConnections();
     server.close();
   }
+});
+
+test("Eve and the source card share a Gateway choice, separate from draft history", async ({
+  page,
+}, info) => {
+  const luna = "openai/gpt-6-luna";
+  const sol = "openai/gpt-6.2-sol";
+  const requests: { op: string; model?: string }[] = [];
+  await page.route("**/api/ingest", async (route) => {
+    const data = route.request().postDataJSON();
+    requests.push(data);
+    if (data.op === "index")
+      return route.fulfill({
+        json: {
+          versions: [],
+          runs: [],
+          fixture: false,
+          planner: { kind: "vercel-ai-gateway", model: luna },
+        },
+      });
+    if (data.op === "industries") return route.fulfill({ json: [] });
+    if (data.op !== "propose") return route.abort();
+    const draft = initialPlan();
+    draft.brief.planner = "vercel-ai-gateway";
+    draft.brief.plannerModel = data.model || luna;
+    draft.brief.question = data.goal;
+    draft.stages = defaultGtmStages(data.model);
+    return route.fulfill({ json: draft });
+  });
+  await page.setViewportSize({ width: 1024, height: 803 });
+  await page.goto("/ingest?new");
+  const model = page.getByLabel("Vercel AI Gateway model");
+  const status = page.locator(".planner-status");
+  await expect(status).toContainText(luna);
+  await expect(model).toHaveValue("");
+  await expect(model.locator("option:checked")).toContainText(luna);
+  await page
+    .getByLabel("Your company website or research goal")
+    .fill("Find fictional UK banks reviewing company documents");
+  await page.screenshot({ path: info.outputPath("planner.png") });
+  await model.selectOption(sol);
+  await button(page, "Describe my company").click();
+  await page
+    .getByLabel("What does your company offer?")
+    .fill("We automate document intake for fictional firms.");
+  await button(page, "Save & suggest industries").click();
+  await expect(model).toHaveValue(sol);
+  await button(page, "Build workflow").click();
+  await expect(status).toContainText("Drafted by Vercel AI Gateway · " + sol);
+  await page.locator('.react-flow__node[data-id="source-planner"]').click();
+  await expect(model).toHaveValue(sol);
+  await model.selectOption(luna);
+  await expect(status).toContainText(sol);
+  await expect(page.locator(".contract")).toContainText(luna);
+  await button(page, "Ask Eve").click();
+  await expect(model).toHaveValue(luna);
+  await model.selectOption("");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(model).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await button(page, "Build workflow").click();
+  await expect(status).toContainText("Drafted by Vercel AI Gateway · " + luna);
+  expect(requests.map(({ op, model }) => [op, model])).toEqual([
+    ["index", undefined],
+    ["industries", sol],
+    ["propose", sol],
+    ["propose", undefined],
+  ]);
 });
 
 test("rejected goal stays editable without saving or starting a search", async ({
