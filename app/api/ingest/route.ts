@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { readiness } from "../../../lib/ingest/collect";
+import { summarizeCoverage } from "../../../lib/ingest/market";
 import { fixtureOrigin, Skip } from "../../../lib/ingest/net";
 import { plan } from "../../../lib/ingest/plan";
 import { ingest, interrupt, wakeIngest } from "../../../lib/ingest/worker";
@@ -48,7 +49,10 @@ export async function POST(req: Request) {
         wakeIngest();
         return Response.json({
           versions: s.versions(),
-          runs: s.runs(),
+          runs: s.runs().map((run) => ({
+            ...run,
+            coverage: summarizeCoverage(run),
+          })),
           fixture: !!fixtureOrigin(),
           keys: {
             registry: !!process.env.COMPANIES_HOUSE_KEY,
