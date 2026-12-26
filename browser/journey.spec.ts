@@ -92,7 +92,10 @@ test("market to saved evidence, nested rule, replay and frozen input comparison"
   await expect(btn("Left view · 1")).toBeVisible();
   await page.getByLabel("Sector filter").selectOption("64191");
   await expect(btn("Fictional River")).toBeVisible();
+  await btn("Accounts").click();
+  await expect(page.getByLabel("Sector filter")).toHaveValue("64191");
   await page.getByLabel("Sector filter").selectOption("");
+  await btn("Compare").click();
   await shot("compare");
   await btn("Saved list").click();
   await expect(page.locator("tbody tr")).toHaveCount(2);
