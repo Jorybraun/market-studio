@@ -301,8 +301,7 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     res.setHeader("Content-Type", "application/json");
     if (req.url === "/v1/search") {
       if (input.query === "UK jobs" && failing) {
-        res.statusCode = 503;
-        res.setHeader("Retry-After", "30");
+        res.statusCode = 429;
       }
       return res.end(
         JSON.stringify({ results: input.query === "UK jobs" ? [] : documents }),
@@ -355,9 +354,10 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await expect(page.getByText(/3 of 3 sources incomplete/)).toBeVisible();
     await expect(page.getByRole("complementary")).toHaveCount(0);
     await expect(page.getByLabel("search1 coverage")).toHaveCount(0);
+    await expect(page.getByText(/Web search hit a rate limit/)).toBeVisible();
     await expect(page.locator("details")).toHaveCount(0);
     await details.click();
-    await expect(page.getByLabel("search2 coverage")).toContainText("HTTP 503");
+    await expect(page.getByLabel("search2 coverage")).toContainText("HTTP 429");
     await expect(page.getByLabel("website1 coverage")).toContainText(
       "not allowed",
     );
@@ -531,6 +531,7 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await findings.click();
     await expect(firm).toContainText("Our analysts");
     await expect(firm).toContainText("Not reviewed");
+    await expect(page.getByText(/Web search hit a rate limit/)).toHaveCount(0);
     await openPacket.click();
     await expect(page.getByRole("status")).toContainText(
       "Check the quoted pages",
@@ -759,6 +760,58 @@ test("one goal builds editable cards and requires approval before packet review"
     );
     expect(calls).toEqual(["UK customs brokerage", proposed[1], url]);
     expect(ops.filter((op) => op === "propose")).toHaveLength(1);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test("a rate limit keeps the plan and requires fresh approval after the retry budget runs out", async ({
+  page,
+}, info) => {
+  const origin = process.env.STUDIO_FIXTURE_ORIGIN;
+  test.skip(!origin, "Requires loopback acquisition fixture");
+  if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))
+    throw Error("Expected loopback");
+  const calls: string[] = [];
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    calls.push(JSON.parse(body).query);
+    res.writeHead(429, { "Content-Type": "application/json" }).end("{}");
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(Number(new URL(origin).port), "127.0.0.1", resolve);
+  });
+  try {
+    const query = "UK customs brokers";
+    await newSearch(page, "Quota recovery");
+    await page.getByLabel(/Search queries/).fill(query);
+    await page.getByLabel("Result pages to read").fill("0");
+    await button(page, "Save plan").click();
+    const grant = page.getByLabel("Allow search1 once");
+    await grant.check();
+    await button(page, "Run").click();
+    await expect(page.getByText(/Web search hit a rate limit/)).toBeVisible();
+    const retry = button(page, "Retry search1");
+    await expect(retry).toBeEnabled();
+    await expect(page.getByText(/Run history ·/)).toHaveCount(0);
+    await button(page, "Search details").click();
+    await expect(page.getByLabel("search1 coverage")).toContainText("HTTP 429");
+    await button(page, "Back to findings").click();
+    expect(calls).toEqual([query]);
+    await retry.click();
+    await expect(page.getByText(/No requests left/)).toBeVisible();
+    await expect(retry).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText(/No requests left/)).toBeVisible();
+    await page.screenshot({ path: info.outputPath("rate-limit.png") });
+    await button(page, "Use this plan").click();
+    await expect(page.getByLabel(/Search queries/)).toHaveValue(query);
+    await expect(grant).not.toBeChecked();
+    await expect(button(page, "Run")).toBeDisabled();
+    expect(calls).toEqual([query, query]);
   } finally {
     server.closeAllConnections();
     server.close();
