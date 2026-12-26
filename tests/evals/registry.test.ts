@@ -478,9 +478,7 @@ test("a later review saved by an older registry cannot override the first", () =
   );
 });
 
-test("a competing promotion invalidates a stale review", () => {
-  const { registry, key, review } = setup();
-  review();
+function promoteCompetitor(registry: EvalRegistry) {
   const next = suite("next");
   const other = registry.register(next);
   registry.propose(version("next"));
@@ -495,8 +493,71 @@ test("a competing promotion invalidates a stale review", () => {
     run(next, "next", [yes, yes, no, unknown]),
   );
   registry.decide(other, "promote", "reviewed");
+}
+
+test("a competing promotion invalidates a stale review", () => {
+  const { registry, key, review } = setup();
+  review();
+  promoteCompetitor(registry);
   expect(() => registry.decide(key, "promote", "late")).toThrow(/Stale/);
   expect(registry.current("reader")?.id).toBe("next");
+});
+
+test("a competing promotion allows a new shadow for an unopened holdout", () => {
+  const s = suite();
+  const { registry, key, shadow, current, candidate } = setup(s);
+  const original = shadow();
+  promoteCompetitor(registry);
+  expect(() => registry.review(key, current, candidate)).toThrow(
+    /Stale baseline/,
+  );
+  const next = { ...current, versionId: "next" };
+  expect(() => registry.review(key, next, candidate)).toThrow(/shadow/);
+  expect(registry.snapshot(key).examples.some((e) => e.split === "test")).toBe(
+    false,
+  );
+
+  const baseline = run(s, "next", [unknown], "development");
+  const challenger = run(s, "candidate", [yes], "development");
+  const updated = registry.shadow(key, baseline, challenger);
+  expect(updated.current.versionId).toBe("next");
+  expect(shadow()).toEqual(original);
+  expect(registry.shadow(key, baseline, challenger)).toEqual(updated);
+  challenger.grades[0].prediction = unknown;
+  expect(() => registry.shadow(key, baseline, challenger)).toThrow(
+    /already used/,
+  );
+  const report = registry.review(key, next, candidate);
+  expect(report.current.versionId).toBe("next");
+  expect(report.blocks).toEqual([]);
+  registry.decide(key, "promote", "reviewed against next");
+  expect(registry.current("reader")?.id).toBe("candidate");
+});
+
+test("a shadow stored without a comparator in its key still binds the original pair", () => {
+  const s = suite();
+  const { registry, db, key, current, candidate } = setup(s);
+  const baseline = run(s, "current", [unknown], "development");
+  const challenger = run(s, "candidate", [yes], "development");
+  challenger.grades[0].prediction = null;
+  const legacy = setup(s);
+  const report = legacy.registry.shadow(legacy.key, baseline, challenger);
+  db.prepare(
+    "INSERT INTO eval_events(kind,key,role,actor,payload,created_at) VALUES('shadow',?,'reader',?,?,?)",
+  ).run(
+    hash(JSON.stringify([key, challenger.versionId])),
+    JSON.stringify(human()),
+    JSON.stringify({ report, baseline, challenger }),
+    s.cutoff,
+  );
+  expect(registry.shadow(key, baseline, challenger)).toEqual(report);
+  challenger.grades[0].prediction = yes;
+  expect(() => registry.shadow(key, baseline, challenger)).toThrow(
+    /already used/,
+  );
+  expect(registry.review(key, current, candidate).blocks).toContain(
+    "development: execution failure",
+  );
 });
 
 test("planner counts distinct useful sources at fixed cost and requires approvals", () => {
