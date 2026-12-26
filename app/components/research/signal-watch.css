@@ -93,6 +93,24 @@
   font-size: 15px;
   font-weight: 550;
 }
+.watch-proposal {
+  margin-top: 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px;
+  line-height: 1.5;
+}
+.watch-proposal p:first-of-type {
+  font-size: 16px;
+}
+.watch-result {
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--tint);
+}
+.watch-empty li {
+  margin-block: 10px;
+}
 .watch-evidence textarea {
   width: 100%;
   resize: vertical;

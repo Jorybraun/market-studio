@@ -144,7 +144,7 @@ function validated(draft: Plan) {
 }
 
 export default function DataIngestion() {
-  const [watch, setWatch] = useState(false);
+  const [watch, setWatch] = useState<"research" | "sandbox">();
   const [dark, setDark] = useState(false);
   const [mode, setMode] = useState<"goal" | "graph" | "manual">("goal");
   const [goal, setGoal] = useState<{ text: string; model?: string }>({
@@ -464,7 +464,8 @@ export default function DataIngestion() {
     setDark(localStorage.getItem("studio-theme") === "dark");
     setIndex(next);
     const query = new URLSearchParams(window.location.search);
-    if (query.has("watch")) setWatch(true);
+    if (query.has("watch"))
+      setWatch(query.get("watch") === "sandbox" ? "sandbox" : "research");
     if (query.has("new")) {
       setBusy(false);
       return;
@@ -610,7 +611,7 @@ export default function DataIngestion() {
         <button
           className="quiet watch-open"
           disabled={busy}
-          onClick={() => setWatch(true)}
+          onClick={() => setWatch("research")}
         >
           <Activity size={15} /> Signal watch
         </button>
@@ -718,7 +719,12 @@ export default function DataIngestion() {
           )}
         </div>
       </header>
-      {watch && <SignalWatch close={() => setWatch(false)} />}
+      {watch && (
+        <SignalWatch
+          sandbox={watch === "sandbox"}
+          close={() => setWatch(undefined)}
+        />
+      )}
       {error && (
         <div role="alert">
           {error}

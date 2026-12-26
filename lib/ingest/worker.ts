@@ -1,14 +1,26 @@
 import { store } from "../worker";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { Store } from "../store";
 import { active, Ingest } from "./store";
 import { SignalWatch } from "./watch";
 const state = globalThis as typeof globalThis & {
   ingest?: Ingest;
   ingestJob?: { run: number; abort: AbortController };
   watch?: SignalWatch;
+  sandbox?: SignalWatch;
   watchTimer?: NodeJS.Timeout;
 };
 export const ingest = () => (state.ingest ??= new Ingest(store()));
 export const signalWatch = () => (state.watch ??= new SignalWatch(ingest()));
+const sandboxPath = () =>
+  resolve(process.env.STUDIO_DIRECTORY || ".studio", "sandbox.sqlite3");
+export function sandboxWatch() {
+  return (state.sandbox ??= new SignalWatch(
+    new Ingest(new Store(sandboxPath())),
+    true,
+  ));
+}
 
 export function wakeWatch() {
   if (state.watchTimer) return;
@@ -17,6 +29,11 @@ export function wakeWatch() {
       signalWatch().tick();
     } catch {
       console.error("Signal watch unavailable. Check workspace storage.");
+    }
+    try {
+      if (state.sandbox || existsSync(sandboxPath())) sandboxWatch().tick();
+    } catch {
+      console.error("Sandbox unavailable. Check workspace storage.");
     }
   };
   state.watchTimer = setInterval(check, 1000).unref();
