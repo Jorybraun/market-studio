@@ -701,8 +701,8 @@ test("one goal builds editable cards and requires approval before packet review"
     await expect(button(page, "Save workflow")).toBeVisible({ timeout: 55000 });
     await expect(page.getByText("M&A target research")).toHaveCount(0);
     await expect(page.getByRole("textbox")).toHaveCount(0);
-    await expect(page.locator(".react-flow__node")).toHaveCount(4);
-    await expect(page.locator(".react-flow__edge")).toHaveCount(3);
+    await expect(page.locator(".react-flow__node")).toHaveCount(6);
+    await expect(page.locator(".react-flow__edge")).toHaveCount(5);
     await expect(page.getByRole("complementary")).toContainText(/customs/i);
     await page.screenshot({ path: info.outputPath("workflow.png") });
     await page.getByRole("button", { name: /Edit web search/ }).click();
@@ -913,7 +913,7 @@ test("a company website needs approval and an edited profile guides the workflow
     expect(prompts[0].company).toBe(company);
     expect(prompts[0].goal).toContain(market);
     expect(prompts[0].goal).not.toContain(origin);
-    await expect(page.locator(".react-flow__node")).toHaveCount(4);
+    await expect(page.locator(".react-flow__node")).toHaveCount(6);
     await expect(
       page
         .getByRole("listitem")
