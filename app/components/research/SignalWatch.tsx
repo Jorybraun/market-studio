@@ -3,12 +3,17 @@ import {
   Activity,
   ArrowLeft,
   Check,
+  FlaskConical,
   Pause,
   Play,
   RotateCw,
   X,
 } from "lucide-react";
-import type { WatchCommand, WatchSnapshot } from "../../../lib/ingest/watch";
+import type {
+  OutboundCommand,
+  WatchCommand,
+  WatchSnapshot,
+} from "../../../lib/ingest/watch";
 import { api } from "../../client";
 import "./signal-watch.css";
 
@@ -17,11 +22,109 @@ type Draft = Pick<
   Extract<WatchCommand, { op: "feedback" }>,
   "note" | "outcome"
 >;
-type Send = (command: Exclude<WatchCommand, { op: "watch" }>) => void;
+type Send = (
+  command: Exclude<WatchCommand, { op: "watch" }> | OutboundCommand,
+) => void;
+function request<T>(sandbox: boolean, command: WatchCommand | OutboundCommand) {
+  if (sandbox) return api<T>("sandbox", { command }, "/api/ingest");
+  const { op, ...payload } = command;
+  return api<T>(op, payload, "/api/ingest");
+}
 const stamp = (at: string) => at.slice(0, 19).replace("T", " ") + " UTC";
 const stages = { mandate: "Mandate", service: "Service", hiring: "Hiring" };
 const stage = (s: Item) =>
-  s.feedback?.value.outcome ?? s.decision?.value.choice ?? "needs review";
+  s.outbound?.result
+    ? "Simulated"
+    : s.outbound?.review
+      ? "Outbound " + s.outbound.review.value.choice
+      : s.outbound && s.feedback?.value.outcome === "supported"
+        ? "Review outbound"
+        : (s.feedback?.value.outcome ??
+          s.decision?.value.choice ??
+          "needs review");
+
+function Proposal({
+  item,
+  send,
+  busy,
+}: {
+  item: Item;
+  send: Send;
+  busy: boolean;
+}) {
+  const { proposal, review, result } = item.outbound!;
+  if (!proposal) return null;
+  const signal = item.id;
+  const blocked =
+    item.decision?.value.choice === "dismissed" ||
+    (item.feedback && item.feedback.value.outcome !== "supported");
+  return (
+    <section className="watch-proposal">
+      <div className="eyebrow">
+        Outbound proposal · v{proposal.value.revision}
+      </div>
+      <p>{proposal.value.message}</p>
+      <small>
+        Source · {item.event.url} · SHA-256{" "}
+        {proposal.value.evidence.slice(0, 12)}…
+      </small>
+      {blocked ? (
+        <p>Closed · research did not support this proposal.</p>
+      ) : !item.feedback ? (
+        <p>Locked until you approve research and record a supported finding.</p>
+      ) : !review ? (
+        <>
+          <p>
+            Research approval does not approve outbound. Your decision is final
+            for this example.
+          </p>
+          <div className="line wrap">
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() =>
+                send({ op: "reviewOutbound", signal, choice: "approved" })
+              }
+            >
+              Approve simulation
+            </button>
+            <button
+              disabled={busy}
+              onClick={() =>
+                send({ op: "reviewOutbound", signal, choice: "rejected" })
+              }
+            >
+              Reject proposal
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p>
+            <strong>Outbound {review.value.choice}</strong> ·{" "}
+            {review.value.operator} · {stamp(review.at)}
+          </p>
+          {result ? (
+            <div className="watch-result">
+              <strong>Simulated outcome · {result.value.outcome}</strong>
+              <small>Nothing sent · {stamp(result.at)}</small>
+            </div>
+          ) : (
+            review.value.choice === "approved" && (
+              <button
+                className="primary"
+                disabled={busy}
+                onClick={() => send({ op: "simulate", signal })}
+              >
+                Run simulation
+              </button>
+            )
+          )}
+        </>
+      )}
+    </section>
+  );
+}
 
 function Evidence({
   item,
@@ -143,17 +246,26 @@ function Evidence({
           </form>
         )
       )}
+      {item.outbound && <Proposal item={item} send={send} busy={busy} />}
     </article>
   );
 }
 
-export function SignalWatch({ close }: { close: () => void }) {
+export function SignalWatch({
+  close,
+  sandbox,
+}: {
+  close: () => void;
+  sandbox: boolean;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [data, setData] = useState<WatchSnapshot>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [offline, setOffline] = useState(false);
-  const [selected, select] = useState("");
+  const [selected, select] = useState(() =>
+    sandbox ? (sessionStorage.getItem("sandbox-signal") ?? "") : "",
+  );
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [trace, setTrace] = useState(false);
   const [account, setAccount] = useState<string>();
@@ -167,11 +279,11 @@ export function SignalWatch({ close }: { close: () => void }) {
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       try {
-        const next = await api<WatchSnapshot>(
-          "watch",
-          { before, account },
-          "/api/ingest",
-        );
+        const next = await request<WatchSnapshot>(sandbox, {
+          op: "watch",
+          before,
+          account,
+        });
         if (stopped) return;
         setOffline(false);
         setData(next);
@@ -190,12 +302,15 @@ export function SignalWatch({ close }: { close: () => void }) {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [busy, before, account]);
-  const send: Send = async ({ op, ...payload }) => {
+  }, [busy, before, account, sandbox]);
+  useEffect(() => {
+    if (sandbox && selected) sessionStorage.setItem("sandbox-signal", selected);
+  }, [sandbox, selected]);
+  const send: Send = async (command) => {
     setBusy(true);
     setError("");
     try {
-      await api(op, payload, "/api/ingest");
+      await request(sandbox, command);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Refresh and try again.");
     } finally {
@@ -203,6 +318,8 @@ export function SignalWatch({ close }: { close: () => void }) {
     }
   };
   const status = data?.status;
+  const complete =
+    data?.limit && status && status.scheduled >= data.limit && !status.issue;
   const item = data?.signals.find((s) => s.id === selected);
   function filter(id?: string) {
     setBefore(undefined);
@@ -212,24 +329,36 @@ export function SignalWatch({ close }: { close: () => void }) {
     <dialog
       ref={dialog}
       className="signal-watch"
-      aria-label="Signal watch"
+      aria-label={sandbox ? "Outbound sandbox" : "Signal watch"}
       onClose={close}
     >
-      <div className="line inspector-title">
+      <div className="line wrap inspector-title">
         <span className="iconbox">
-          <Activity size={18} />
+          {sandbox ? <FlaskConical size={18} /> : <Activity size={18} />}
         </span>
-        <strong>Signal watch</strong>
+        <strong>{sandbox ? "Outbound sandbox" : "Signal watch"}</strong>
         {status && (
           <span className="pill">
-            {!status.enabled
-              ? status.revision
-                ? "Paused"
-                : "Off"
-              : status.issue
-                ? "Read failed"
-                : "Watching"}
+            {complete
+              ? "Complete"
+              : !status.enabled
+                ? status.revision
+                  ? "Paused"
+                  : "Off"
+                : status.issue
+                  ? "Read failed"
+                  : "Watching"}
           </span>
+        )}
+        {!sandbox && (
+          <a
+            className="discovery-link"
+            href="/ingest?new&watch=sandbox"
+            target="_blank"
+            rel="noopener"
+          >
+            Try fictional sandbox ↗
+          </a>
         )}
         <button
           className="quiet push"
@@ -245,12 +374,24 @@ export function SignalWatch({ close }: { close: () => void }) {
         <>
           <div className="line wrap watch-source">
             <div>
-              <b>company-events.jsonl</b> · Local workspace
-              <small>
-                {status.checked
-                  ? "Last check " + stamp(status.checked)
-                  : "Read mapped GB company events every 10 seconds while Studio runs."}
-              </small>
+              {sandbox ? (
+                <>
+                  <b>Fictional only</b> · No recipients or sending
+                  <small>
+                    {status.scheduled} of {data.limit} scheduled checks ·
+                    Separate from research
+                  </small>
+                </>
+              ) : (
+                <>
+                  <b>company-events.jsonl</b> · Local workspace
+                  <small>
+                    {status.checked
+                      ? "Last check " + stamp(status.checked)
+                      : "Read mapped GB company events every 10 seconds while Studio runs."}
+                  </small>
+                </>
+              )}
             </div>
             <div className="line wrap push">
               {!!status.enabled && (
@@ -262,27 +403,34 @@ export function SignalWatch({ close }: { close: () => void }) {
                   {status.issue ? "Retry now" : "Check now"}
                 </button>
               )}
-              <button
-                className={status.enabled ? "" : "primary"}
-                disabled={busy}
-                onClick={() =>
-                  send({
-                    op: "monitor",
-                    enabled: !status.enabled,
-                    revision: status.revision,
-                  })
-                }
-              >
-                {status.enabled ? (
-                  <>
-                    <Pause size={14} /> Pause
-                  </>
-                ) : (
-                  <>
-                    <Play size={14} /> Allow local reads
-                  </>
-                )}
-              </button>
+              {!complete && (
+                <button
+                  className={status.enabled ? "" : "primary"}
+                  disabled={busy}
+                  onClick={() =>
+                    send({
+                      op: "monitor",
+                      enabled: !status.enabled,
+                      revision: status.revision,
+                    })
+                  }
+                >
+                  {status.enabled ? (
+                    <>
+                      <Pause size={14} /> Pause
+                    </>
+                  ) : (
+                    <>
+                      <Play size={14} />{" "}
+                      {sandbox
+                        ? status.revision
+                          ? "Resume sandbox"
+                          : "Start sandbox"
+                        : "Allow local reads"}
+                    </>
+                  )}
+                </button>
+              )}
             </div>
           </div>
           {status.issue && (
@@ -312,7 +460,7 @@ export function SignalWatch({ close }: { close: () => void }) {
                 requests or sending.
               </p>
               <small>
-                Local file · v1 ·{" "}
+                {sandbox ? "Built-in examples" : "Local file"} · v1 ·{" "}
                 {status.succeeded
                   ? "Last success " + stamp(status.succeeded)
                   : "No successful reads yet"}
@@ -334,6 +482,21 @@ export function SignalWatch({ close }: { close: () => void }) {
                 </div>
               ))}
             </div>
+          ) : !data.events && sandbox ? (
+            <section className="watch-empty">
+              <h2>Try a decision without sending anything</h2>
+              <p>
+                Start with one fictional company update, then watch a new one
+                arrive every 10 seconds. Pause at any time to review.
+              </p>
+              <ol>
+                <li>Check the quote and record your research finding.</li>
+                <li>If supported, approve or reject the proposed message.</li>
+                <li>
+                  Run an approved simulation to save a fictional response.
+                </li>
+              </ol>
+            </section>
           ) : !data.events ? (
             <section className="watch-empty">
               <h2>Follow a company event feed</h2>

@@ -33,7 +33,15 @@ Only for an authenticated gateway that rewrites both Host and Origin, set `STUDI
 3. Append new lines or atomically replace the file. Keep unseen rows until a successful read. A GB number, date, kind and citation identify one event and research proposal. Conflicting rewrites, invalid rows and missing files fail the whole check; correct the source and use **Retry now** or wait 30 seconds. See **Live trace** for changes and recovery. Pausing stops reads, not access to prior evidence.
 4. Inspect a company's history, approve or dismiss each manual research action, then record the finding and evidence after review. A recorded decision and outcome are final. These are not commercial labels. Rows and feedback are retained in the private workspace.
 
-After a build, `node evals/signal-watch.mjs` runs a separate fictional workspace for 20 consecutive real timer checks (about four minutes). It prints a JSON ledger to stdout. One invalid batch tests rollback and later automatic recovery. The harness simulates research decisions and separately exercises a **test-only** outbound proposal, explicit simulated approval and synthetic result in an isolated database. This adapter has no transport, does not contact anyone and is not part of Studio.
+## Try the fictional outbound sandbox
+
+1. From **Signal watch**, open **Try fictional sandbox** or visit `/ingest?new&watch=sandbox`. Choose **Start sandbox**. The built-in feed supplies one fictional example immediately and 20 more on the server timer. You can pause and resume. It never reads your export, visits citations or uses a provider.
+2. Check the dated quote against the proposed message. **Approve research**, select **Supported** only if the evidence supports the finding, add a fictional note and **Record outcome**. Dismissal, contradiction or insufficient evidence closes the proposal.
+3. Separately **Reject proposal** or **Approve simulation**. Only an approved proposal can **Run simulation**. The result is a synthetic example, not a commercial label. There is no recipient field, mailbox or transport. Reload to inspect saved decisions and timestamps. Decisions are final.
+
+The sandbox uses its own `sandbox.sqlite3` beside the workspace database. Use a fresh `STUDIO_DIRECTORY` for another exercise. Local operator means a decision through this single-operator instance, not verified identity. The timed evaluation and Playwright label their automated inputs **Simulated reviewer**.
+
+After a build, `node evals/signal-watch.mjs` runs Studio in a temporary workspace for 20 consecutive real timer checks (about four minutes). It prints a JSON ledger to stdout. The setup signal tests rejection and is not counted. The evaluation enables a malformed batch on check 7; recovery on 8 must not erase the miss. The harness submits decisions via the same API as the inspector, checks refusals, retries and stored results, then audits both databases read-only. This is local fixture evidence only.
 
 ## Optional CSV / registry baseline
 

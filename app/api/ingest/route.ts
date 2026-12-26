@@ -7,10 +7,11 @@ import { plan } from "../../../lib/ingest/plan";
 import {
   ingest,
   interrupt,
+  sandboxWatch,
   signalWatch,
   wakeIngest,
 } from "../../../lib/ingest/worker";
-import { watchCommand } from "../../../lib/ingest/watch";
+import { sandboxCommand, watchCommand } from "../../../lib/ingest/watch";
 import { guarded } from "../guard";
 import {
   buildWorkflow,
@@ -26,6 +27,7 @@ const id = z.int().positive(),
   allowed = z.array(z.string().max(40)).max(8);
 const request = z.discriminatedUnion("op", [
   ...watchCommand.options,
+  sandboxCommand,
   conversationRequest.extend({ op: z.literal("converse") }),
   z.strictObject({
     op: z.literal("companyPage"),
@@ -98,6 +100,8 @@ export async function POST(req: Request) {
     if ("config" in q) validateWorkflow(q.config);
     const s = ingest();
     switch (q.op) {
+      case "sandbox":
+        return Response.json(sandboxWatch().command(q.command));
       case "watch":
       case "monitor":
       case "retryWatch":

@@ -23,6 +23,7 @@ export default defineConfig({
     reuseExistingServer: false,
     env: {
       STUDIO_DIRECTORY: workspace,
+      STUDIO_SANDBOX_SIMULATED_REVIEWER: "1",
       COMPANIES_HOUSE_KEY: "",
       NEXT_TELEMETRY_DISABLED: "1",
     },

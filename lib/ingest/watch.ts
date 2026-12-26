@@ -6,6 +6,7 @@ import { append, read, registrySchema, retry } from "../registry/history";
 import { gbAccountId, label, resolverRevision } from "../registry/identity";
 import type { Store } from "../store";
 import { webUrl } from "./plan";
+import { act, fictionalFeed, lastExample, outbound, propose } from "./sandbox";
 import type { Ingest } from "./store";
 
 const prompts = {
@@ -57,7 +58,20 @@ export const watchCommand = z.discriminatedUnion("op", [
   }),
 ]);
 export type WatchCommand = z.infer<typeof watchCommand>;
-type Signal = {
+const outboundCommand = z.discriminatedUnion("op", [
+  z.strictObject({
+    op: z.literal("reviewOutbound"),
+    signal,
+    choice: z.enum(["approved", "rejected"]),
+  }),
+  z.strictObject({ op: z.literal("simulate"), signal }),
+]);
+export type OutboundCommand = z.infer<typeof outboundCommand>;
+export const sandboxCommand = z.strictObject({
+  op: z.literal("sandbox"),
+  command: z.union([watchCommand, outboundCommand]),
+});
+export type Signal = {
   event: z.infer<typeof event>;
   accountId: string;
   action: string;
@@ -117,7 +131,10 @@ function source(store: Store) {
 // registry confirmations and never change a captured run or frozen cohort.
 export class SignalWatch {
   private readonly s: Store;
-  constructor(ingest: Ingest) {
+  constructor(
+    ingest: Ingest,
+    private readonly sandbox = false,
+  ) {
     this.s = ingest.s;
     this.s.db.exec(
       registrySchema +
@@ -170,8 +187,8 @@ export class SignalWatch {
         );
       const e = result.data;
       const accountId = gbAccountId(e.number)!;
-      const id =
-        "signal:" + sha(JSON.stringify([accountId, e.date, e.kind, e.url]));
+      const key = JSON.stringify([accountId, e.date, e.kind, e.url]);
+      const id = "signal:" + sha(this.sandbox ? "sandbox:" + key : key);
       const previous = read<Signal>(this.s, id);
       if (previous) {
         if (JSON.stringify(previous.value.event) !== JSON.stringify(e))
@@ -188,7 +205,7 @@ export class SignalWatch {
           name: e.name,
           resolverRevision,
         });
-      this.save<Signal>("watch-signal", id, {
+      const saved = this.save<Signal>("watch-signal", id, {
         accountId,
         event: e,
         raw,
@@ -196,6 +213,7 @@ export class SignalWatch {
         action: prompts[e.kind],
         revision: 1,
       });
+      if (this.sandbox) propose(this.s, id, saved.value);
       added++;
     }
     return added;
@@ -208,7 +226,8 @@ export class SignalWatch {
     const scheduled = force ? undefined : status.scheduled + 1;
     let digest: string | undefined;
     try {
-      const bytes = source(this.s);
+      const position = scheduled ?? status.scheduled;
+      const bytes = this.sandbox ? fictionalFeed(position) : source(this.s);
       digest = sha(bytes);
       this.s.tx(() => {
         const added = status.digest === digest ? 0 : this.collect(bytes);
@@ -220,6 +239,8 @@ export class SignalWatch {
           digest!,
           Date.now() + 10000,
         );
+        if (this.sandbox && position >= lastExample)
+          this.s.write("update signal_watch set enabled=0,revision=revision+1");
         if (force || status.issue || status.digest !== digest)
           this.log({
             scheduled,
@@ -232,7 +253,9 @@ export class SignalWatch {
       const issue =
         error instanceof SourceError
           ? error.message
-          : "Cannot read company-events.jsonl. Check the workspace file, UTF-8 encoding and storage.";
+          : this.sandbox
+            ? "Could not save fictional signals. Check storage."
+            : "Cannot read company-events.jsonl. Check the workspace file, UTF-8 encoding and storage.";
       this.s.tx(() => {
         this.s.write(
           "update signal_watch set scheduled=?,checked=?,issue=?,due=?",
@@ -247,21 +270,25 @@ export class SignalWatch {
     }
   }
 
-  command(cmd: WatchCommand) {
+  command(cmd: WatchCommand | OutboundCommand) {
     if (cmd.op === "watch") return this.snapshot(cmd.before, cmd.account);
+    const operator =
+      this.sandbox && process.env.STUDIO_SANDBOX_SIMULATED_REVIEWER === "1"
+        ? "Simulated reviewer"
+        : "Local operator";
     if (cmd.op === "monitor") {
       this.s.tx(() => {
         const status = this.status();
         if (cmd.revision !== status.revision)
           throw Error("Source permission changed. Refresh first.");
+        if (this.sandbox && status.scheduled >= lastExample && !status.issue)
+          throw Error("All fictional signals have been collected.");
         this.s.write(
           "update signal_watch set enabled=?,revision=revision+1,due=0",
           Number(cmd.enabled),
         );
         this.log({
-          label: cmd.enabled
-            ? "Local operator enabled reads"
-            : "Local operator paused reads",
+          label: operator + (cmd.enabled ? " enabled reads" : " paused reads"),
         });
       });
       this.tick(true);
@@ -270,7 +297,6 @@ export class SignalWatch {
     } else {
       this.s.tx(() => {
         if (!read(this.s, cmd.signal)) throw Error("Unknown signal.");
-        const operator = "Local operator";
         const decision = "decision:" + cmd.signal;
         if (cmd.op === "decide") {
           const value: Decision = { operator, choice: cmd.choice };
@@ -282,6 +308,12 @@ export class SignalWatch {
         if (read<Decision>(this.s, decision)?.value.choice !== "approved")
           throw Error("Approve the research action first.");
         const key = "feedback:" + cmd.signal;
+        if (cmd.op !== "feedback") {
+          if (!this.sandbox) throw Error("Research only.");
+          if (read<Feedback>(this.s, key)?.value.outcome !== "supported")
+            throw Error("Record a supported research finding first.");
+          return act(this.s, cmd, operator);
+        }
         const value: Feedback = {
           operator,
           outcome: cmd.outcome,
@@ -313,6 +345,7 @@ export class SignalWatch {
       ...(JSON.parse(payload) as Signal),
       decision: read<Decision>(this.s, "decision:" + row.id),
       feedback: read<Feedback>(this.s, "feedback:" + row.id),
+      outbound: this.sandbox ? outbound(this.s, row.id) : undefined,
     }));
     const trace = this.s
       .many<{
@@ -331,6 +364,7 @@ export class SignalWatch {
     )!;
     return {
       status: this.status(),
+      limit: this.sandbox ? lastExample : undefined,
       signals,
       trace,
       more: rows.length > 25,
