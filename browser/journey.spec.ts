@@ -63,6 +63,11 @@ test("market to saved evidence, nested rule, replay and frozen input comparison"
   await expect(page.getByLabel("Workflow name")).toHaveValue(
     "Banking and mining",
   );
+  await file(csv);
+  await expect(page.getByLabel("Upload CSV")).toHaveValue("");
+  await page.getByLabel("Or reuse a frozen CSV").selectOption("1");
+  await file(csv);
+  await expect(page.getByLabel("Or reuse a frozen CSV")).toHaveValue("0");
   await page.getByLabel("Or reuse a frozen CSV").selectOption("1");
   await page
     .getByRole("button", { name: "Open workflow", exact: true })

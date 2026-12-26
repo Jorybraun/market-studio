@@ -262,6 +262,7 @@ export default function Studio() {
               accept=".csv"
               onChange={(e) => {
                 const f = e.target.files?.[0];
+                e.target.value = "";
                 if (f)
                   action(async () => {
                     if (f.size > 12000000)
