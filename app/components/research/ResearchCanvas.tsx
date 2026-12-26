@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { download } from "../../client";
 import {
   ArrowRight,
   BookOpen,
@@ -137,6 +138,7 @@ function Definition({ market }: { market: Research["discovery"]["market"] }) {
 }
 
 export default function ResearchCanvas({ research }: { research: Research }) {
+  const [overview, setOverview] = useState(true);
   const [selection, open] = useState<Selection | null>(null);
   const { discovery, packets, revision, cutoff } = research;
   const [id, select] = useState(packets[0].member.id);
@@ -146,6 +148,69 @@ export default function ResearchCanvas({ research }: { research: Research }) {
   const journal = useJournal(packet, revision + ":" + research.fingerprint);
   const { replay, events } = journal;
   const member = packet.member;
+  if (overview)
+    return (
+      <main className={styles.canvas}>
+        <header className={styles.bar}>
+          <strong>Market Studio / Fictional example</strong>
+          <label className={styles.actions}>
+            Company
+            <select value={id} onChange={(e) => select(e.target.value)}>
+              {packets.map(({ member: m }) => (
+                <option key={m.id} value={m.id}>
+                  {m.legalName}
+                </option>
+              ))}
+            </select>
+          </label>
+        </header>
+        <div className={styles.overview}>
+          <h1>{member.legalName}</h1>
+          <section className={styles.panel}>
+            <Hypothesis packet={packet} open={open} />
+            <p>
+              <b>Still unknown</b> · Work volume and impact. Coverage gaps:{" "}
+              {packet.coverage
+                .filter((c) => c.gap)
+                .map((c) => c.source)
+                .join(", ")}
+              .
+            </p>
+            {journal.error && <p role="alert">{journal.error}</p>}
+            <div className={styles.actions}>
+              <button
+                className={styles.primary}
+                onClick={() => setOverview(false)}
+              >
+                Review evidence <ArrowRight size={15} />
+              </button>
+              <button
+                disabled={!journal.ready || !!journal.error}
+                onClick={() =>
+                  download("company-packet.json", {
+                    fictional: true,
+                    revision,
+                    cutoff,
+                    market,
+                    packet,
+                    events,
+                    reviewed: journal.reviewed,
+                  })
+                }
+              >
+                Export packet
+              </button>
+              {!journal.error && journal.ready && (
+                <span>{journal.reviewed ? "Reviewed" : "Awaiting review"}</span>
+              )}
+            </div>
+          </section>
+        </div>
+        {selection && (
+          <DocumentDialog selection={selection} dismiss={() => open(null)} />
+        )}
+      </main>
+    );
   function discoveryDocument(id: number) {
     const saved = originals.find((o) => o.document.id === id)!;
     return (
@@ -162,6 +227,15 @@ export default function ResearchCanvas({ research }: { research: Research }) {
             <Layers size={17} />
           </span>
           <strong>Market Studio</strong> / Research
+          <button
+            disabled={!!replay || journal.saving}
+            onClick={() => {
+              setOverview(true);
+              window.scrollTo(0, 0);
+            }}
+          >
+            Company overview
+          </button>
         </div>
         <div className={styles.actions}>
           <small>Fictional snapshot · {revision}</small>

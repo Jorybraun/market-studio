@@ -36,6 +36,14 @@ test.beforeEach(async ({ page, baseURL }) => {
     return route.continue();
   });
   await page.goto("/research");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(
+    "Alder Quay",
+  );
+  await expect(
+    page.getByText("Counterevidence", { exact: true }),
+  ).toBeVisible();
+  await expect(page.locator("details,aside,[data-source]")).toHaveCount(0);
+  await page.getByRole("button", { name: "Review evidence" }).click();
   await expect(replay(page)).toBeEnabled();
 });
 
@@ -263,6 +271,7 @@ test("research_human_correction_never_rewrites_evidence", async ({ page }) => {
   await review(page).click();
   await expect(review(page)).toBeDisabled();
   await page.reload();
+  await page.getByRole("button", { name: "Review evidence" }).click();
   await expect(history(page)).toContainText("Check which fields");
   await expect(history(page)).toContainText("Ownership notes are explicit.");
   await expect(history(page)).toContainText("#4 · Local operator");
@@ -356,6 +365,7 @@ test("research_keyboard_and_phone_journey", async ({ page }) => {
   ]) {
     await page.setViewportSize(viewport);
     await page.reload();
+    await page.getByRole("button", { name: "Review evidence" }).click();
     await expect(replay(page)).toBeEnabled();
     await fits(page.locator("html"));
     const first = page.getByRole("navigation").getByRole("link").first();
