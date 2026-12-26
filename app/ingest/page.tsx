@@ -12,6 +12,7 @@ import {
   StepForward,
 } from "lucide-react";
 import { Goal, savedCompany } from "../components/research/Goal";
+import type { IndustryIdea } from "../../lib/agents/source-planner/workflow";
 import { WorkflowGraph } from "../components/research/WorkflowGraph";
 import { api } from "../client";
 import { summarizeCoverage } from "../../lib/ingest/market";
@@ -188,7 +189,7 @@ export default function DataIngestion() {
     setVersion(next?.id ?? 0);
     setRunId(id);
   }
-  function build(text: string, existing = index.versions) {
+  function build(text: string, existing = index.versions, idea?: IndustryIdea) {
     setDrafting(true);
     setGoal(text);
     action(async () => {
@@ -196,6 +197,7 @@ export default function DataIngestion() {
         const proposal = plan.parse(
           await call<Plan>("propose", {
             goal: text,
+            idea,
             company: savedCompany()?.description,
           }),
         );
@@ -218,12 +220,18 @@ export default function DataIngestion() {
     setIndex(next);
     const query = new URLSearchParams(window.location.search);
     if (query.has("new")) {
-      const text = sessionStorage.getItem("studio:goal");
-      sessionStorage.removeItem("studio:goal");
+      const request = sessionStorage.getItem("studio:request");
+      sessionStorage.removeItem("studio:request");
       window.history.replaceState(null, "", window.location.pathname);
-      if (text) {
-        build(text, next.versions);
-        return;
+      if (request) {
+        try {
+          const { text, idea } = JSON.parse(request);
+          if (typeof text !== "string") throw Error();
+          build(text, next.versions, idea);
+          return;
+        } catch {
+          setError("Could not open that goal. Please enter it again.");
+        }
       }
       setBusy(false);
       return;
@@ -403,7 +411,7 @@ export default function DataIngestion() {
                 value={goal}
                 change={setGoal}
                 busy={drafting}
-                submit={(text) => build(text)}
+                submit={(text, idea) => build(text, index.versions, idea)}
               />
               <button
                 disabled={busy}
@@ -1146,6 +1154,11 @@ function RunReport({
         )}
       </div>
       <p className="market-question">{config.brief.question}</p>
+      {!showAudit && config.brief.reviewQuestion && (
+        <p>
+          <b>What to check:</b> {config.brief.reviewQuestion}
+        </p>
+      )}
       {!showAudit &&
         throttled.map((branch) => {
           const source = config.sources.find((s) => s.id === branch.source);
@@ -1295,6 +1308,7 @@ function RunReport({
         (data ? (
           <SavedEvidence
             key={run.epoch}
+            sources={config.sources}
             data={data}
             runId={run.id}
             epoch={run.epoch}
@@ -1316,11 +1330,31 @@ function SourceLink({ url, title }: { url: string; title?: string }) {
   );
 }
 
+function PageCitation({
+  doc,
+  sources,
+}: {
+  doc: DocumentRow;
+  sources: Source[];
+}) {
+  const connector = sources.find((s) => s.id === doc.source);
+  return (
+    <small className="page-citation">
+      <SourceLink url={doc.url} />
+      {connector?.kind === "search" ? "Via context.dev" : "Direct read"} · Read{" "}
+      {doc.observed.slice(0, 10)}
+      {doc.dated && " · Source date " + doc.dated.slice(0, 10)}
+    </small>
+  );
+}
+
 function SavedEvidence({
+  sources,
   data,
   runId,
   epoch,
 }: {
+  sources: Source[];
   data: Evidence;
   runId: number;
   epoch: number;
@@ -1431,15 +1465,37 @@ function SavedEvidence({
                           <p>Unknown · no matching passage</p>
                         )}
                         {matches.map(({ doc, mention }, i) => (
-                          <button key={i} onClick={() => setSelected(doc)}>
-                            “{mention.excerpt}”
-                            <small>{doc.title || doc.url}</small>
-                          </button>
+                          <div key={i}>
+                            <button onClick={() => setSelected(doc)}>
+                              <small>Matched “{mention.clue}”</small>“
+                              {mention.excerpt}”
+                              <small>
+                                View saved page
+                                {doc.title && doc.title !== doc.url
+                                  ? " · " + doc.title
+                                  : ""}
+                              </small>
+                            </button>
+                            <PageCitation doc={doc} sources={sources} />
+                          </div>
                         ))}
                       </div>
                     );
                   })}
                 </div>
+                {docs
+                  .filter((doc) => !doc.mentions.length)
+                  .map((doc) => (
+                    <div key={doc.id}>
+                      <button onClick={() => setSelected(doc)}>
+                        No matching passage · View saved page
+                        {doc.title && doc.title !== doc.url
+                          ? " · " + doc.title
+                          : ""}
+                      </button>
+                      <PageCitation doc={doc} sources={sources} />
+                    </div>
+                  ))}
               </article>
             );
           })}

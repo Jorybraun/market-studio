@@ -315,6 +315,15 @@ aside,
 .results-view .passages {
   margin: 18px 0 0;
 }
+.results-view .page-citation {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+  margin: 8px 0 14px;
+}
+.saved-evidence article button small:first-child {
+  margin: 0 0 6px;
+}
 .results-view .passages b {
   font-size: 13px;
   color: var(--muted);

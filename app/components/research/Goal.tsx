@@ -35,7 +35,7 @@ export function Goal({
 }: {
   value: string;
   change: (goal: string) => void;
-  submit: (text: string) => void;
+  submit: (text: string, idea?: IndustryIdea) => void;
   busy: boolean;
 }) {
   const [profile, setProfile] = useState(savedCompany);
@@ -146,9 +146,10 @@ export function Goal({
         ) : (
           <>
             <h2>Which market should we investigate?</h2>
+            <span>{profile?.description}</span>
             <small>
-              Ideas based on your company, not verified demand. Choose one to
-              build a workflow.
+              Based on {profile?.site || "your company description"}. These are
+              hypotheses, not search results. Choose one to review the searches.
             </small>
             {ideas.map((idea) => (
               <button
@@ -160,19 +161,28 @@ export function Goal({
                   submit(
                     "Find " +
                       idea.industry +
-                      " where " +
-                      idea.workflow +
+                      ". Investigate the " +
+                      idea.jobTitle +
+                      " role: " +
+                      idea.task +
                       ". Check for " +
-                      idea.against +
-                      " as contrary evidence.",
+                      idea.existingSolution +
+                      " as an alternative.",
+                    idea,
                   );
                 }}
               >
                 <span>
                   <strong>{idea.industry}</strong>
-                  <span>{idea.workflow}</span>
-                  <span>{idea.why}</span>
-                  <small>Check against: {idea.against}</small>
+                  <span>
+                    {idea.jobTitle} · {idea.task}
+                  </span>
+                  {ideas.filter((other) => other.why === idea.why).length ===
+                    1 && <span>{idea.why}</span>}
+                  <small>
+                    Look on {idea.source} pages for “{idea.clue}”.
+                  </small>
+                  <small>May already be solved: {idea.existingSolution}</small>
                 </span>
                 <ArrowRight size={16} />
               </button>
@@ -204,7 +214,11 @@ export function Goal({
       <span className="line eyebrow">
         <Workflow size={15} /> Eve / Workflow builder
       </span>
-      <label htmlFor="goal">What should we research?</label>
+      <label htmlFor="goal">
+        {profile
+          ? "What should we research?"
+          : "Your company website or research goal"}
+      </label>
       <textarea
         id="goal"
         value={value}

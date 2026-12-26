@@ -8,6 +8,8 @@ import { ingest, interrupt, wakeIngest } from "../../../lib/ingest/worker";
 import { guarded } from "../guard";
 import {
   buildWorkflow,
+  industryIdea,
+  planIndustry,
   suggestIndustries,
   validateWorkflow,
 } from "../../../lib/agents/source-planner/workflow";
@@ -21,6 +23,7 @@ const request = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("industries"), company: z.string().max(500) }),
   z.strictObject({
     op: z.literal("propose"),
+    idea: industryIdea.optional(),
     company: z.string().max(500).optional(),
     goal: z
       .string()
@@ -68,7 +71,11 @@ export async function POST(req: Request) {
     if (q.op === "industries")
       return Response.json(await suggestIndustries(q.company));
     if (q.op === "propose")
-      return Response.json(await buildWorkflow(q.goal, undefined, q.company));
+      return Response.json(
+        q.idea
+          ? await planIndustry(q.idea)
+          : await buildWorkflow(q.goal, undefined, q.company),
+      );
     if ("config" in q) validateWorkflow(q.config);
     const s = ingest();
     switch (q.op) {
