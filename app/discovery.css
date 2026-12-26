@@ -1525,6 +1525,50 @@ td button {
 .eve-panel {
   order: 2;
 }
+.goal-entry {
+  overflow: auto;
+  padding: 16px;
+  background: radial-gradient(var(--dot) 1px, transparent 1px) center/19px 19px
+    var(--paper);
+}
+.goal-entry .eve-panel {
+  flex: none;
+  width: min(100%, 580px);
+  margin: auto;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: 0 8px 32px #00000008;
+}
+.goal-entry .eve {
+  height: auto;
+  min-height: 0;
+}
+.goal-entry .eve-heading {
+  flex-wrap: wrap;
+}
+.goal-entry .planner-status {
+  overflow-wrap: anywhere;
+  margin-left: auto;
+}
+.goal-entry .thread {
+  flex: auto;
+  min-height: 0;
+  max-height: 42dvh;
+}
+.goal-entry .template-link {
+  align-self: center;
+  margin-bottom: 12px;
+}
+.goal-entry .prompt button.primary {
+  width: auto;
+  padding: 6px 12px;
+  border-radius: 9px;
+  margin-left: auto;
+}
+.goal-entry .suggestions button {
+  white-space: normal;
+}
 .inspector-title,
 .inspector-save {
   flex: none;

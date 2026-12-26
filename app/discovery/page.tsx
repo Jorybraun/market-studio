@@ -641,7 +641,7 @@ export default function Studio() {
                 <small>Opening workspace…</small>
               ) : menu ? (
                 <div className="form">
-                  <a className="chooser" href="/ingest">
+                  <a className="chooser" href="/ingest?new">
                     <Search size={18} />
                     <span>
                       Build with Eve

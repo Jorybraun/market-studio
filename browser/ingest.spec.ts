@@ -15,6 +15,8 @@ test.use({ screenshot: "off" });
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
+const openTemplate = (page: Page) =>
+  button(page, "Open blank template").click();
 const history = (page: Page) => page.getByLabel("Plans and run history");
 
 async function newSearch(page: Page, name: string) {
@@ -758,7 +760,17 @@ test("one goal builds editable cards and requires approval before packet review"
     await input.fill(
       "Find UK freight forwarders who manually process customs documents",
     );
-    await button(page, "Send message").click();
+    await expect(page.locator(".study-canvas")).toHaveCount(0);
+    await expect(page.locator(".planner-status")).toContainText(
+      "Local rules · no model",
+    );
+    await button(page, "Draft with local rules").click();
+    await expect(page.locator(".planner-status")).toContainText(
+      "Drafted by Local rules · no model",
+    );
+    await expect(page.locator("#goal")).toHaveCount(0);
+    await expect(page.getByText(/No sources run/)).toBeVisible();
+    await page.screenshot({ path: info.outputPath("local-draft.png") });
     await button(page, "Review sources").click({ timeout: 55000 });
     await expect(button(page, "Save workflow")).toBeVisible();
     await expect(page.getByText("M&A target research")).toHaveCount(0);
@@ -924,6 +936,15 @@ test("a company website needs approval and an edited profile guides the workflow
     await page.route("**/api/ingest", async (route) => {
       const data = route.request().postDataJSON();
       ops.push(data.op);
+      if (data.op === "index")
+        return route.fulfill({
+          json: {
+            versions: [],
+            runs: [],
+            fixture: true,
+            planner: { kind: "managed-agent-v1", model: "fixture" },
+          },
+        });
       if (data.op === "propose") prompts.push(data);
       if (data.op === "industries" && !process.env.STUDIO_PLANNER_GGUF)
         return route.fulfill({
@@ -1004,6 +1025,93 @@ test("a company website needs approval and an edited profile guides the workflow
   }
 });
 
+test("Build with Eve waits through clarification and failure before showing a draft", async ({
+  page,
+}, info) => {
+  const model = "openai/gpt-6-luna";
+  const requests: string[] = [];
+  const goal = "Find freight firms that check customs forms by hand";
+  await page.route("**/api/ingest", (route) => {
+    const req = route.request().postDataJSON();
+    requests.push(req.op);
+    if (req.op === "index")
+      return route.fulfill({
+        json: {
+          versions: [],
+          runs: [],
+          fixture: false,
+          planner: { kind: "vercel-ai-gateway", model },
+        },
+      });
+    if (req.op !== "converse" || !req.fresh) return route.abort();
+    if (req.message === goal)
+      return route.fulfill({ json: { reply: "Which country?", actions: [] } });
+    if (requests.length === 3)
+      return route.fulfill({
+        status: 400,
+        json: {
+          error: "The planning agent could not finish. Retry or edit the goal.",
+        },
+      });
+    const draft = initialPlan();
+    draft.name = "Freight research";
+    draft.brief.question = goal + " in the UK";
+    draft.brief.planner = "vercel-ai-gateway";
+    draft.brief.plannerModel = model;
+    draft.stages = defaultGtmStages();
+    return route.fulfill({
+      json: { draft, reply: "Review the draft.", actions: [] },
+    });
+  });
+  await page.goto("/ingest?new");
+  const input = page.locator("#goal");
+  const canvas = page.locator(".study-canvas");
+  await expect(input).toBeEditable();
+  await expect(canvas).toHaveCount(0);
+  await expect(button(page, "Test flow")).toBeHidden();
+  await expect(page.locator(".planner-status")).toContainText("Configured");
+  await input.fill(goal);
+  expect(requests).toEqual(["index"]);
+  await input.press("Enter");
+  await expect(page.getByText("Which country?")).toBeVisible();
+  await expect(canvas).toHaveCount(0);
+  await input.fill("UK");
+  await input.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("No draft created");
+  await expect(input).toHaveValue("UK");
+  await expect(canvas).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("failed-draft.png") });
+  await input.press("Enter");
+  await expect(canvas).toBeVisible();
+  await expect(page.locator(".planner-status")).toContainText(
+    "Drafted by Vercel AI Gateway · " + model,
+  );
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(requests).toEqual(["index", "converse", "converse", "converse"]);
+});
+
+test("an unavailable planner offers manual editing without claiming a generated workflow", async ({
+  page,
+}) => {
+  await page.route("**/api/ingest", (route) =>
+    route.fulfill({
+      json: {
+        versions: [],
+        runs: [],
+        fixture: false,
+        planner: { kind: "unavailable" },
+      },
+    }),
+  );
+  await page.goto("/ingest?new");
+  await expect(page.getByText(/Eve is unavailable/)).toBeVisible();
+  await expect(page.locator("#goal")).toHaveCount(0);
+  await openTemplate(page);
+  await expect(page.locator(".planner-status")).toHaveText("Blank template");
+  await page.locator('[data-id="market"]').click();
+  await expect(page.getByLabel("Market question")).toBeEditable();
+});
+
 test("Eve and the source card share a Gateway choice, separate from draft history", async ({
   page,
 }, info) => {
@@ -1047,6 +1155,7 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
   const planner = page.locator('.react-flow__node[data-id="source-planner"]');
   await expect(planner).toHaveCount(0);
   await model.selectOption(sol);
+  await openTemplate(page);
   await button(page, "Review workflow").click();
   await button(page, "Ask Eve").click();
   await expect(model).toHaveValue(sol);
@@ -1115,7 +1224,7 @@ test("rejected goal stays editable without saving or starting a search", async (
   await page.goto("/ingest?new");
   const input = page.getByLabel("Your company website or research goal");
   await input.fill("Get personal emails for company directors");
-  await button(page, "Send message").click();
+  await button(page, "Draft with local rules").click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText(
     "public company activities",
   );
@@ -1123,7 +1232,7 @@ test("rejected goal stays editable without saving or starting a search", async (
   await expect(button(page, "Run approved sources")).toHaveCount(0);
 });
 
-test("new workflow opens on the live canvas with editable sources, handoffs and zero-network dry run", async ({
+test("the blank template opens on the live canvas with editable sources, handoffs and zero-network dry run", async ({
   page,
 }) => {
   const ops: string[] = [];
@@ -1132,6 +1241,8 @@ test("new workflow opens on the live canvas with editable sources, handoffs and 
       ops.push(r.postDataJSON().op);
   });
   await page.goto("/ingest?new");
+  await openTemplate(page);
+  await expect(page.locator(".planner-status")).toHaveText("Blank template");
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
   await expect(page.locator(".react-flow__edge")).toHaveCount(3);
   await expect(page.getByText("MarketSpec")).toBeVisible();
@@ -1173,6 +1284,7 @@ test("dragging a GTM card to the canvas edge keeps the viewport, drawer and othe
 }, info) => {
   await page.setViewportSize({ width: 1024, height: 803 });
   await page.goto("/ingest?new");
+  await openTemplate(page);
   const flow = page.locator(".study-canvas .react-flow");
   const market = flow.locator('[data-id="market"]');
   const search = flow.locator('[data-id="search1"]');
@@ -1227,6 +1339,11 @@ test("narrow workflow keeps card actions and the ordered steps accessible", asyn
 }, info) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/ingest?new");
+  await expect(page.locator("#goal")).toBeInViewport();
+  await expect(page.locator(".ordered")).toHaveCount(0);
+  await expect(button(page, "Open blank template")).toBeInViewport();
+  await page.screenshot({ path: info.outputPath("mobile-entry.png") });
+  await openTemplate(page);
   await expect(page.locator("#goal")).toBeVisible();
   await expect(page.locator(".workflow-viewport")).toBeHidden();
   await expect(page.locator(".ordered button")).toHaveCount(4);
@@ -1247,6 +1364,7 @@ test("keyboard focus brings a panned-away card back without dragging", async ({
   page,
 }) => {
   await page.goto("/ingest?new");
+  await openTemplate(page);
   const flow = page.locator(".workflow-viewport");
   const market = flow.locator('[data-id="market"]');
   await expect(page.getByText("MarketSpec")).toBeVisible();
@@ -1264,6 +1382,7 @@ test("keyboard focus brings a panned-away card back without dragging", async ({
 
 test("box-selected cards move together before release", async ({ page }) => {
   await page.goto("/ingest?new");
+  await openTemplate(page);
   const nodes = page.locator(".workflow-viewport .react-flow__node");
   await expect(page.getByText("MarketSpec")).toBeVisible();
   const first = nodes.nth(0);
@@ -1303,7 +1422,12 @@ test("a URL reply goes to Eve instead of reading the seller website", async ({
     ops.push(req.op);
     if (req.op === "index")
       return route.fulfill({
-        json: { versions: [], runs: [], fixture: false },
+        json: {
+          versions: [],
+          runs: [],
+          fixture: false,
+          planner: { kind: "managed-agent-v1", model: "fixture" },
+        },
       });
     if (req.op !== "converse") return route.abort();
     return route.fulfill({
@@ -1401,6 +1525,7 @@ test("Eve asks, edits the shared canvas, opens a card and undoes without losing 
     await page.locator("#goal").press("Enter");
   };
   await expect(button(page, "Edit company")).toBeVisible();
+  await openTemplate(page);
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
   await page.screenshot({ path: info.outputPath("home.png") });
   await page.locator('[data-id="market"]').click();

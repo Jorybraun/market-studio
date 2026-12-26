@@ -43,7 +43,6 @@ import {
   distinctClues,
   draftOrigin,
   dryRunFlow,
-  plannerLabel,
   nodeContract,
   removeGtmStage,
   removeSourceStep,
@@ -142,6 +141,7 @@ function validated(draft: Plan) {
 export default function DataIngestion() {
   const [dark, setDark] = useState(false);
   const [mode, setMode] = useState<"goal" | "graph" | "manual">("goal");
+  const [templateOpen, setTemplateOpen] = useState(false);
   const [goal, setGoal] = useState<{ text: string; model?: string }>({
     text: "",
   });
@@ -253,6 +253,7 @@ export default function DataIngestion() {
   }
   function load(next?: IngestVersion, id = 0) {
     edit(next?.config ?? marketSearch());
+    setTemplateOpen(false);
     setMode(
       !next
         ? "goal"
@@ -275,9 +276,17 @@ export default function DataIngestion() {
     index.planner?.kind === "vercel-ai-gateway"
       ? index.planner.model
       : undefined;
-  const plannerStatus = !config.brief.planner
-    ? "Eve · " + plannerLabel(index.planner, plannerModel)
-    : "Drafted by " + draftOrigin(config.brief);
+  const fresh = JSON.stringify(config) === JSON.stringify(marketSearch());
+  const starting = mode === "goal" && fresh && !templateOpen && !node;
+  const canPrompt =
+    !!index.planner &&
+    index.planner.kind !== "unavailable" &&
+    (fresh || index.planner?.kind !== "local-rules-v1");
+  const plannerStatus = config.brief.planner
+    ? "Drafted by " + draftOrigin(config.brief)
+    : fresh
+      ? "Blank template"
+      : "Edited template";
 
   function openCard(id: string) {
     setTesting(id === "test");
@@ -287,7 +296,6 @@ export default function DataIngestion() {
 
   function send(text: string, idea?: IndustryIdea) {
     if (busy) return;
-    const fresh = JSON.stringify(config) === JSON.stringify(marketSearch());
     const user: ChatMessage = { role: "user", text };
     setDrafting(true);
     setMessages([...messages, user]);
@@ -345,7 +353,7 @@ export default function DataIngestion() {
           select(result.focus);
         }
         const receipt = [
-          ...(draft ? ["Drafted " + draft.name] : []),
+          ...(draft ? ["Drafted " + draft.name + " · No sources run"] : []),
           ...result.changes,
         ].join(" · ");
         setMessages([
@@ -371,6 +379,8 @@ export default function DataIngestion() {
         else if (turn.actions.at(-1)?.action === "open") openCard(result.focus);
       } catch (e) {
         setMessages(messages);
+        if (starting && e instanceof Error)
+          throw Error("No draft created. " + e.message);
         throw e;
       } finally {
         setDrafting(false);
@@ -610,19 +620,21 @@ export default function DataIngestion() {
                 <SlidersHorizontal size={14} />
                 Set up manually
               </button>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  download(
-                    (config.name || "workflow")
-                      .toLowerCase()
-                      .replace(/[^a-z0-9]+/g, "-") + ".json",
-                    config,
-                  )
-                }
-              >
-                <Code2 size={14} /> Export JSON
-              </button>
+              {!starting && (
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    download(
+                      (config.name || "workflow")
+                        .toLowerCase()
+                        .replace(/[^a-z0-9]+/g, "-") + ".json",
+                      config,
+                    )
+                  }
+                >
+                  <Code2 size={14} /> Export JSON
+                </button>
+              )}
             </>
           )}
         </div>
@@ -634,10 +646,13 @@ export default function DataIngestion() {
         </div>
       )}
       <>
-        <div className="line wrap runbar">
+        <div
+          hidden={starting}
+          className={starting ? undefined : "line wrap runbar"}
+        >
           <strong>{config.name || "Untitled workflow"}</strong>
           <span className="pill">
-            {dirty ? "Draft" : "v" + config.revision}
+            {dirty ? (fresh ? "Template" : "Draft") : "v" + config.revision}
           </span>
           {run ? (
             <>
@@ -693,9 +708,11 @@ export default function DataIngestion() {
             </>
           ) : mode === "graph" || mode === "goal" ? (
             <>
-              <small className="planner-status" title={plannerStatus}>
-                {plannerStatus}
-              </small>
+              {!starting && (
+                <small className="planner-status" title={plannerStatus}>
+                  {plannerStatus}
+                </small>
+              )}
               <div className="line push workflow-actions">
                 {mode === "graph" && !node && !testing && !dirty && (
                   <>
@@ -735,7 +752,11 @@ export default function DataIngestion() {
                     setMode(mode === "goal" ? "graph" : "goal");
                   }}
                 >
-                  {mode === "goal" ? "Review workflow" : "Ask Eve"}
+                  {mode === "goal"
+                    ? "Review workflow"
+                    : canPrompt
+                      ? "Ask Eve"
+                      : "Draft details"}
                 </button>
               </div>
             </>
@@ -785,56 +806,75 @@ export default function DataIngestion() {
             retryable={retryable.map((b) => b.source)}
           />
         ) : mode === "graph" || mode === "goal" ? (
-          <div className="work">
-            <WorkflowGraph
-              config={config}
-              selection={node}
-              dirty={dirty}
-              drafting={busy}
-              select={(id) => {
-                if (busy) return;
-                setTesting(false);
-                select(id);
-              }}
-              onGenerate={() => {
-                if (mode === "goal") {
-                  const field =
-                    document.querySelector<HTMLTextAreaElement>("#goal");
-                  field?.focus();
+          <div className={starting ? "work goal-entry" : "work"}>
+            {!starting && (
+              <WorkflowGraph
+                config={config}
+                selection={node}
+                dirty={dirty}
+                drafting={busy}
+                select={(id) => {
+                  if (busy) return;
+                  setTesting(false);
+                  select(id);
+                }}
+                onGenerate={
+                  !canPrompt
+                    ? undefined
+                    : () => {
+                        if (mode === "goal") {
+                          const field =
+                            document.querySelector<HTMLTextAreaElement>(
+                              "#goal",
+                            );
+                          field?.focus();
 
-                  return;
+                          return;
+                        }
+                        setTesting(false);
+                        setAllowed([]);
+                        setMode("goal");
+                      }
                 }
-                setTesting(false);
-                setAllowed([]);
-                setMode("goal");
-              }}
-              onAddSource={(kind) => {
-                try {
-                  const next = addSourceStep(config, kind);
-                  edit(next.plan);
+                onAddSource={(kind) => {
+                  try {
+                    const next = addSourceStep(config, kind);
+                    edit(next.plan);
+                    setTesting(false);
+                    select(next.nodeId);
+                  } catch (e) {
+                    setError(
+                      e instanceof Error ? e.message : "Could not add source.",
+                    );
+                  }
+                }}
+                onAddStage={(id) => {
+                  const next = addGtmStage(config, id);
+                  if (id === "source-planner" && !plannerCard && goal.model) {
+                    edit(updateGtmStage(next.plan, id, { model: goal.model }));
+                    setGoal({ text: goal.text });
+                  } else edit(next.plan);
                   setTesting(false);
                   select(next.nodeId);
-                } catch (e) {
-                  setError(
-                    e instanceof Error ? e.message : "Could not add source.",
-                  );
-                }
-              }}
-              onAddStage={(id) => {
-                const next = addGtmStage(config, id);
-                if (id === "source-planner" && !plannerCard && goal.model) {
-                  edit(updateGtmStage(next.plan, id, { model: goal.model }));
-                  setGoal({ text: goal.text });
-                } else edit(next.plan);
-                setTesting(false);
-                select(next.nodeId);
-              }}
-              offsets={offsets}
-              setOffsets={setOffsets}
-            />
+                }}
+                offsets={offsets}
+                setOffsets={setOffsets}
+              />
+            )}
             {mode === "goal" && (
               <aside className="study-review eve-panel" aria-label="Eve chat">
                 <Goal
+                  runtime={index.planner}
+                  canPrompt={canPrompt}
+                  fresh={fresh}
+                  startManually={
+                    starting
+                      ? () => {
+                          setError("");
+                          setTemplateOpen(true);
+                        }
+                      : undefined
+                  }
                   gateway={
                     gatewayModel
                       ? {
