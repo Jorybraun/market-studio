@@ -203,6 +203,8 @@ export default function DataIngestion() {
     return next;
   }
   function edit(next: Plan) {
+    if (next.brief.question !== config.brief.question)
+      setGoal({ ...goal, text: next.brief.question });
     setConfig(next);
     setAllowed([]);
     setPreview(undefined);
@@ -236,7 +238,7 @@ export default function DataIngestion() {
     model = plannerModel,
   ) {
     setDrafting(true);
-    setGoal({ text, model });
+    setGoal({ text, model: plannerCard ? undefined : model });
     action(async () => {
       try {
         const proposal = plan.parse(
@@ -544,7 +546,6 @@ export default function DataIngestion() {
                   onClick={() => {
                     setTesting(false);
                     select("");
-                    setGoal({ text: config.brief.question });
                     setAllowed([]);
                     setMode(mode === "goal" ? "graph" : "goal");
                   }}
@@ -640,7 +641,10 @@ export default function DataIngestion() {
               }}
               onAddStage={(id) => {
                 const next = addGtmStage(config, id);
-                edit(next.plan);
+                if (id === "source-planner" && !plannerCard && goal.model) {
+                  edit(updateGtmStage(next.plan, id, { model: goal.model }));
+                  setGoal({ text: goal.text });
+                } else edit(next.plan);
                 setTesting(false);
                 setMode("graph");
                 select(next.nodeId);

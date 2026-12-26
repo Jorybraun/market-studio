@@ -982,6 +982,9 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
   const planner = page.locator('.react-flow__node[data-id="source-planner"]');
   await expect(planner).toHaveCount(0);
   await model.selectOption(sol);
+  await button(page, "Review workflow").click();
+  await button(page, "Ask Eve").click();
+  await expect(model).toHaveValue(sol);
   await model.selectOption("");
   await expect(planner).toHaveCount(0);
   await button(page, "Describe my company").click();
@@ -994,6 +997,13 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
   );
   await button(page, "Save & suggest industries").click();
   await expect(model).toHaveValue(sol);
+  await button(page, "Add card").click();
+  await button(page, "Source planner").click();
+  await expect(model).toHaveValue(sol);
+  await button(page, "Ask Eve").click();
+  await expect(page.locator("#goal")).toHaveValue(
+    "Find fictional UK banks reviewing company documents",
+  );
   await button(page, "Build workflow").click();
   await expect(status).toContainText("Drafted by Vercel AI Gateway · " + sol);
   await page.locator('.react-flow__node[data-id="source-planner"]').click();
