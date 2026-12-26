@@ -179,6 +179,11 @@ export default function Review({ run, site }: { run: number; site: string }) {
                         : "Insufficient evidence"}
                   </h2>
                   <p>{packet.nextCheck}</p>
+                  {packet.reviewQuestion && (
+                    <p>
+                      <b>Review question</b> · {packet.reviewQuestion}
+                    </p>
+                  )}
                   <span>
                     Saved text checked · Claims not independently verified
                   </span>

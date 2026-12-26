@@ -5,9 +5,21 @@ import { fixtureOrigin, Skip } from "../../../lib/ingest/net";
 import { plan } from "../../../lib/ingest/plan";
 import { ingest, interrupt, wakeIngest } from "../../../lib/ingest/worker";
 import { guarded } from "../guard";
+import {
+  buildWorkflow,
+  validateWorkflow,
+} from "../../../lib/agents/source-planner/workflow";
 const id = z.int().positive(),
   allowed = z.array(z.string().max(40)).max(8);
 const request = z.discriminatedUnion("op", [
+  z.strictObject({
+    op: z.literal("propose"),
+    goal: z
+      .string()
+      .trim()
+      .min(6, "Describe the companies and activity to research.")
+      .max(500),
+  }),
   z.strictObject({ op: z.literal("index") }),
   z.strictObject({
     op: z.literal("save"),
@@ -42,8 +54,10 @@ export async function POST(req: Request) {
   try {
     const parsed = request.safeParse(await req.json());
     if (!parsed.success) throw Error(parsed.error.issues[0].message);
-    const q = parsed.data,
-      s = ingest();
+    const q = parsed.data;
+    if (q.op === "propose") return Response.json(await buildWorkflow(q.goal));
+    if ("config" in q) validateWorkflow(q.config);
+    const s = ingest();
     switch (q.op) {
       case "index":
         wakeIngest();

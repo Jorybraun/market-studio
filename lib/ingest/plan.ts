@@ -110,6 +110,8 @@ export const plan = z.strictObject({
     geography: z.enum(["GB", "any"]),
     clues: z.array(phrase).min(1, "Add at least one clue").max(12),
     against: z.array(phrase).max(12),
+    reviewQuestion: z.string().trim().min(3).max(300).optional(),
+    planner: z.enum(["local-model-v1", "local-rules-v1"]).optional(),
   }),
   sources: z
     .array(z.discriminatedUnion("kind", [search, website, registry, monid]))

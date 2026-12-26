@@ -1,4 +1,5 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useState, useEffect, useEffectEvent, useRef } from "react";
 import {
   Plus,
@@ -30,6 +31,7 @@ import {
 import type { Run, Version, Preview, Event } from "../lib/store";
 import { api, download } from "./client";
 import { Flow, Editor } from "./flow";
+import { Goal } from "./components/research/Goal";
 import { Sheet } from "./results";
 type Index = { versions: Version[]; runs: Run[]; connected: boolean };
 const blank: Index = { versions: [], runs: [], connected: false };
@@ -37,6 +39,8 @@ const live = (r?: Run) => r && ["running", "stepping"].includes(r.status);
 const open = (r?: Run) =>
   live(r) || r?.status === "paused" || r?.status === "blocked";
 export default function Studio() {
+  const router = useRouter();
+  const [goal, setGoal] = useState("");
   const [index, setIndex] = useState(blank),
     [ready, setReady] = useState(false),
     [busy, setBusy] = useState(false);
@@ -459,6 +463,7 @@ export default function Studio() {
         <strong>Market Studio</strong>
         <span className="slash">/</span>
         <span className="workspace">Local workspace</span>
+        {hasCard && !open(r) && <a href="/ingest?new">Build with Eve</a>}
         <select
           className="push"
           disabled={busy || !!open(r)}
@@ -486,97 +491,99 @@ export default function Studio() {
           {dark ? <Sun size={16} /> : <Moon size={16} />}
         </button>
       </header>
-      <div className="line wrap runbar">
-        <strong>{hasCard ? d.name : "New workflow"}</strong>
-        {hasCard && (
-          <span className="pill">
-            {dirty ? "Draft" : "v" + saved?.revision}
-          </span>
-        )}
-        <div className="line history">
-          <History size={14} />
-          <select
-            aria-label="Run history"
-            value={runId}
-            disabled={busy || !!open(r)}
-            onChange={(e) => {
-              const run = index.runs.find((j) => j.id === +e.target.value)!;
-              load(
-                index.versions.find((v) => v.id === run.version),
-                run.id,
-              );
-              showTrace(true);
-            }}
-          >
-            <option value={0} disabled>
-              Run history
-            </option>
-            {index.runs.map((j) => (
-              <option key={j.id} value={j.id}>
-                #{j.id} · {j.name} · {j.status}
-              </option>
-            ))}
-          </select>
-        </div>
-        {hasCard && (
-          <>
-            <span className="push micro scope">GB · {m.sic.length} SIC</span>
-            <button
-              disabled={locked || needsInput}
-              onClick={() =>
-                action(async () => {
-                  sample(
-                    await api<Preview>("preview", {
-                      config: d,
-                      reuse: reuse || undefined,
-                      text: csv,
-                      grant,
-                    }),
-                  );
-                  showTrace(false);
-                  showDrawer(true);
-                })
-              }
+      {hasCard && (
+        <div className="line wrap runbar">
+          <strong>{hasCard ? d.name : "New workflow"}</strong>
+          {hasCard && (
+            <span className="pill">
+              {dirty ? "Draft" : "v" + saved?.revision}
+            </span>
+          )}
+          <div className="line history">
+            <History size={14} />
+            <select
+              aria-label="Run history"
+              value={runId}
+              disabled={busy || !!open(r)}
+              onChange={(e) => {
+                const run = index.runs.find((j) => j.id === +e.target.value)!;
+                load(
+                  index.versions.find((v) => v.id === run.version),
+                  run.id,
+                );
+                showTrace(true);
+              }}
             >
-              <Search size={14} />
-              Preview
-            </button>
-            <button disabled={runDisabled} onClick={() => start(true)}>
-              <StepForward size={14} />
-              Step
-            </button>
-            {live(r) ? (
-              <button disabled={busy} onClick={() => control("pause")}>
-                <Pause size={14} />
-                Pause
-              </button>
-            ) : (
+              <option value={0} disabled>
+                Run history
+              </option>
+              {index.runs.map((j) => (
+                <option key={j.id} value={j.id}>
+                  #{j.id} · {j.name} · {j.status}
+                </option>
+              ))}
+            </select>
+          </div>
+          {hasCard && (
+            <>
+              <span className="push micro scope">GB · {m.sic.length} SIC</span>
               <button
-                className="primary"
-                disabled={
-                  r?.status === "blocked" ? busy || !grant : runDisabled
-                }
+                disabled={locked || needsInput}
                 onClick={() =>
-                  r?.status === "blocked" ? control("retry") : start(false)
+                  action(async () => {
+                    sample(
+                      await api<Preview>("preview", {
+                        config: d,
+                        reuse: reuse || undefined,
+                        text: csv,
+                        grant,
+                      }),
+                    );
+                    showTrace(false);
+                    showDrawer(true);
+                  })
                 }
               >
-                <Play size={13} />
-                {r?.status === "paused"
-                  ? "Resume"
-                  : r?.status === "blocked"
-                    ? "Retry"
-                    : "Run"}
+                <Search size={14} />
+                Preview
               </button>
-            )}
-            {open(r) && (
-              <button disabled={busy} onClick={() => control("stop")}>
-                <Square size={13} />
-                Stop
+              <button disabled={runDisabled} onClick={() => start(true)}>
+                <StepForward size={14} />
+                Step
               </button>
-            )}
-          </>
-        )}
-      </div>
+              {live(r) ? (
+                <button disabled={busy} onClick={() => control("pause")}>
+                  <Pause size={14} />
+                  Pause
+                </button>
+              ) : (
+                <button
+                  className="primary"
+                  disabled={
+                    r?.status === "blocked" ? busy || !grant : runDisabled
+                  }
+                  onClick={() =>
+                    r?.status === "blocked" ? control("retry") : start(false)
+                  }
+                >
+                  <Play size={13} />
+                  {r?.status === "paused"
+                    ? "Resume"
+                    : r?.status === "blocked"
+                      ? "Retry"
+                      : "Run"}
+                </button>
+              )}
+              {open(r) && (
+                <button disabled={busy} onClick={() => control("stop")}>
+                  <Square size={13} />
+                  Stop
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
       {error && (
         <div role="alert">
           {error}
@@ -594,8 +601,8 @@ export default function Studio() {
                   <a className="chooser" href="/ingest">
                     <Search size={18} />
                     <span>
-                      Data ingestion
-                      <small>Market problem → live evidence → companies</small>
+                      Build with Eve
+                      <small>Research goal → workflow → packet</small>
                     </span>
                     <ChevronRight size={15} />
                   </a>
@@ -616,11 +623,22 @@ export default function Studio() {
                 </div>
               ) : (
                 <>
-                  <button className="primary" onClick={() => showMenu(true)}>
-                    <Plus size={16} />
-                    Add card
-                  </button>
-                  <small>Start with a market, not a lead.</small>
+                  <Goal
+                    value={goal}
+                    change={setGoal}
+                    busy={busy}
+                    submit={() => {
+                      sessionStorage.setItem("studio:goal", goal);
+                      router.push("/ingest?new");
+                    }}
+                  />
+                  <div className="line">
+                    <a href="/ingest">Research history</a>
+                    <button onClick={() => showMenu(true)}>
+                      <Plus size={16} />
+                      Add card
+                    </button>
+                  </div>
                 </>
               )}
             </section>
@@ -802,46 +820,48 @@ export default function Studio() {
           </aside>
         )}
       </div>
-      <footer className="line">
-        <button
-          disabled={!events.length || !!open(r)}
-          onClick={() => {
-            showTrace(true);
-            showDrawer(true);
-            setSeek(seek === null || seek === events.length - 1 ? 0 : seek);
-            play(!playing);
-          }}
-        >
-          {playing ? <Pause size={13} /> : <Play size={13} />}
-          {playing ? "Pause replay" : "Replay"}
-        </button>
-        <input
-          type="range"
-          aria-label="Replay timeline"
-          disabled={!events.length || !!open(r)}
-          min={0}
-          max={Math.max(0, events.length - 1)}
-          value={seek ?? Math.max(0, events.length - 1)}
-          onChange={(e) => {
-            showTrace(true);
-            showDrawer(true);
-            setSeek(+e.target.value);
-            play(false);
-          }}
-        />
-        {seek !== null ? (
+      {hasCard && (
+        <footer className="line">
           <button
+            disabled={!events.length || !!open(r)}
             onClick={() => {
-              setSeek(null);
-              play(false);
+              showTrace(true);
+              showDrawer(true);
+              setSeek(seek === null || seek === events.length - 1 ? 0 : seek);
+              play(!playing);
             }}
           >
-            Exit replay
+            {playing ? <Pause size={13} /> : <Play size={13} />}
+            {playing ? "Pause replay" : "Replay"}
           </button>
-        ) : (
-          <small>{events.length} events</small>
-        )}
-      </footer>
+          <input
+            type="range"
+            aria-label="Replay timeline"
+            disabled={!events.length || !!open(r)}
+            min={0}
+            max={Math.max(0, events.length - 1)}
+            value={seek ?? Math.max(0, events.length - 1)}
+            onChange={(e) => {
+              showTrace(true);
+              showDrawer(true);
+              setSeek(+e.target.value);
+              play(false);
+            }}
+          />
+          {seek !== null ? (
+            <button
+              onClick={() => {
+                setSeek(null);
+                play(false);
+              }}
+            >
+              Exit replay
+            </button>
+          ) : (
+            <small>{events.length} events</small>
+          )}
+        </footer>
+      )}
       {sheet && r && (
         <Sheet
           key={r.id}
