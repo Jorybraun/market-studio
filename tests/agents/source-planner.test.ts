@@ -433,6 +433,7 @@ test("suggest industries from the offering without creating sources or grants", 
     industry,
     workflow: "check incoming documents",
     why: "Automation could flag missing forms.",
+    against: "automated document validation",
   }));
   const generate = vi.fn(async () => ({ ideas }));
   const suggestions = await suggestIndustries(company, generate);
