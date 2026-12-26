@@ -12,6 +12,7 @@ import {
 import { mentions } from "./extract";
 import { Budget, fixtureOrigin, Skip } from "./net";
 import {
+  connectors,
   plan as schema,
   type Branch,
   type Company,
@@ -235,6 +236,9 @@ export class Ingest {
       );
       this.event(run, null, "Run started", {
         version,
+        connectors: Object.fromEntries(
+          d.sources.map((s) => [s.id, connectors[s.kind].revision]),
+        ),
         problem: d.brief.question,
         allowed: d.sources
           .filter((s) => allowed.includes(s.id))
