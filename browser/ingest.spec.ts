@@ -1254,6 +1254,50 @@ test("box-selected cards move together before release", async ({ page }) => {
   expect(await second.boundingBox()).toEqual(right);
 });
 
+test("a URL reply goes to Eve instead of reading the seller website", async ({
+  page,
+}) => {
+  const url = "https://freight.example/";
+  const ops: string[] = [];
+  await page.route("**/api/ingest", (route) => {
+    const req = route.request().postDataJSON();
+    ops.push(req.op);
+    if (req.op === "index")
+      return route.fulfill({
+        json: { versions: [], runs: [], fixture: false },
+      });
+    if (req.op !== "converse") return route.abort();
+    return route.fulfill({
+      json:
+        req.message === url
+          ? {
+              reply: "Website added to plan",
+              actions: [
+                { action: "websites", target: "website1", values: [url] },
+              ],
+            }
+          : {
+              reply: "Which website?",
+              actions: [{ action: "add", target: "website", values: [] }],
+            },
+    });
+  });
+  await page.goto("/ingest?new");
+  const field = page.locator("#goal");
+  await field.fill("Add a website");
+  await field.press("Enter");
+  await expect(
+    page.getByText("Which website?", { exact: false }),
+  ).toBeVisible();
+  await field.fill(url);
+  await expect(button(page, "Read my website")).toHaveCount(0);
+  await field.press("Enter");
+  await expect(
+    page.getByText("Website added to plan", { exact: false }),
+  ).toBeVisible();
+  expect(ops).toEqual(["index", "converse", "converse"]);
+});
+
 test("Eve asks, edits the shared canvas, opens a card and undoes without losing manual queries", async ({
   page,
 }, info) => {

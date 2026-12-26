@@ -112,7 +112,8 @@ export function Goal({
   const [ideas, setIdeas] = useState<IndustryIdea[]>([]);
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
-  const address = pageAddress(value);
+  const address =
+    !messages.length && !focus && !review ? pageAddress(value) : undefined;
   const locked = busy || !!pending;
 
   async function readPage(approvedPage: string) {
