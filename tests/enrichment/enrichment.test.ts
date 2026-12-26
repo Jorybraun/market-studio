@@ -201,6 +201,25 @@ it("recovers coverage on retry while preserving the failed attempt for replay", 
   expect(replayEnrichment(input, journal, now)).toEqual([recovered]);
 });
 
+it("an empty retry does not erase unread results", async () => {
+  const input = plan(source("news"));
+  const { gateway, journal } = fixture(input, async ({ attempt }) =>
+    attempt === 1
+      ? {
+          ...page(evidence("news", { kind: "result" })),
+          status: "failed",
+          exhausted: false,
+        }
+      : page(),
+  );
+  await enrich(input, gateway);
+  const [result] = await enrich(input, gateway, journal);
+  expect(result.discovery).toHaveLength(1);
+  expect(result.coverage).toBe("limited");
+  expect(result.state).not.toBe("not observed");
+  expect(replayEnrichment(input, journal, now)).toEqual([result]);
+});
+
 it("keeps gaps from earlier committed pages after a later page recovers", async () => {
   const input = plan(source("news"));
   const { gateway, journal } = fixture(input, async ({ cursor, attempt }) => {

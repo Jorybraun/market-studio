@@ -217,10 +217,23 @@ function projectPage(
       }
     }
   }
-  // A retry supersedes the failed attempt's gaps for the same cursor.
-  const gap = [...previous, entry].some(
-    (r) => !r.retryable && (r.reviews.length || r.discovery.length),
-  );
+  // A retry clears an invalid document only when it actually recovers it.
+  const recovered = new Set<number>();
+  const gap = [...previous, entry].reverse().some((r) => {
+    if (
+      r.discovery.length ||
+      r.reviews.some(
+        (review) =>
+          !r.retryable ||
+          review.reason !== "invalid evidence" ||
+          review.documentId === null ||
+          !recovered.has(review.documentId),
+      )
+    )
+      return true;
+    for (const field of r.observations) recovered.add(field.documentId);
+    return false;
+  });
   const canContinue =
     previous.filter((r) => r.status === "open").length + 1 < source.maxPages &&
     ![...previous, entry].some((r) => r.cursor === header.next);
