@@ -238,6 +238,21 @@ it("does not mistake shipping software releases for freight", async () => {
   expect(draft?.name).toBe("enterprise software vendors");
 });
 
+it("keeps explicit UK-only buyers in the suggested niche and searches", async () => {
+  const { draft } = await converse({
+    ...request,
+    interview: true,
+    company: "We place candidates for UK-only buyers",
+    history: [{ role: "user", text: "forward deployed engineers" }],
+    message: "I don't know",
+  });
+  expect(draft?.name).toBe("UK enterprise software vendors");
+  expect(draft?.brief.geography).toBe("GB");
+  expect(draft?.sources[0]).toMatchObject({
+    queries: [expect.stringMatching(/^UK /), expect.stringMatching(/^UK /)],
+  });
+});
+
 it("interviews a first-time seller without counting uncertainty as a buyer or evidence", async () => {
   const history: { role: "user" | "assistant"; text: string }[] = [];
   const send = async (message: string) => {

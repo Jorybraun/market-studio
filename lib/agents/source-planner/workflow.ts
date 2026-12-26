@@ -712,7 +712,13 @@ async function localInterview(
   const options = signalIdeas([niche ?? "", work, offer], placements);
   const [example, trigger, clue, alternative] =
     options[revisions.filter(another).length % options.length];
-  const buyer = niche || example;
+  const ukBuyers =
+    /\b(?:UK|GB|United Kingdom|Britain)(?:[- ]only)? (?:buyers?|customers?|clients?|employers?|businesses|companies|firms?)\b/i;
+  const buyer =
+    niche ||
+    ([offer, work].some((text) => ukBuyers.test(text))
+      ? "UK " + example
+      : example);
   const goal = `Could “${trigger}” at ${buyer} increase the need for ${work}? Check for “${alternative}” before assuming a need.`;
   const draft = await buildWorkflow(
     goal + " Our offer: " + offer.slice(0, 180),
