@@ -479,6 +479,38 @@ it("retries the failed page within its read slot and retains the unread limit", 
   );
 });
 
+it("keeps the selected and queued snippets when a recovered query uses the last request", async () => {
+  const run = startSearch(["late"], 1, 2);
+  await drive(run);
+  for (let n = 0; n < 2; n++) {
+    ingest.control(run, "retry", ingest.run(run).epoch);
+    await drive(run);
+  }
+  const results = ["/first", "/second"].map((path) => ({
+    url: origin + path,
+    description: path,
+  }));
+  pages.set("late", JSON.stringify({ results }));
+  ingest.control(run, "retry", ingest.run(run).epoch);
+  await drive(run);
+  reopen();
+  expect(searchCalls).toEqual(Array(4).fill("late"));
+  expect(
+    ingest.documents(run).map(({ id }) => ingest.detail(id)),
+  ).toMatchObject(
+    results.map(({ url, description }) => ({
+      url,
+      kind: "result",
+      text: description,
+      receipt: { unread: "Request limit reached" },
+    })),
+  );
+  expect(ingest.branches(run)[0].state).toMatchObject({
+    results: [],
+    status: "limited",
+  });
+});
+
 it("bounds repeated keyless retries by the original request limit", async () => {
   const run = startSearch(["missing"], 0);
   await drive(run);

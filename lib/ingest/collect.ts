@@ -489,6 +489,7 @@ async function search(
       detail: { url: lead.url, query: lead.query, characters: text.length },
     });
   } catch (e) {
+    if (e instanceof Budget && !retryLead) state.results.unshift(lead);
     if (!(e instanceof Skip)) throw e;
     const reason = "page not read (" + e.message + ")";
     bump(state, reason);
@@ -906,11 +907,17 @@ export async function collect(
   } catch (e) {
     if (!(e instanceof Budget)) throw e;
     state.issue = "Request limit reached";
-    if (state.fetched) settle(state);
+    const documents =
+      s.kind === "search"
+        ? (state.results ?? [])
+            .splice(0)
+            .map((lead) => result(lead, state.issue))
+        : [];
+    if (state.fetched || documents.length) settle(state);
     else fail(state, state.issue);
     return {
       state,
-      documents: [],
+      documents,
       label: "Request limit reached",
       detail: { fetched: state.fetched },
     };
