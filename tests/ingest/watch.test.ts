@@ -167,6 +167,7 @@ it("requires a distinct approval for each finding; replay cannot change or dupli
 
 it.each([
   { number: "1234" },
+  { number: "nı012345" },
   { date: "2026-05-01" },
   { quote: " " },
   { url: "javascript:void(0)" },

@@ -17,7 +17,10 @@ const prompts = {
     "Verify who delivers this service and whether it is current or only a past case study.",
 };
 const event = z.strictObject({
-  number: label.toUpperCase().refine((n) => !!gbAccountId(n)),
+  number: label
+    .regex(/^[a-zA-Z0-9]{8}$/)
+    .toUpperCase()
+    .refine((n) => !!gbAccountId(n)),
   name: label.max(160),
   kind: z.enum(["mandate", "hiring", "service"]),
   date: z.iso.date().refine((d) => d <= new Date().toISOString().slice(0, 10)),
