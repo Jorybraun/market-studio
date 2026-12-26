@@ -18,21 +18,31 @@ let origin: string;
 let database: string;
 let ingest: Ingest;
 const requests: string[] = [];
+const searchCalls: string[] = [];
 const pages = new Map<string, string>();
 
 beforeEach(async () => {
   requests.length = 0;
+  searchCalls.length = 0;
   pages.clear();
   pages.set("/advisory", advisory);
   pages.set("/process", processPage);
-  const server = createServer((req, res) => {
+  const server = createServer(async (req, res) => {
     const path = req.url!;
     requests.push(path);
     if (path === "/robots.txt") {
       res.writeHead(200, { "Content-Type": "text/plain" });
       return res.end("User-agent: *\nAllow: /\nDisallow: /blocked\n");
     }
-    const body = pages.get(path);
+    let key = path;
+    if (path.startsWith("/v1/")) {
+      let json = "";
+      for await (const chunk of req) json += chunk;
+      const input = JSON.parse(json);
+      key = input.query ?? input.url;
+      searchCalls.push(key);
+    }
+    const body = pages.get(key);
     res.writeHead(body === undefined ? 503 : 200, {
       "Content-Type": path.startsWith("/v1/")
         ? "application/json"
@@ -355,29 +365,37 @@ it("ingest_rejects_replacement_of_bytes_at_a_pinned_digest", async () => {
   expect(ingest.detail(detail.id).raw).toBe(advisory);
 });
 
-it("replays the original search result alongside a successful page read", async () => {
-  const url = origin + "/advisory";
-  const query = "fixture advisory";
-  const result = { url, title: "Search title", description: "Fixture snippet" };
-  pages.set("/v1/search", JSON.stringify({ results: [result] }));
+function startSearch(queries: string[], read: number, results = 1) {
+  const version = save({
+    id: "search",
+    kind: "search",
+    queries,
+    results,
+    read,
+    account: false,
+    exclude: [],
+  });
+  return ingest.start(version, ["search"], false, crypto.randomUUID());
+}
+
+function readable(url: string) {
   pages.set(
-    "/v1/web/scrape",
+    url,
     JSON.stringify({
       url,
       metadata: { title: "Page title" },
       markdown: { success: true, data: "Fixture page text" },
     }),
   );
-  const version = save({
-    id: "search",
-    kind: "search",
-    queries: [query],
-    results: 1,
-    read: 1,
-    account: false,
-    exclude: [],
-  });
-  const run = ingest.start(version, ["search"], false, crypto.randomUUID());
+}
+
+it("replays the original search result alongside a successful page read", async () => {
+  const url = origin + "/advisory";
+  const query = "fixture advisory";
+  const result = { url, title: "Search title", description: "Fixture snippet" };
+  pages.set(query, JSON.stringify({ results: [result] }));
+  readable(url);
+  const run = startSearch([query], 1);
   await drive(run);
   reopen();
   expect(ingest.run(run).status).toBe("complete");
@@ -389,6 +407,88 @@ it("replays the original search result alongside a successful page read", async 
   expect(JSON.parse(docs[0].raw)).toMatchObject({ ...result, query });
   expect(docs[0].receipt).toEqual({ tool: "context.dev", query });
   expect(requests).toEqual(["/v1/search", "/v1/web/scrape"]);
+});
+
+it("retries only missed keyless queries and page reads after reopening", async () => {
+  const first = origin + "/first";
+  const late = origin + "/late";
+  const extra = origin + "/extra";
+  pages.set(
+    "first query",
+    JSON.stringify({
+      results: [
+        { url: first },
+        { url: late, description: "First observation" },
+      ],
+    }),
+  );
+  readable(first);
+  const run = startSearch(["first query", "late query"], 3, 2);
+  await drive(run);
+  expect(ingest.run(run).status).toBe("partial");
+  expect(searchCalls).toEqual(["first query", "late query", first, late]);
+  const before = ingest.documents(run);
+  expect(before).toHaveLength(3);
+  reopen();
+  pages.set(
+    "late query",
+    JSON.stringify({ results: [{ url: first }, { url: extra }] }),
+  );
+  readable(late);
+  readable(extra);
+  ingest.control(run, "retry", ingest.run(run).epoch);
+  reopen();
+  await drive(run);
+  expect(searchCalls.slice(4)).toEqual(["late query", late, extra]);
+  expect(ingest.run(run).status).toBe("complete");
+  expect(ingest.documents(run)).toMatchObject([
+    ...before,
+    { kind: "page", url: late },
+    { kind: "result", url: extra },
+    { kind: "page", url: extra },
+  ]);
+  expect(ingest.branches(run)[0]).toMatchObject({
+    requests: 7,
+    state: { fetched: 3, skipped: {}, done: [first, late, extra] },
+  });
+  expect(ingest.branches(run)[0].state.issue).toBeUndefined();
+});
+
+it("retries the failed page within its read slot and retains the unread limit", async () => {
+  const late = origin + "/late";
+  const unread = origin + "/unread";
+  pages.set(
+    "query",
+    JSON.stringify({ results: [{ url: late }, { url: unread }] }),
+  );
+  const run = startSearch(["query"], 1, 2);
+  await drive(run);
+  readable(late);
+  ingest.control(run, "retry", ingest.run(run).epoch);
+  await drive(run);
+  expect(searchCalls).toEqual(["query", late, late]);
+  expect(ingest.run(run).status).toBe("partial");
+  expect(ingest.branches(run)[0].state.issue).toMatch(/without reading/);
+  expect(ingest.documents(run)).toMatchObject([
+    { kind: "result", url: late },
+    { kind: "result", url: unread },
+    { kind: "page", url: late },
+  ]);
+  expect(() => ingest.control(run, "retry", ingest.run(run).epoch)).toThrow(
+    /Nothing/,
+  );
+});
+
+it("bounds repeated keyless retries by the original request limit", async () => {
+  const run = startSearch(["missing"], 0);
+  await drive(run);
+  ingest.control(run, "retry", ingest.run(run).epoch);
+  await drive(run);
+  expect(searchCalls).toEqual(["missing", "missing"]);
+  expect(ingest.branches(run)[0].requests).toBe(2);
+  expect(() => ingest.control(run, "retry", ingest.run(run).epoch)).toThrow(
+    /Nothing/,
+  );
 });
 
 it("corpus_same_url_distinct_items keeps a page alongside the original result", () => {

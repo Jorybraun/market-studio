@@ -237,6 +237,7 @@ export type Lead = {
   published: string | null;
   query: string;
 };
+type SearchMiss = { reason: string } & ({ query: string } | { lead: Lead });
 export type State = {
   status: SourceStatus;
   issue?: string;
@@ -252,6 +253,8 @@ export type State = {
   cursor: number;
   sector: number;
   results?: Lead[];
+  missedSearch?: SearchMiss[];
+  retrySearch?: SearchMiss[];
   reads?: Record<string, number>;
   remote?: { submitted: boolean; runId?: string; polls: number };
   usd?: number;

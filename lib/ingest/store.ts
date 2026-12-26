@@ -68,13 +68,19 @@ function upgradeDocumentKeys(s: Store) {
 function reopenMisses(state: State) {
   state.status = "open";
   state.issue = undefined;
-  const pages = state.missed.map(({ url, depth, reason }) => {
+  for (const { reason } of [...state.missed, ...(state.missedSearch ?? [])]) {
     // Older checkpoints lack a reason. Keep any gap we cannot attribute.
-    if (reason && --state.skipped[reason] === 0) delete state.skipped[reason];
-    return { url, depth };
-  });
-  state.queue.unshift(...pages);
+    if (!reason || !state.skipped[reason]) continue;
+    state.skipped[reason]--;
+    if (!state.skipped[reason]) delete state.skipped[reason];
+  }
+  state.queue.unshift(
+    ...state.missed.map(({ url, depth }) => ({ url, depth })),
+  );
   state.missed = [];
+  state.retrySearch = state.missedSearch;
+  state.missedSearch = undefined;
+  return state;
 }
 
 export class Ingest {
@@ -267,23 +273,24 @@ export class Ingest {
           const source = d.sources.find((s) => s.id === b.source)!;
           const st = b.state;
           if (b.state.remote?.submitted) continue;
+          const hasMisses = st.missed.length || st.missedSearch?.length;
           if (
             st.status !== "failed" &&
             st.status !== "disconnected" &&
-            !st.missed.length
+            !hasMisses
           )
             continue;
           if (readiness(source)) continue;
-          if (source.kind === "website") {
+          if (source.kind === "website" || source.kind === "search") {
             if (
-              st.fetched >= source.pages ||
+              (source.kind === "website" && st.fetched >= source.pages) ||
               b.requests >= requestLimit(d, source)
             )
               continue;
-            if (st.missed.length) {
-              reopenMisses(st);
-              this.put(id, b.source, st);
-            } else this.put(id, b.source, { ...open(source), done: st.done });
+            const fresh = hasMisses
+              ? reopenMisses(st)
+              : { ...open(source), done: st.done };
+            this.put(id, b.source, fresh);
           } else {
             this.s.write(
               "update ingest_sources set state=?,requests=0 where run=? and source=?",

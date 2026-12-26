@@ -376,8 +376,10 @@ async function search(
   state.results ??= [];
   // A key may be billed per call, so keyed requests are not repeated automatically.
   const attempts = s.account ? 1 : c.plan.limits.attempts;
-  if (state.cursor < queries.length) {
-    const query = queries[state.cursor];
+  const retry = state.retrySearch?.shift();
+  const query = retry && "query" in retry ? retry.query : queries[state.cursor];
+  if (query !== undefined) {
+    if (!retry) state.cursor++;
     try {
       const { data, attempt } = await post(
         "search",
@@ -419,21 +421,24 @@ async function search(
       });
     } catch (e) {
       if (!(e instanceof Skip)) throw e;
-      bump(state, "search failed (" + e.message + ")");
+      const reason = "search failed (" + e.message + ")";
+      bump(state, reason);
+      if (!s.account && e.transient)
+        (state.missedSearch ??= []).push({ query, reason });
       return finish({
         state,
         documents: [],
         label: "Search failed",
         detail: { query, reason: e.message },
       });
-    } finally {
-      state.cursor++;
     }
   }
-  const lead = nextLead(state)!;
-  if (state.done.length >= s.read) {
+  // A retry reuses the original page's read slot, even at the read limit.
+  const retryLead = retry && "lead" in retry ? retry.lead : undefined;
+  if (!retryLead && state.done.length >= s.read) {
     const rest = state.results.splice(0);
-    state.issue = rest.length + " results saved without reading the page";
+    const gap = "result saved without reading the page";
+    state.skipped[gap] = (state.skipped[gap] ?? 0) + rest.length;
     return finish({
       state,
       documents: rest.map((r) => result(r, "limit")),
@@ -441,8 +446,11 @@ async function search(
       detail: { results: rest.length },
     });
   }
-  state.results.splice(state.results.indexOf(lead), 1);
-  state.done.push(lead.url);
+  const lead = retryLead ?? nextLead(state)!;
+  if (!retryLead) {
+    state.results.splice(state.results.indexOf(lead), 1);
+    state.done.push(lead.url);
+  }
   try {
     const { data, attempt } = await post(
       "web/scrape",
@@ -487,7 +495,10 @@ async function search(
     });
   } catch (e) {
     if (!(e instanceof Skip)) throw e;
-    bump(state, "page not read (" + e.message + ")");
+    const reason = "page not read (" + e.message + ")";
+    bump(state, reason);
+    if (!s.account && e.transient)
+      (state.missedSearch ??= []).push({ lead, reason });
     return finish({
       state,
       documents: [result(lead, e.message)],
@@ -496,8 +507,11 @@ async function search(
     });
   }
   function finish(step: Step) {
-    const cursor = state.cursor + (step.label.startsWith("Search ") ? 1 : 0);
-    if (cursor >= queries.length && !state.results!.length) {
+    if (
+      state.cursor >= queries.length &&
+      !state.retrySearch?.length &&
+      !state.results!.length
+    ) {
       if (state.sector) settle(state);
       else fail(state, Object.keys(state.skipped).join("; "));
     }
