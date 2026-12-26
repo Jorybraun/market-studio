@@ -217,11 +217,15 @@ export default function DataIngestion() {
     setGoal(text);
     action(async () => {
       try {
+        const plannerModel = activeStages(config).find(
+          (s) => s.id === "source-planner",
+        )?.model;
         const proposal = plan.parse(
           await call<Plan>("propose", {
             goal: text,
             idea,
             company: savedCompany()?.description,
+            model: plannerModel,
           }),
         );
         const name = proposal.name;

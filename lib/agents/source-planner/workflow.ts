@@ -475,7 +475,7 @@ export async function buildWorkflow(
       planner: activeProvider ? activeProvider.kind : "local-rules-v1",
       plannerModel: activeProvider?.model,
     },
-    stages: defaultGtmStages(activeProvider?.model),
+    stages: defaultGtmStages(activeProvider?.model || modelOverride),
     sources,
     limits: { attempts: 1, paidCalls: 0 },
   });

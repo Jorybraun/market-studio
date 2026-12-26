@@ -504,14 +504,25 @@ test("Vercel AI Gateway planner rejects malformed model IDs and seeds default GT
         "badmodel",
       ),
     ).rejects.toThrow("provider/model");
+    await expect(
+      buildWorkflow(
+        "Find UK customs brokers",
+        undefined,
+        undefined,
+        "expensive/unapproved-model",
+      ),
+    ).rejects.toThrow(/approved model/i);
     const seeded = await buildWorkflow(
       "Find UK customs brokers",
       async () => logistics,
+      undefined,
+      "openai/gpt-6.3-astra",
     );
     expect(seeded.stages?.map((s) => s.id)).toEqual([
       "source-planner",
       "identity",
     ]);
+    expect(seeded.stages?.[0]?.model).toBe("openai/gpt-6.3-astra");
   } finally {
     vi.unstubAllEnvs();
   }
