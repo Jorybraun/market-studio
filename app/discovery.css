@@ -257,6 +257,115 @@ aside,
   gap: 14px;
   border-radius: 14px;
 }
+.chooser {
+  text-decoration: none;
+}
+.ingestion {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 370px;
+}
+.ingestion-stage {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+}
+.ingestion-flow {
+  min-height: 310px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 17px;
+  overflow: auto;
+  padding: 24px;
+  background: radial-gradient(var(--dot) 1px, transparent 1px) center/19px 19px;
+}
+.ingestion-flow article,
+.source-list button {
+  min-width: 170px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  box-shadow: 0 3px 10px #00000007;
+}
+.source-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.source-list button {
+  min-width: 190px;
+  flex-direction: row;
+  justify-content: flex-start;
+  text-align: left;
+}
+.source-list button span {
+  white-space: normal;
+}
+.source-list button[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 1px var(--ink),
+    0 0 0 5px var(--line);
+}
+.ingestion-trace {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px;
+}
+.coverage {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+.event {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.preview a {
+  display: block;
+  margin: 8px 0;
+}
+.evidence-dialog {
+  width: min(1250px, 97vw);
+  height: 92dvh;
+}
+.evidence-table {
+  max-height: 73dvh;
+}
+.evidence-table td button {
+  white-space: normal;
+  text-align: left;
+  margin: 2px;
+}
+.document {
+  max-height: 78dvh;
+  overflow: auto;
+}
+.document a {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+.document pre {
+  max-height: 58dvh;
+  overflow: auto;
+}
+.document blockquote {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--edge);
+  background: var(--tint);
+}
 .crumb {
   border: none;
   padding-bottom: 0;
@@ -532,6 +641,19 @@ td button {
   margin-left: auto;
 }
 @media (max-width: 820px) {
+  .ingestion {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+  }
+  .ingestion aside {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .ingestion-flow {
+    justify-content: flex-start;
+    min-height: 260px;
+  }
   .work {
     flex-direction: column;
     overflow: auto;

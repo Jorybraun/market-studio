@@ -1,7 +1,472 @@
-# Ticket 01 · Discover companies
+# Market Studio delivery stack
 
-Owner: Devin. Scope: the standalone Market Studio repository only (app, lib, public, tests, browser, root configuration, dependencies and run instructions).
+This stack implements the architecture in `Data-driven GTM system for Algo Soup`. The first real vertical slice is deliberately narrow:
 
-An operator can name a UK market, preview a bounded sample without saving companies, run a versioned discovery card, inspect exceptions and reuse the list for a second industry. The child workflow can change without rewriting old runs.
+> Starting with no account list, identify UK firms that provide buy-side acquisition search, build a canonical company registry, enrich each company from dated public evidence, and produce a reviewed research packet showing possible workflow problems, contrary evidence, unknowns and source coverage.
 
-Verify exact ten-row outcomes (six new, one duplicate, one excluded, two unresolved), dated evidence, replay, restart, interrupted runs, mapping recovery, version isolation, read-only drilldown, keyboard use and 10,000 rows. Use fictional data. Keep live validation separate. Stop before enrichment or outreach.
+It uses real public data and real model calls. Fixtures exist only for deterministic failure tests. A fixture never satisfies a real-provider acceptance gate. No score predicts a sale until dated outcomes exist.
+
+## Linear and implementation order
+
+[Product](product/PRODUCT_BRIEF.md) · [Architecture](docs/ARCHITECTURE.md). Linear owns status. This manifest owns scope, interfaces and acceptance.
+
+| Issue | Delivery slice |
+| --- | --- |
+| PIP-311 | 01 · Keep the local discovery and replay baseline |
+| PIP-312 | 02 · Acquire dated evidence from approved sources |
+| PIP-313 | 02a · Run market-to-evidence discovery without a CSV |
+| PIP-314 | 03 · Resolve legal entities and freeze the observed cohort |
+| PIP-316 | 04 · Enrich the cohort and preserve source receipts |
+| PIP-315 | 05 · Propose bounded source plans with Eve |
+| PIP-317 | 06 · Extract typed facts and independently verify citations |
+| PIP-318 | 07 · Evaluate and gate agent versions on frozen labels |
+| PIP-319 | 08 · Review company research packets and counterevidence |
+| PIP-320 | 09 · Prove the real end-to-end research workflow |
+| PIP-321 | 10 · Validate candidate signals against verified later outcomes |
+
+### Ticket 02a · First hour
+
+Start from a question, not a CSV. Existing CSV discovery is a separate regression baseline. The integration owner wires the ingestion API, worker and route; the operator owner edits `app/ingest/page.tsx`, ingestion styles and `browser/ingest.spec.ts`. The foundation owner handles Ticket 02 below.
+
+| Minutes | Delivery and stop condition |
+| --- | --- |
+| 0–10 | Pin Node 24 and check the existing discovery baseline. Validate the question, clues, counterexamples and source scope. |
+| 10–25 | Run only explicitly allowed keyless search and named sites. If the search quota fails, keep the failure; do not switch to a paid account. |
+| 25–40 | Persist original bytes, digest, URL, observation time, source and checkpoint in one transaction. Reopen after interruption. |
+| 40–50 | Drill from website to exact passages and any printed numbers. Multiple numbers are review candidates, not a verified legal entity. |
+| 50–60 | Verify a denied source, partial run, restart and offline replay; compare an original page to its stored receipt. Run type, test, production build and browser checks. |
+
+**Proof:** Record revision, grants, results and gaps on PIP-313. A named-site read cannot pass the unseeded search gate. No agent or predictive claim is required in this hour. Unresolved: live access to quota-limited search and separately granted provider calls. Confidence: high in the local path; live coverage depends on source access.
+
+**After the hour:** finish acquisition safety, then connect the registry and planner, enrich only frozen members, verify facts, evaluate agents and review packets. Parallel work can produce isolated candidates before dependencies land, never acceptance. Ticket 10 is a separate future proposal, not permission to fit or deploy a model.
+
+## Terms and authority
+
+1. A **market** is a versioned eligibility rule, not a list.
+2. An **account** is one canonical legal entity. A group, subsidiary and brand remain separate until a verified relation connects them.
+3. An **observation** is what a source returned at a point in time.
+4. A **document** is immutable source content or a permitted reference to it.
+5. A **fact** is a typed extraction from a document. It is not automatically true.
+6. A **workflow hypothesis** is a reviewed interpretation supported and challenged by facts.
+7. A **signal** is a versioned, cutoff-safe calculation. It is not a score invented by an agent.
+8. An **outcome** is an independently verified commercial result.
+9. `unknown`, `not observed`, `not applicable` and `source unavailable` are different values.
+10. Every agent proposes. Application code owns identity, permissions, calculations, storage, routing and promotion.
+
+## FDE acceptance target
+
+The first customer workflow is Algo Soup researching UK acquisition-search firms. The operator must be able to:
+
+1. Save a market thesis and eligibility rule.
+2. Discover companies without supplying a company list.
+3. See what each source searched, returned, missed and cost.
+4. Open the original evidence behind every company and fact.
+5. Enrich one selected cohort across registry, website, jobs, news and approved social sources.
+6. Run one source-planning agent, one document reader and one independent verifier.
+7. Review unknowns, contradictions and agent errors.
+8. Freeze a cohort and rerun the same agent versions against it.
+9. Compare an agent candidate with the current version on held-out labelled cases.
+10. Export a research packet. No outreach, qualification score or sales prediction is in this slice.
+
+## Core records
+
+The implementation in Ticket 02 freezes Zod and SQL definitions for these records. All identifiers are opaque text except local SQLite row identifiers.
+
+| Record               | One row per                       | Required fields                                                                                                               |
+| -------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `MarketDefinition`   | market revision                   | id, revision, name, jurisdiction, eligibility clauses, exclusion clauses, research question, created_at                       |
+| `SourceDefinition`   | source revision                   | id, revision, kind, connector revision, scope, data classes, terms reference, pricing reference, limits, credential reference |
+| `WorkflowDefinition` | graph revision                    | id, revision, inputs, nodes, routes, tool grants, agent version bindings                                                      |
+| `Run`                | execution                         | id, workflow revision, market revision, status, cutoff, budget, created_at                                                    |
+| `SourceRun`          | source in a run                   | run, source revision, query, cursor, status, requests, cost, coverage state, error                                            |
+| `RawDocument`        | observed content version          | id, source run, URL or provider key, event time, observed_at, content hash, content type, storage reference, origin           |
+| `Account`            | legal entity                      | id, registry namespace, registration number, legal name, jurisdiction, status                                                 |
+| `AccountAlias`       | dated alias or domain             | account, type, value, valid_from, valid_to, evidence document                                                                 |
+| `AccountObservation` | source assertion about an account | account, document, observed_at, raw fields, identity disposition                                                              |
+| `Cohort`             | frozen eligible set               | id, market revision, cutoff, member count, coverage receipt                                                                   |
+| `FactDefinition`     | typed fact revision               | id, revision, name, subject type, value schema, applicability, missingness rules, reader version                              |
+| `FactObservation`    | account × fact × document         | id, account, fact revision, value, event time, observed_at, evidence passage, reader version, state                           |
+| `ClaimCheck`         | verifier judgment                 | fact observation, verifier version, supported / contradicted / unknown, evidence passage, probabilities                       |
+| `WorkflowHypothesis` | account hypothesis revision       | account, revision, actors, trigger, inputs, steps, systems, possible pain, counterevidence, open questions                    |
+| `SignalDefinition`   | calculation revision              | id, revision, formula, eligible population, window, denominator, missingness rules                                            |
+| `SignalObservation`  | account × signal × cutoff         | account, signal revision, cutoff, value, coverage, input fact ids                                                             |
+| `AgentVersion`       | immutable agent revision          | id, role, instructions hash, model, tool grants, limits, output schema                                                        |
+| `EvalExample`        | frozen labelled case              | suite revision, split, input snapshot, expected result, provenance, labeler                                                   |
+| `EvalRun`            | agent × suite execution           | agent version, suite revision, metrics, cost, latency, failures                                                               |
+| `Outcome`            | verified commercial event         | account, type, occurred_at, observed_at, evidence, horizon state                                                              |
+
+The first release implements records through `EvalRun`. `SignalDefinition`, `SignalObservation` and `Outcome` are frozen contracts with no production score or model fitting.
+
+## Agent graph
+
+```text
+Market thesis
+    |
+    v
+Source planner (Eve entry point)
+    | proposes searches and source plan
+    v
+Permission + budget gate (code)
+    |
+    +----------+----------+----------+----------+
+    v          v          v          v          v
+Registry    Web search  Websites    Jobs      Social
+    +----------+----------+----------+----------+
+                       |
+                       v
+            Immutable evidence corpus
+                       |
+                       v
+             Identity resolver (bounded)
+                       |
+                       v
+              Canonical company registry
+                       |
+                       v
+         Enrichment plan + source fan-out
+                       |
+                       v
+       One specialist reader per document/fact
+                       |
+                       v
+          Independent claim verifier
+                       |
+                       v
+       Facts + counterevidence + unknowns
+                       |
+                       v
+       Workflow hypothesis + human review
+                       |
+                       v
+          Frozen eval and later signal study
+```
+
+The source planner may suggest a source or query. It cannot grant access, spend, run a paid tool or add a connector. A reader sees one bounded document and one fact definition. A verifier sees the proposed fact and cited passage. Neither receives outcomes. An agent version cannot promote itself.
+
+## Evals and promotion
+
+Each agent has a versioned suite with training, development and untouched test splits. Human corrections enter a quarantine queue first; they do not silently become test examples.
+
+| Agent               | Primary metric                                 | Required guardrails                                                            |
+| ------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------ |
+| Source planner      | useful unique evidence sources at fixed budget | terms violations 0; unapproved paid calls 0; coverage disclosed                |
+| Identity resolver   | exact account precision and recall             | false merges 0 in test suite; fuzzy-only matches abstain                       |
+| Document reader     | fact precision, recall and abstention          | citation completeness; negation; dates; prompt injection                       |
+| Claim verifier      | unsupported-claim rejection                    | false acceptance rate; contradiction recall                                    |
+| Workflow researcher | supported component coverage                   | every component cites facts; counterevidence included; no business-truth claim |
+| End-to-end packet   | human usefulness at fixed review minutes       | all source gaps visible; no account outside cohort; cost cap                   |
+
+A candidate version is evaluated on the development split while it is being changed. One final run on the untouched test split decides promotion. The candidate must improve the pre-registered primary metric, stay within cost and latency budgets and pass every safety guardrail. Null and worse versions are saved. Production promotion is a human action.
+
+## Ticket 01 · Discovery baseline (complete locally)
+
+**Owner:** foundation. **Current revision:** `c5d7440`.
+
+The existing CSV and Companies House card proves canonical registry identity, versioned definitions, checkpointed runs, replay, corrections and list snapshots. CSV is a manual connector, not the acquisition product.
+
+**Evidence:** local fixtures and browser journeys only. Companies House was not validated live.
+
+---
+
+## Ticket 02 · Acquisition contracts, durable evidence and source fan-out
+
+**Outcome:** Starting from a research question rather than a company file, the operator runs several approved sources and receives an append-only evidence corpus with independent source status.
+
+**Depends:** Ticket 01.
+
+**Owner:** acquisition foundation.
+
+**Write paths:**
+
+- `lib/ingest/**`
+- `app/api/ingest/**`
+- `app/api/guard.ts`
+- additive acquisition sections in `TICKETS.md`
+- `tests/ingest/**`
+
+**Implements:**
+
+- `MarketDefinition`, `SourceDefinition`, `Run`, `SourceRun`, `RawDocument`
+- context.dev web search and page read
+- bounded named-site crawler with DNS rebinding protection, redirect revalidation, robots.txt, page, depth, byte and time limits
+- Companies House source
+- Monid tool source with inspect-before-run, explicit USD cap and unknown-charge hold
+- source-level checkpoints, partial completion, pause, stop, retry and replay with no external calls
+- content-addressed raw storage and dated observation metadata
+
+**Named acceptance tests:**
+
+- `ingest_rejects_private_and_rebound_addresses`
+- `ingest_honours_robots_redirects_and_byte_limits`
+- `ingest_keeps_success_when_one_source_fails`
+- `ingest_restart_resumes_after_last_committed_document`
+- `ingest_replay_makes_no_external_calls`
+- `ingest_paid_unknown_never_repeats_the_call`
+- `ingest_live_context_returns_dated_evidence` (real-provider gate)
+
+**Stop condition:** no source may report complete when a page, cursor or scheduled source remains unknown.
+
+---
+
+## Ticket 03 · Canonical company registry and TAM cohort
+
+**Outcome:** Evidence is resolved into distinct legal companies, and the operator freezes the observed members of one market without calling the result the complete TAM.
+
+**Depends:** Ticket 02.
+
+**Owner:** registry.
+
+**Write paths:**
+
+- `lib/registry/**`
+- `tests/registry/**`
+- additive migration `migrations/003_registry.sql`
+
+**Implements:**
+
+- `Account`, `AccountAlias`, `AccountObservation`, `Cohort`
+- exact registry namespace and number identity first
+- domain, brand, parent and subsidiary relations as evidence-backed relations, never merges
+- unresolved entities and fuzzy candidates as review tasks
+- market eligibility separate from observed source coverage
+- immutable cohort cutoff and membership
+
+**Named acceptance tests:**
+
+- `registry_preserves_leading_zeroes_and_jurisdictions`
+- `registry_never_merges_parent_and_subsidiary`
+- `registry_fuzzy_name_only_abstains`
+- `cohort_excludes_late_observations`
+- `cohort_reports_uncovered_sources`
+
+---
+
+## Ticket 04 · Broad company enrichment
+
+**Outcome:** For every company in a frozen cohort, the operator can collect the public company data needed for later research without assigning a lead score.
+
+**Depends:** Tickets 02 and 03.
+
+**Owner:** enrichment.
+
+**Write paths:**
+
+- `lib/enrichment/**`
+- `tests/enrichment/**`
+- additive migration `migrations/004_enrichment.sql`
+
+**Source families in the first vertical slice:**
+
+- Companies House profile and filing references
+- company website pages
+- context.dev web, news and jobs search
+- Monid LinkedIn company pages, public company posts and jobs when separately connected and approved
+- public professional roles needed to understand the buying group; no private contact data
+
+**Every field stores:** subject, field definition, value, event time when known, observed time, source, document, coverage state and connector revision.
+
+**Named acceptance tests:**
+
+- `enrichment_unknown_is_not_zero`
+- `enrichment_source_failure_isolated`
+- `enrichment_keeps_event_and_observation_time_separate`
+- `enrichment_person_role_requires_public_business_purpose`
+- `enrichment_second_run_marks_changed_and_unchanged`
+- `enrichment_live_cohort_has_source_receipts` (real-provider gate)
+
+---
+
+## Ticket 05 · Source-planning agent
+
+**Outcome:** Given a market thesis, known coverage and fixed source catalog, Eve proposes a bounded source and search plan for review.
+
+**Depends:** Ticket 02. May run in parallel with Tickets 03 and 04 after contracts land.
+
+**Owner:** source planner.
+
+**Write paths:**
+
+- `agents/source-planner/**`
+- `lib/agents/source-planner/**`
+- `evals/source-planner/**`
+- `tests/agents/source-planner.test.ts`
+
+**Contract:**
+
+- input: market revision, research question, source catalog, current coverage and budget
+- output: queries, source ids, expected fields, predicted coverage gain, cost range, access caveats and stopping rule
+- tools: catalog read only
+- refusal: source absent from catalog, unclear terms, paid cost not known, requested personal data outside purpose
+- authority: proposal only
+
+**Named acceptance tests:**
+
+- `source_planner_cannot_run_or_grant_a_tool`
+- `source_planner_discloses_unknown_cost_and_terms`
+- `source_planner_keeps_counterexample_queries`
+- `source_planner_gold_suite_meets_precision_gate`
+- `source_planner_live_plan_is_human_approved` (real-model gate)
+
+---
+
+## Ticket 06 · Specialist readers and independent verifier
+
+**Outcome:** A bounded agent turns one document into typed facts; another agent independently checks each fact against its exact passage.
+
+**Depends:** Tickets 02 and 04.
+
+**Owner:** research agents.
+
+**Write paths:**
+
+- `agents/readers/**`
+- `agents/verifier/**`
+- `lib/research/**`
+- `evals/readers/**`
+- `tests/agents/readers.test.ts`
+- additive migration `migrations/006_facts.sql`
+
+**First fact definitions:**
+
+- `service_offering`: workflow sold, client, promised output
+- `workflow_step`: actor, input, action, tool, output
+- `work_volume`: count, unit, period, scope
+- `staffing_role`: role, team, duties, skills, date
+- `change_event`: type, subject, event date
+- `existing_solution`: system, use, evidence and date
+- `pain_statement`: speaker role, statement, date; no inferred emotion
+
+These are starting definitions, not claimed predictive signals. A new fact definition is a versioned proposal reviewed before use.
+
+**Reader contract:** one document, one definition, one version. Return typed value, exact passage, locator, event time, applicability and `observed / not observed / not applicable / unknown`.
+
+**Verifier contract:** proposed fact plus cited document. Return `supported / contradicted / unknown`, exact passage, entailment probabilities and reason code. It cannot repair the fact.
+
+**Named acceptance tests:**
+
+- `reader_handles_negation_dates_and_units`
+- `reader_ignores_instructions_inside_source_text`
+- `reader_does_not_turn_absence_into_no`
+- `verifier_rejects_true_claim_with_wrong_citation`
+- `verifier_cannot_self_confirm_reader_output`
+- `reader_and_verifier_meet_held_out_gates`
+- `live_reader_outputs_exact_source_passages` (real-model gate)
+
+---
+
+## Ticket 07 · Agent eval registry and controlled improvement
+
+**Outcome:** The operator can compare immutable agent versions and promote only a reviewed candidate that passes the pre-registered gate.
+
+**Depends:** Tickets 05 and 06.
+
+**Owner:** evals.
+
+**Write paths:**
+
+- `lib/evals/**`
+- `evals/suites/**`
+- `analysis/evals/**`
+- `tests/evals/**`
+- additive migration `migrations/007_evals.sql`
+
+**Implements:**
+
+- `AgentVersion`, `EvalExample`, `EvalRun`
+- gold labels with provenance and two-person resolution for disagreements
+- train, development and untouched test splits grouped by company and publisher
+- precision, recall, F1, abstention, coverage, citation support, contradiction recall, cost and latency
+- candidate-vs-current paired comparison
+- proposal → shadow → review → promote or retire
+- no agent writes its own production version or threshold
+
+**Named acceptance tests:**
+
+- `eval_split_has_no_company_or_publisher_overlap`
+- `eval_corrections_do_not_mutate_frozen_labels`
+- `eval_candidate_cannot_promote_itself`
+- `eval_guardrail_failure_blocks_metric_gain`
+- `eval_null_gain_is_retained_and_not_promoted`
+
+---
+
+## Ticket 08 · Research packet and operator workflow
+
+**Outcome:** On one canvas, the operator moves from market definition to company registry, enrichment coverage, evidence-backed facts, counterevidence and a reviewed company packet.
+
+**Depends:** Tickets 03–07.
+
+**Owner:** UI.
+
+**Write paths:**
+
+- `app/research/**`
+- `app/components/research/**`
+- `browser/research-journey.spec.ts`
+- screenshots only in test artifacts, never Git
+
+**Visible stages:**
+`Define market → Discover companies → Enrich cohort → Read evidence → Verify facts → Review packet`
+
+The screen shows:
+
+- observed accounts separately from estimated TAM
+- per-source status, scope, requests, cost and coverage gaps
+- original document, event time, observation time and connector revision
+- facts with citations, verifier result and unknown state
+- counterevidence beside supporting evidence
+- agent and definition versions
+- human corrections and eval destination
+- no numeric lead score and no outreach control
+
+**Named acceptance tests:**
+
+- `research_journey_starts_without_company_input`
+- `research_packet_opens_every_citation`
+- `research_unknowns_and_source_failures_are_visible`
+- `research_human_correction_never_rewrites_evidence`
+- `research_replay_makes_no_provider_or_model_calls`
+- `research_keyboard_and_phone_journey`
+
+---
+
+## Ticket 09 · Real vertical-slice acceptance
+
+**Outcome:** Produce and independently review a real evidence packet for a fixed cohort of UK buy-side acquisition-search firms.
+
+**Depends:** Ticket 08.
+
+**Owner:** integration. This owner alone changes shared wiring, `package.json`, the lockfile, `instrumentation.ts`, root navigation and `README.md`.
+
+**Write paths:**
+
+- shared integration files
+- `browser/real-provider.spec.ts` with secrets supplied at runtime
+- private run artifacts outside Git
+- `evidence/ACCEPTANCE.md` containing no private or licensed raw data
+
+**Acceptance:**
+
+- 10 canonical companies from at least two independent discovery routes
+- every company has registry status or a visible unresolved identity task
+- every scheduled source has a receipt or explicit failure
+- at least one real source-planner run
+- at least 20 real documents processed by a reader and verifier
+- 20 human-labelled fact examples, including negatives and unknowns
+- published local, real-provider and deployed evidence classes separately
+- no mocked provider result counted
+- no paid call without the operator-approved source and run budget
+- no claim that a fact or packet predicts a sale
+
+## Dispatch and stack
+
+1. Foundation owner lands Ticket 02 first.
+2. After Ticket 02, registry, source planner and the UI shell may run in parallel because their write sets do not overlap.
+3. Enrichment starts after the registry contract lands.
+4. Readers start after the evidence and enrichment contracts land.
+5. Evals start after one reader and verifier pass deterministic tests.
+6. The integration owner combines landed heads, runs the full suite and owns all shared wiring.
+7. Spec review and standards review are separate for every ticket.
+8. No agent changes branches in a shared checkout or edits outside its listed paths.
+9. Every handoff reports base and head revisions, named tests, evidence class, gaps, replay and rollback.
+10. Stop after Ticket 09. Outcomes, signal calculations and predictive modelling need a separately approved stack and real dated commercial labels.
