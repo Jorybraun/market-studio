@@ -325,6 +325,7 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
   });
   try {
     await newSearch(page, "Keyless workflow");
+    await page.getByLabel(/Observable clues/).fill("build target lists\nteam");
     await expect(page.getByText("Demo · fictional data")).toBeVisible();
     await page.getByLabel(/Search queries/).fill("UK buy-side");
     await page.getByLabel("Results per query").fill(String(documents.length));
@@ -383,6 +384,29 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await expect(firm).not.toContainText("Another team");
     await page.screenshot({
       path: test.info().outputPath("fixture-evidence.png"),
+    });
+    const captured = calls.slice();
+    await button(page, "Compare rules · 2").click();
+    const rules = page.getByLabel("Compare site rules");
+    await expect(rules).toContainText("2 → 1 sites");
+    await expect(rules).toContainText("Left 1");
+    await expect(firm).toContainText("Left · 1 of 2");
+    await expect(firm).toContainText("Not observed: team");
+    await expect(firm).toContainText("We offer automated");
+    await rules.getByLabel("Changes only").check();
+    await expect(page.locator(".saved-evidence article")).toHaveCount(1);
+    await rules.getByLabel("Baseline").selectOption("2");
+    await expect(rules).toContainText("No sites changed lists");
+    await rules.getByLabel("Variant").selectOption("1");
+    await expect(firm).toContainText("Joined · 1 of 2");
+    await expect(rules).toContainText("Joined 1");
+    await expect(
+      firm.getByRole("link", { name: documents[0].url }),
+    ).toBeVisible();
+    expect(calls).toEqual(captured);
+    await rules.scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: test.info().outputPath("site-comparison.png"),
     });
     const support = firm.getByRole("button", { name: /Our analysts/ });
     await support.focus();

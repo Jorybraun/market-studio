@@ -312,6 +312,22 @@ aside,
   font: inherit;
   font-size: 13px;
 }
+.rule-comparison {
+  border: 1px solid var(--line);
+  margin-bottom: 16px;
+}
+.rule-comparison h3 {
+  margin: 0;
+}
+.rule-comparison label.line {
+  flex-direction: row;
+  align-self: end;
+}
+.rule-reason {
+  background: var(--tint);
+  padding: 10px;
+  overflow-wrap: anywhere;
+}
 .results-view .passages {
   margin: 18px 0 0;
 }
