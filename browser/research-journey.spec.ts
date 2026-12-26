@@ -320,6 +320,35 @@ async function fits(locator: Locator) {
   ).toBe(true);
 }
 
+test("research_reverse_tab_keeps_focus_below_sticky_header", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1360, height: 864 });
+  const navigation = page.getByRole("navigation");
+  await navigation.getByRole("link", { name: "Review packet" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Review packet" }),
+  ).toBeFocused();
+  const headerBottom = await page
+    .locator("main > div")
+    .filter({ has: replay(page) })
+    .evaluate((header) => header.getBoundingClientRect().bottom);
+
+  for (let i = stages.length - 2; i >= 0; i--) {
+    const controls = await section(page, i).locator("a, button:enabled").all();
+    for (const control of controls.reverse()) {
+      await page.keyboard.press("Shift+Tab");
+      await expect(control).toBeFocused();
+      const top = await control.evaluate(
+        (node) => node.getBoundingClientRect().top,
+      );
+      expect
+        .soft(top, await control.innerText())
+        .toBeGreaterThanOrEqual(headerBottom);
+    }
+  }
+});
+
 test("research_keyboard_and_phone_journey", async ({ page }) => {
   for (const viewport of [
     { width: 1360, height: 864 },

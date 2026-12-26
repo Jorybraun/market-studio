@@ -42,8 +42,10 @@ main.canvas {
 }
 .canvas h2 {
   font-size: 22px;
-  scroll-margin-top: 110px;
   margin: 0 0 20px;
+}
+.layout :is(h2, a, button, select, textarea) {
+  scroll-margin-top: 110px;
 }
 .canvas h3 {
   font-size: 17px;
@@ -279,8 +281,10 @@ main.canvas {
     font-size: 26px;
     margin: 8px 4px 14px;
   }
-  .canvas h2 {
+  .layout :is(h2, a, button, select, textarea) {
     scroll-margin-top: 18px;
+  }
+  .canvas h2 {
     font-size: 20px;
   }
   .panel {
