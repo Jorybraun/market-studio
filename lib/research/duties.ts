@@ -67,7 +67,7 @@ function dutyPassages(spans: Passage[]) {
     )
       qualifications = true;
     if (
-      /^(?:the role|your role|(?:key |your )?responsibilities|duties|what you['’]ll do|what you will do|the opportunity)[: ]*$/i.test(
+      /^(?:the role|your role|(?:key |your )?responsibilities|duties|what you(?:['’]ll| will) (?:do|be doing|own|work on)|your (?:duties|day to day|impact)|the opportunity)[: ]*$/i.test(
         excerpt,
       )
     )

@@ -268,6 +268,18 @@ it("does not read the pronoun us as a conflicting location", async () => {
   expect(store.open(key).packet?.screen.roles[0].decision).toBe("investigate");
 });
 
+it("resumes duty checks at an activity heading", async () => {
+  await feed([
+    {
+      ...job,
+      descriptionPlain:
+        "Qualifications:\nDegree\nWhat you’ll be doing:\n" +
+        job.descriptionPlain,
+    },
+  ]);
+  expect(store.open(key).packet?.screen.roles[0].count).toBe(3);
+});
+
 it("checks Greenhouse totals and decodes escaped markup, and includes Lever list duties and notices", () => {
   const gh: Board = { ...board, provider: "Greenhouse" };
   const jobs = [
