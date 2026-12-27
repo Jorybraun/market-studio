@@ -421,7 +421,7 @@ export function employerResults(
             return {
               decision: "hold" as const,
               reason: "Fixture only — not public evidence",
-              excerpt: title,
+              excerpt: vacancy.description.trim().slice(0, 600) || title,
             };
           return assessVacancy(brief, vacancy, doc.observed, coverage, now);
         };

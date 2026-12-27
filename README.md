@@ -21,6 +21,14 @@ Only for an authenticated gateway that rewrites both Host and Origin, set `STUDI
 
 [Product and scope](product/PRODUCT_BRIEF.md) · [Execution and storage](docs/ARCHITECTURE.md) · [Ticket stack and hour plan](TICKETS.md)
 
+## PIPEY · manual approach
+
+In a saved run, open **Results → Job evidence from this run**. Check the posting receipt and buyer and agency checks, then expand **PIPEY approach**. Only a saved posting marked Investigate can start a real draft. A fixture can rehearse the steps but never contributes to template learning.
+
+1. Review the quoted passage and edit the no-fee offer. Save the draft, then approve the exact copy with the verified GB company number. Editing clears approval. The first approval creates a generic template for this workflow version if needed; later drafts use the current subject and closing question.
+2. Approval is for wording only. Verify ownership, permission for this vacancy, suppression and a direct channel independently. Studio never sends. If you sent the approved copy yourself, record the UTC date.
+3. Record a reply or other outcome explicitly. The linked manual thread appears in **ICP & buyer → Email template · manual review** for that saved version. A send alone is not an outcome. Reopen the original run for late replies.
+
 ## PIPEY · public employer boards
 
 Select **Employers** on the workflow canvas. The saved PIPEY watchlist is shared across workflows, not a match to the open plan. The inspector opens local evidence only and leaves Eve and the workflow in place. Under **Sources**, refresh the watchlist or a single employer. Each approved read makes one keyless public JSON GET per board, limited to 15 seconds, 8 MiB and 1,000 listings. No scheduling, paid calls, model, candidate lookup or outreach. Fixture mode disables these reads.
