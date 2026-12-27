@@ -143,7 +143,7 @@ function Observation({
             name="observed"
             type="date"
             required
-            min={prior?.observed}
+            min={prior?.sent}
             max={today}
           />
         </label>

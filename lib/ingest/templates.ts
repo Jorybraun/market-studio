@@ -95,15 +95,15 @@ function record(
   const prior = evidence.findLast(
     (row) => row.template === cmd.template && row.account === account,
   );
+  const stop = cmd.outcome === "optOut" || cmd.outcome === "agency";
   if (
     prior?.id !== cmd.previous ||
     (prior &&
       (prior.reference !== cmd.reference ||
         prior.sent !== cmd.sent ||
-        cmd.observed < prior.observed))
+        (!stop && cmd.observed < prior.observed)))
   )
     throw Error("Check the latest observation for this account and template.");
-  const stop = cmd.outcome === "optOut" || cmd.outcome === "agency";
   if (read(s, stopId(account)))
     throw Error("Account suppressed across workflows.");
   append(s, "manual:" + version, { id, at, value }, null, null);

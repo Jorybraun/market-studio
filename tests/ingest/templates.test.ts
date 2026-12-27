@@ -56,8 +56,25 @@ beforeEach(() => {
   template = run(baseline).templates[0].id;
 });
 afterEach(() => {
+  vi.useRealTimers();
   ingest.s.db.close();
   vi.unstubAllGlobals();
+});
+
+it("honours a late-recorded stop even when interest was dated later", () => {
+  const tomorrow = new Date(Date.now() + 86400000);
+  vi.useFakeTimers({ now: tomorrow });
+  const later = {
+    ...observation(1),
+    observed: tomorrow.toISOString().slice(0, 10),
+  };
+  const previous = run(later).evidence[0].id;
+  expect(() => run({ ...observation(1, "declined"), previous })).toThrow(
+    /latest/,
+  );
+  const state = run({ ...observation(1, "optOut"), previous });
+  expect(state.qualified).toBe(0);
+  expect(state.evidence.every((row) => row.suppressed)).toBe(true);
 });
 
 it("requires a saved ICP, takes it from that immutable revision and starts empty", () => {
