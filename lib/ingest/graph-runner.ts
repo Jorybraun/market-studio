@@ -141,6 +141,9 @@ export class GraphRunner {
   catalog(): Catalog {
     return {
       jev: !!this.judge,
+      savedRun: this.db.one<{ id: number }>(
+        "select id from ingest_runs where status in ('complete','partial') order by id desc limit 1",
+      )?.id,
       versions: this.db.many(
         "select id,name,revision from flow_versions order by id desc",
       ),

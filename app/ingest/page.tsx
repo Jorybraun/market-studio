@@ -646,6 +646,11 @@ export default function DataIngestion() {
         <span className="workspace-path">
           <span className="slash">/</span> <Link href="/">Workflow editor</Link>
         </span>
+        {!run && index.runs.length > 0 && (
+          <a href={"/ingest?run=" + index.runs[0].id}>
+            Saved run #{index.runs[0].id}
+          </a>
+        )}
         <button
           className="quiet watch-open"
           disabled={busy}

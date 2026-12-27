@@ -109,6 +109,7 @@ export type Catalog = {
   runs: { id: number; version: number; name: string; revision: number }[];
   lists: { run: number; epoch: number; frozenAt: string }[];
   jev: boolean;
+  savedRun?: number;
 };
 
 export function compile(raw: Graph) {

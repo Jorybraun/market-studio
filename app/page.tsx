@@ -266,6 +266,11 @@ export default function Home() {
           <Layers size={17} />
         </span>
         <strong>Market Studio</strong>
+        {catalog.savedRun && (
+          <a href={"/ingest?run=" + catalog.savedRun}>
+            <strong>Saved research · Run #{catalog.savedRun}</strong>
+          </a>
+        )}
         <a href="/ingest?new">Research with Eve</a>
         <a href="/ingest?watch=research">Signal watch</a>
         <a href="/research">Demo · fictional data</a>
