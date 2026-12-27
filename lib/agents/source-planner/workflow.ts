@@ -363,12 +363,11 @@ function publicCatalog(goal: string): CatalogEntry[] {
 }
 
 export function validateWorkflow(data: Plan) {
-  if (
-    !data.brief.planner &&
-    !data.sources.some((s) => s.kind === "search" && s.agent)
-  )
-    return;
-  if (privateData.test(JSON.stringify(data)))
+  const planned = data.brief.planner
+    ? data.sources
+    : data.sources.filter((s) => s.kind === "search" && s.agent);
+  if (!planned.length) return;
+  if (privateData.test(JSON.stringify({ ...data, sources: planned })))
     throw Error(
       "Use public company activities rather than personal or contact data.",
     );
@@ -378,12 +377,11 @@ export function validateWorkflow(data: Plan) {
   )
     throw Error("Include contrary evidence and a packet review question.");
   let requests = 0;
-  for (const source of data.sources) {
+  for (const source of planned) {
     if (source.kind === "website") source.seeds.forEach(checkSite);
     else if (source.kind === "search" && !source.account) {
       if (
-        (data.brief.planner &&
-          new Set(source.queries.map((q) => q.toLowerCase())).size < 2) ||
+        new Set(source.queries.map((q) => q.toLowerCase())).size < 2 ||
         source.queries.some((q) => /https?:\/\//i.test(q))
       )
         throw Error(
