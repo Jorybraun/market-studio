@@ -92,6 +92,20 @@ export function snapshotIssue(snapshot: EvidenceSnapshot, cutoffAt: string) {
   return null;
 }
 
+// Models copy text reliably but miscount offsets. A quote found exactly once
+// has one possible position; a repeated or missing quote stays as cited.
+export function locatePassage(text: string, passage: Passage): Passage {
+  const { excerpt } = passage;
+  const index = text.indexOf(excerpt);
+  if (!excerpt || index < 0 || text.indexOf(excerpt, index + 1) >= 0)
+    return passage;
+  const start = Array.from(text.slice(0, index)).length;
+  return {
+    excerpt,
+    locator: { start, end: start + Array.from(excerpt).length },
+  };
+}
+
 export function resolvePassage(
   snapshot: EvidenceSnapshot,
   cutoffAt: string,

@@ -331,6 +331,20 @@ export class Ingest {
       );
     });
   }
+  // The operator's limit covers every paid request this workspace has made.
+  private reservePaid(run: number, source: string, limit: number) {
+    this.s.tx(() => {
+      const { used } = this.s.one<{ used: number }>(
+        `select coalesce(sum(s.requests),0) used from ingest_sources s
+        join ingest_runs r on r.id=s.run join ingest_versions v on v.id=r.version,
+        json_each(v.config,'$.sources') c
+        where json_extract(c.value,'$.id')=s.source and json_extract(c.value,'$.account')=1`,
+      )!;
+      if (used >= Number(process.env.STUDIO_CONTEXT_DEV_CALLS || 0))
+        throw new Budget("Paid call limit reached");
+      this.reserve(run, source, limit);
+    });
+  }
   reserve(run: number, source: string, limit: number) {
     const changed = this.s.db
       .prepare(
@@ -464,8 +478,12 @@ export class Ingest {
               step = await collect(source, state, {
                 plan: d,
                 signal,
-                reserve: () =>
-                  this.reserve(run, source.id, requestLimit(d, source)),
+                reserve: () => {
+                  const limit = requestLimit(d, source);
+                  if (source.kind === "search" && source.account)
+                    this.reservePaid(run, source.id, limit);
+                  else this.reserve(run, source.id, limit);
+                },
                 checkpoint: (v) => this.put(run, source.id, v),
               });
             } catch {

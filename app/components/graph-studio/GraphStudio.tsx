@@ -1,0 +1,1036 @@
+"use client";
+import { ChevronRight, Play, Plus, Undo2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type {
+  GraphDefinition,
+  GraphEdge,
+  GraphLayout,
+  GraphNode,
+} from "../../../lib/workflow/contract";
+import { AddStep, type Container } from "./AddStep";
+import { errorText, send } from "./client";
+import { Config } from "./Config";
+import { EveBar } from "./EveBar";
+import { GraphCanvas, Status, type Flow, type Selection } from "./GraphCanvas";
+import {
+  changes,
+  connect,
+  digest,
+  graphKey,
+  nodeKey,
+  place,
+  runsUnder,
+  statusAt,
+  type Checked,
+  type Draft,
+  type Issue,
+  type Ports,
+  type Proposal,
+  type RunSnapshot,
+  type SavedGraph,
+  type Workspace,
+  terminal,
+} from "./model";
+import { RunPanel } from "./RunPanel";
+import { pathTitles, Trace } from "./Trace";
+
+type Crumb = { node: string; run?: string };
+type History = { now: Draft; past: Draft[]; merge?: string };
+type Notice = { text: string; action?: { label: string; run: () => void } };
+
+const noMarks = {
+  nodes: new Set<string>(),
+  added: new Set<string>(),
+  removed: new Set<string>(),
+};
+const isRun = (part: string) => /^(pass|item):/.test(part);
+
+export function GraphStudio() {
+  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [histories, setHistories] = useState<Record<string, History>>({});
+  const [issues, setIssues] = useState<Record<string, Issue[]>>({});
+  const [root, setRoot] = useState("market-plan");
+  const [trail, setTrail] = useState<Crumb[]>([]);
+  const [selected, setSelected] = useState<Selection>(null);
+  const [tab, setTab] = useState<"config" | "trace">("config");
+  const [drawer, setDrawer] = useState(true);
+  const [runId, setRunId] = useState<string | null>(null);
+  const [viewing, setViewing] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [reply, setReply] = useState("");
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [saving, setSaving] = useState(false);
+  const flow = useRef<Flow | null>(null);
+  const checks = useRef<Record<string, number>>({});
+
+  const fail = useCallback(
+    (error: unknown) => setNotice({ text: errorText(error) }),
+    [],
+  );
+  const setRun = useCallback(
+    (run: RunSnapshot) =>
+      setWorkspace(
+        (w) =>
+          w && {
+            ...w,
+            runs: [...w.runs.filter((r) => r.id !== run.id), run].sort(
+              (a, b) => a.number - b.number,
+            ),
+          },
+      ),
+    [],
+  );
+
+  const load = useCallback(async () => {
+    try {
+      setWorkspace(await send<Workspace>({ op: "open" }));
+      setNotice(null);
+    } catch (error) {
+      fail(error);
+    }
+  }, [fail]);
+  useEffect(() => {
+    void Promise.resolve().then(load);
+  }, [load]);
+
+  const run = workspace?.runs.find((r) => r.id === runId);
+  const live = !!run && !terminal(run);
+  useEffect(() => {
+    if (!live || !runId) return;
+    let stopped = false;
+    let timer = 0;
+    const poll = async () => {
+      try {
+        const next = await send<RunSnapshot>({ op: "snapshot", run: runId });
+        if (stopped) return;
+        setRun(next);
+      } catch (error) {
+        if (stopped) return;
+        fail(error);
+      }
+      timer = window.setTimeout(poll, 350);
+    };
+    timer = window.setTimeout(poll, 150);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [live, runId, setRun, fail]);
+
+  const dirty =
+    !!workspace &&
+    Object.entries(histories).some(([id, h]) => {
+      const saved = workspace.graphs.find((g) => g.definition.id === id);
+      if (!saved) return false;
+      const c = changes(saved, h.now);
+      return c.program.length > 0 || c.moved > 0;
+    });
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    addEventListener("beforeunload", warn);
+    return () => removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const draftOf = useCallback(
+    (id: string): Draft | undefined =>
+      histories[id]?.now ??
+      workspace?.graphs.find((g) => g.definition.id === id),
+    [histories, workspace],
+  );
+
+  // The graph on screen: a draft while editing, a pinned revision in a run.
+  const scope = useMemo(() => {
+    if (!workspace) return null;
+    const pinned = viewing && run;
+    let current: Draft | undefined;
+    if (pinned) {
+      const definition = workspace.revisions[graphKey(run.graph, run.revision)];
+      current = definition && { definition, layout: {} };
+    } else current = draftOf(root);
+    const path: string[] = [];
+    const crumbs: { title: string; run?: string; options: string[] }[] = [];
+    for (const c of trail) {
+      const node = current?.definition.nodes.find((n) => n.id === c.node);
+      if (!node || node.kind === "operation") break;
+      path.push(c.node);
+      const options = pinned ? runsUnder(run.trace, path) : [];
+      const chosen: string | undefined =
+        c.run ?? (node.kind === "loop" ? options.at(-1) : options[0]);
+      if (pinned && node.kind !== "subgraph")
+        path.push(chosen ?? (node.kind === "loop" ? "pass:1" : "item:"));
+      crumbs.push({ title: node.title, run: chosen, options });
+      const definition: GraphDefinition | undefined = pinned
+        ? workspace.revisions[graphKey(node.body.graph, node.body.revision)]
+        : undefined;
+      current = pinned
+        ? definition && { definition, layout: {} }
+        : draftOf(node.body.graph);
+    }
+    if (!current) return null;
+    const graph = current.definition.id;
+    const saved = workspace.graphs.find((g) => g.definition.id === graph);
+    if (!saved) return null;
+    const layout = place(
+      current.definition,
+      pinned ? (draftOf(graph)?.layout ?? {}) : current.layout,
+    );
+    return {
+      definition: current.definition,
+      layout,
+      saved,
+      path,
+      crumbs,
+      graph,
+    };
+  }, [workspace, viewing, run, root, trail, draftOf]);
+
+  const verify = useCallback(async (definition: GraphDefinition) => {
+    const id = definition.id;
+    const turn = (checks.current[id] = (checks.current[id] ?? 0) + 1);
+    try {
+      const result = await send<Checked>({ op: "check", definition });
+      setWorkspace(
+        (w) => w && { ...w, ports: { ...w.ports, ...result.ports } },
+      );
+      if (checks.current[id] === turn)
+        setIssues((all) => ({ ...all, [id]: result.issues }));
+    } catch (error) {
+      if (checks.current[id] === turn)
+        setIssues((all) => ({ ...all, [id]: [{ message: errorText(error) }] }));
+    }
+  }, []);
+
+  const shown = scope?.definition;
+  const checkedGraph = shown && !viewing && !issues[shown.id] ? shown : null;
+  useEffect(() => {
+    if (checkedGraph) void Promise.resolve().then(() => verify(checkedGraph));
+  }, [checkedGraph, verify]);
+
+  const commit = useCallback(
+    (next: Draft, merge?: string) => {
+      const id = next.definition.id;
+      const before = draftOf(id);
+      if (!before) return;
+      setHistories((all) => {
+        const h = all[id] ?? { now: before, past: [] };
+        const joined = merge && h.merge === merge;
+        return {
+          ...all,
+          [id]: {
+            now: next,
+            past: joined ? h.past : [...h.past, h.now].slice(-60),
+            merge,
+          },
+        };
+      });
+      if (next.definition === before.definition) return;
+      // Keep the old ports on a reconfigured card until the server resolves it.
+      const old = new Map(before.definition.nodes.map((n) => [n.id, n]));
+      setWorkspace((w) => {
+        if (!w) return w;
+        const waiting: Record<string, Ports> = {};
+        for (const n of next.definition.nodes) {
+          const prior = old.get(n.id);
+          const ports = prior && w.ports[nodeKey(prior)];
+          if (ports && !w.ports[nodeKey(n)]) waiting[nodeKey(n)] = ports;
+        }
+        return { ...w, ports: { ...waiting, ...w.ports } };
+      });
+      void verify(next.definition);
+    },
+    [draftOf, verify],
+  );
+
+  const openNode = useCallback((node: string) => {
+    setTrail((t) => [...t, { node }]);
+    setSelected(null);
+  }, []);
+  const show = useCallback((path: readonly string[]) => {
+    const next: Crumb[] = [];
+    const last = path.at(-1) ?? "";
+    for (const part of last && !isRun(last) ? path.slice(0, -1) : path)
+      if (isRun(part) && next.length) next[next.length - 1].run = part;
+      else if (part) next.push({ node: part });
+    setTrail(next);
+    setSelected(last && !isRun(last) ? { type: "node", id: last } : null);
+    setViewing(true);
+  }, []);
+
+  const events = useMemo(() => {
+    if (!viewing || !run || !scope) return undefined;
+    return Object.fromEntries(
+      scope.definition.nodes.map((n) => [
+        n.id,
+        statusAt(run.trace, [...scope.path, n.id]),
+      ]),
+    );
+  }, [viewing, run, scope]);
+
+  const previewing = proposal?.graph === scope?.graph ? proposal : null;
+  const preview = useMemo(() => {
+    if (!previewing || !scope) return null;
+    const { changes: list } = previewing.proposal;
+    const removed = new Set(
+      list.flatMap((c) => (c.type === "disconnect" ? [c.id] : [])),
+    );
+    return {
+      // Removed connections stay visible until the patch is applied.
+      definition: {
+        ...previewing.preview,
+        edges: [
+          ...previewing.preview.edges,
+          ...scope.definition.edges.filter((e) => removed.has(e.id)),
+        ],
+      },
+      layout: place(previewing.preview, scope.layout),
+      marks: {
+        nodes: new Set(
+          list.flatMap((c) => (c.type === "addNode" ? [c.node.id] : [])),
+        ),
+        added: new Set(
+          list.flatMap((c) => (c.type === "connect" ? [c.edge.id] : [])),
+        ),
+        removed,
+      },
+    };
+  }, [previewing, scope]);
+
+  if (!workspace || !scope)
+    return (
+      <main className="gs">
+        <p className="gs-loading" role="status">
+          {notice?.text ?? "Opening your graphs…"}
+          {notice && <button onClick={load}>Try again</button>}
+        </p>
+      </main>
+    );
+
+  const { definition, layout, saved, graph, path, crumbs } = scope;
+  const locked = viewing || !!previewing;
+  const found = issues[graph] ?? [];
+  const change = viewing
+    ? { program: [], moved: 0 }
+    : changes(saved, { definition, layout: draftOf(graph)?.layout ?? layout });
+  const rootSaved = workspace.graphs.find((g) => g.definition.id === root);
+  const rootDraft = histories[root]?.now;
+  const rootChanged =
+    !!rootSaved &&
+    !!rootDraft &&
+    digest(rootSaved.definition) !== digest(rootDraft.definition);
+  const rootReady = !!rootSaved && !rootChanged && !(issues[root] ?? []).length;
+  const rootName = workspace.graphs.find(
+    (g) => g.definition.id === (viewing && run ? run.graph : root),
+  )?.definition.name;
+
+  const edit = (next: GraphDefinition, merge?: string) =>
+    commit({ definition: next, layout: place(next, layout) }, merge);
+  const go = (id: string) => {
+    setRoot(id);
+    setTrail([]);
+    setSelected(null);
+    setViewing(false);
+    setStarting(false);
+    setProposal(null);
+    setReply("");
+    setTab("config");
+    setRunId(workspace.runs.findLast((r) => r.graph === id)?.id ?? null);
+  };
+  const leaveRun = () => {
+    if (run && run.graph !== root) setRoot(run.graph);
+    setTrail((t) => t.map(({ node }) => ({ node })));
+    setViewing(false);
+  };
+
+  const store = async (draft: Draft, before?: SavedGraph) => {
+    const next = await send<SavedGraph>({
+      op: "save",
+      baseRevision: before?.revision ?? 0,
+      baseLayoutRevision: before?.layoutRevision ?? 0,
+      definition: draft.definition,
+      layout: draft.layout,
+    });
+    const id = next.definition.id;
+    setWorkspace(
+      (w) =>
+        w && {
+          ...w,
+          graphs: w.graphs.some((g) => g.definition.id === id)
+            ? w.graphs.map((g) => (g.definition.id === id ? next : g))
+            : [...w.graphs, next],
+          revisions: {
+            ...w.revisions,
+            [graphKey(id, next.revision)]: next.definition,
+          },
+        },
+    );
+    return next;
+  };
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const next = await store({ definition, layout }, saved);
+      setNotice(null);
+      const parentId = trail.length
+        ? trail.slice(0, -1).reduce((id, c) => {
+            const node = draftOf(id)?.definition.nodes.find(
+              (n) => n.id === c.node,
+            );
+            return node && node.kind !== "operation" ? node.body.graph : id;
+          }, root)
+        : null;
+      const parent = parentId ? draftOf(parentId) : undefined;
+      const holder = parent?.definition.nodes.find(
+        (n) => n.id === trail.at(-1)?.node,
+      );
+      if (
+        parent &&
+        holder &&
+        holder.kind !== "operation" &&
+        holder.body.revision < next.revision
+      )
+        setNotice({
+          text: `Saved r${next.revision}. ${parent.definition.name} still uses r${holder.body.revision}.`,
+          action: {
+            label: `Use r${next.revision}`,
+            run: () => {
+              commit({
+                definition: {
+                  ...parent.definition,
+                  nodes: parent.definition.nodes.map((n) =>
+                    n.id === holder.id && n.kind !== "operation"
+                      ? { ...n, body: { ...n.body, revision: next.revision } }
+                      : n,
+                  ),
+                },
+                layout: parent.layout,
+              });
+              setNotice({
+                text: `${parent.definition.name} now uses r${next.revision}. Save it to run the change.`,
+              });
+            },
+          },
+        });
+    } catch (error) {
+      fail(error);
+    }
+    setSaving(false);
+  };
+
+  const undo = () => {
+    const h = histories[graph];
+    if (!h?.past.length) return;
+    const now = h.past[h.past.length - 1];
+    setHistories({
+      ...histories,
+      [graph]: { now, past: h.past.slice(0, -1) },
+    });
+    setSelected(null);
+    void verify(now.definition);
+  };
+
+  const freeId = (base: string) => {
+    const short = base.slice(0, 56);
+    let id = short;
+    for (let i = 2; definition.nodes.some((n) => n.id === id); i++)
+      id = short + "-" + i;
+    return id;
+  };
+  const add = (node: GraphNode) => {
+    const beside = selected?.type === "node" ? layout[selected.id] : undefined;
+    const pane = document.querySelector(".gs-canvas")?.getBoundingClientRect();
+    const centre =
+      pane &&
+      flow.current?.screenToFlowPosition({
+        x: pane.x + pane.width / 2 - 110,
+        y: pane.y + pane.height / 2 - 60,
+      });
+    const at = beside
+      ? { x: beside.x + 285, y: beside.y }
+      : { x: Math.round(centre?.x ?? 80), y: Math.round(centre?.y ?? 80) };
+    while (
+      Object.values(layout).some(
+        (p) => Math.abs(p.x - at.x) < 235 && Math.abs(p.y - at.y) < 150,
+      )
+    )
+      at.y += 60;
+    commit({
+      definition: { ...definition, nodes: [...definition.nodes, node] },
+      layout: { ...layout, [node.id]: at },
+    });
+    setSelected({ type: "node", id: node.id });
+    setTab("config");
+    setDrawer(true);
+  };
+  const addGraph = (
+    { definition: body, revision }: Pick<SavedGraph, "definition" | "revision">,
+    kind: Container,
+  ) => {
+    const base = {
+      id: freeId(kind === "foreach" ? "each" : kind),
+      title: body.name,
+      brief: "",
+      body: { graph: body.id, revision },
+    };
+    add(
+      kind === "subgraph"
+        ? { ...base, kind }
+        : kind === "loop"
+          ? { ...base, kind, maxIterations: 3 }
+          : {
+              ...base,
+              kind,
+              maxItems: 250,
+              concurrency: 3,
+              onItemFailure: "collect",
+            },
+    );
+  };
+  const extractFunction = async (node: GraphNode & { kind: "operation" }) => {
+    const id = "function-" + crypto.randomUUID().slice(0, 8);
+    const bodyNode = { ...node, id: "function" };
+    const body: GraphDefinition = {
+      schemaVersion: 1,
+      id,
+      name: node.title,
+      inputs: { cohort: { type: "cohort", required: true } },
+      outputs: { cohort: { type: "cohort", required: true } },
+      nodes: [bodyNode],
+      edges: [
+        {
+          id: "wire-1",
+          from: { node: "input", port: "cohort" },
+          to: { node: "function", port: "cohort" },
+        },
+        {
+          id: "wire-2",
+          from: { node: "function", port: "cohort" },
+          to: { node: "output", port: "cohort" },
+        },
+      ],
+    };
+    try {
+      const saved = await store({
+        definition: body,
+        layout: place(body, {}),
+      });
+      commit({
+        definition: {
+          ...definition,
+          nodes: definition.nodes.map((current) =>
+            current.id === node.id
+              ? {
+                  id: node.id,
+                  title: node.title,
+                  brief: node.brief,
+                  kind: "subgraph" as const,
+                  body: { graph: id, revision: saved.revision },
+                }
+              : current,
+          ),
+        },
+        layout,
+      });
+      setNotice({
+        text: `Saved ${body.name} r${saved.revision} under Your functions. Save this graph to keep the reference.`,
+      });
+    } catch (error) {
+      fail(error);
+    }
+  };
+
+  const createGraph = async (kind: Container | "plan") => {
+    const port = (type: string, required = true) => ({ type, required });
+    const start = { subgraph: "value", loop: "state", foreach: "item" };
+    const end = { subgraph: "value", loop: "complete", foreach: "result" };
+    const type = kind === "subgraph" ? "company-list" : "company";
+    const names = {
+      plan: "New graph",
+      subgraph: "New subflow",
+      loop: "New loop",
+      foreach: "New per-item graph",
+    };
+    const made: GraphDefinition = {
+      schemaVersion: 1,
+      id: "graph-" + crypto.randomUUID().slice(0, 8),
+      name: names[kind],
+      inputs: kind === "plan" ? {} : { [start[kind]]: port(type) },
+      outputs:
+        kind === "plan"
+          ? {}
+          : {
+              [end[kind]]: port(type, kind !== "loop"),
+              ...(kind === "loop" ? { continue: port(type, false) } : {}),
+            },
+      nodes: [],
+      edges:
+        kind === "plan"
+          ? []
+          : [
+              {
+                id: "wire-1",
+                from: { node: "input", port: start[kind] },
+                to: { node: "output", port: end[kind] },
+              },
+            ],
+    };
+    try {
+      const next = await store({ definition: made, layout: place(made, {}) });
+      if (kind === "plan") go(made.id);
+      else addGraph(next, kind);
+    } catch (error) {
+      fail(error);
+    }
+  };
+
+  const link = (from: GraphEdge["from"], to: GraphEdge["to"]) => {
+    const made = connect(definition, from, to, workspace.ports);
+    if ("error" in made) return setNotice({ text: made.error });
+    setNotice(null);
+    edit({ ...definition, edges: [...definition.edges, made.edge] });
+  };
+
+  const ask = async (goal: string) => {
+    setReply("");
+    try {
+      const next = await send<Proposal>({
+        op: "propose",
+        goal,
+        definition,
+        layout,
+        ...(selected?.type === "node" ? { selected: selected.id } : {}),
+      });
+      setWorkspace((w) => w && { ...w, ports: { ...w.ports, ...next.ports } });
+      setProposal(next);
+      setSelected(null);
+    } catch (error) {
+      setReply(errorText(error));
+    }
+  };
+  const apply = async () => {
+    if (!proposal || proposal.graph !== graph) return;
+    if (proposal.baseDigest !== digest(definition)) {
+      setProposal(null);
+      setReply("The graph changed since Eve answered. Ask again.");
+      return;
+    }
+    try {
+      for (const g of proposal.proposal.subgraphs)
+        await store({ definition: g, layout: place(g, {}) });
+      commit({
+        definition: proposal.preview,
+        layout: place(proposal.preview, layout),
+      });
+      setProposal(null);
+      setReply("");
+    } catch (error) {
+      fail(error);
+    }
+  };
+
+  const start = async (event: string, grants: string[]) => {
+    if (!rootSaved) return;
+    try {
+      const next = await send<RunSnapshot>({
+        op: "start",
+        requestId: crypto.randomUUID(),
+        graph: root,
+        revision: rootSaved.revision,
+        event,
+        grants,
+      });
+      setRun(next);
+      setRunId(next.id);
+      setTrail([]);
+      setSelected(null);
+      setViewing(true);
+      setStarting(false);
+      setTab("trace");
+      setDrawer(true);
+      setNotice(null);
+    } catch (error) {
+      fail(error);
+    }
+  };
+
+  const runs = workspace.runs.filter((r) => r.graph === root);
+  const node = selected?.type === "node" ? selected.id : undefined;
+  const heading = node
+    ? (definition.nodes.find((n) => n.id === node)?.title ??
+      (node === "input" ? "Graph inputs" : "Graph outputs"))
+    : selected?.type === "edge"
+      ? "Connection"
+      : definition.name;
+
+  return (
+    <main className="gs">
+      <header className="gs-top">
+        <select
+          aria-label="Graph"
+          value={root}
+          onChange={(e) => go(e.target.value)}
+        >
+          {workspace.graphs.map((g) => (
+            <option key={g.definition.id} value={g.definition.id}>
+              {g.definition.name}
+            </option>
+          ))}
+        </select>
+        <button onClick={() => createGraph("plan")}>
+          <Plus size={14} /> New graph
+        </button>
+        <span className="gs-state" role="status" aria-label="Save state">
+          {viewing && run
+            ? `Showing r${run.revision} from run ${run.number}`
+            : change.program.length
+              ? "Program changed: " + change.program.join(", ")
+              : change.moved
+                ? `Layout only: ${change.moved} moved`
+                : `Saved r${saved.revision}`}
+        </span>
+        {workspace.testData && <span className="gs-state">Test data</span>}
+        <span className="push" />
+        {viewing ? (
+          <button onClick={leaveRun}>Back to editing</button>
+        ) : (
+          <>
+            <button
+              className="gs-icon"
+              aria-label="Undo"
+              disabled={!histories[graph]?.past.length || locked}
+              onClick={undo}
+            >
+              <Undo2 size={14} />
+            </button>
+            <button
+              disabled={
+                saving || locked || (!change.program.length && !change.moved)
+              }
+              onClick={save}
+            >
+              {change.program.length || !change.moved
+                ? `Save r${saved.revision + 1}`
+                : "Save layout"}
+            </button>
+          </>
+        )}
+        {runs.length > 0 && (
+          <select
+            aria-label="Runs"
+            value={viewing ? (runId ?? "") : ""}
+            onChange={(e) => {
+              setRunId(e.target.value);
+              setViewing(true);
+              setTrail([]);
+              setSelected(null);
+              setTab("trace");
+              setDrawer(true);
+            }}
+          >
+            <option value="" disabled>
+              Runs
+            </option>
+            {runs.map((r) => (
+              <option key={r.id} value={r.id}>
+                Run {r.number}
+              </option>
+            ))}
+          </select>
+        )}
+        {viewing && live ? (
+          <button
+            onClick={() =>
+              send<RunSnapshot>({ op: "stop", run: run.id }).then(setRun, fail)
+            }
+          >
+            Stop run
+          </button>
+        ) : (
+          <button
+            className="primary"
+            disabled={!rootReady || !!previewing}
+            title={
+              rootReady
+                ? undefined
+                : "Save the graph and finish its setup first"
+            }
+            aria-expanded={starting}
+            onClick={() => setStarting(!starting)}
+          >
+            <Play size={13} /> Run
+          </button>
+        )}
+      </header>
+      <div className="gs-work">
+        <div className="gs-canvas">
+          <GraphCanvas
+            key={[
+              viewing ? run?.id : "edit",
+              root,
+              ...trail.map((c) => c.node),
+              preview ? "preview" : "",
+            ].join("/")}
+            definition={preview?.definition ?? definition}
+            layout={preview?.layout ?? layout}
+            context={workspace}
+            issues={
+              viewing
+                ? {}
+                : Object.fromEntries(
+                    found.flatMap((i) => (i.node ? [[i.node, i.message]] : [])),
+                  )
+            }
+            events={events}
+            marks={preview?.marks ?? noMarks}
+            selected={selected}
+            locked={locked}
+            onReady={(f) => {
+              flow.current = f;
+            }}
+            onSelect={(s) => {
+              setSelected(s);
+              if (s) setDrawer(true);
+            }}
+            onMove={(moves: GraphLayout, first) =>
+              commit(
+                { definition, layout: { ...layout, ...moves } },
+                first ? undefined : "move",
+              )
+            }
+            onConnect={link}
+            canConnect={(from, to) =>
+              "edge" in connect(definition, from, to, workspace.ports)
+            }
+            onDelete={(nodes, edges) => {
+              const gone = new Set(nodes);
+              const cut = new Set(edges);
+              edit({
+                ...definition,
+                nodes: definition.nodes.filter((n) => !gone.has(n.id)),
+                edges: definition.edges.filter(
+                  (e) =>
+                    !cut.has(e.id) &&
+                    !gone.has(e.from.node) &&
+                    !gone.has(e.to.node),
+                ),
+              });
+              setSelected(null);
+            }}
+            onOpen={openNode}
+          />
+          <nav
+            className="gs-crumbs"
+            aria-label="Graph path"
+            hidden={!trail.length && !viewing}
+          >
+            <button
+              className="gs-quiet"
+              disabled={!trail.length}
+              onClick={() => {
+                setTrail([]);
+                setSelected(null);
+              }}
+            >
+              {rootName}
+            </button>
+            {crumbs.map((c, i) => (
+              <span key={i}>
+                <ChevronRight size={12} aria-hidden />
+                <button
+                  className="gs-quiet"
+                  disabled={i === crumbs.length - 1}
+                  onClick={() => {
+                    setTrail(trail.slice(0, i + 1));
+                    setSelected(null);
+                  }}
+                >
+                  {c.title}
+                </button>
+                {c.options.length > 0 && (
+                  <select
+                    aria-label={`Shown part of ${c.title}`}
+                    value={c.run}
+                    onChange={(e) =>
+                      setTrail(
+                        trail.map((t, j) =>
+                          j === i ? { ...t, run: e.target.value } : t,
+                        ),
+                      )
+                    }
+                  >
+                    {c.options.map((o) => (
+                      <option key={o} value={o}>
+                        {pathTitles([o], undefined, {})[0]}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </span>
+            ))}
+            {viewing && run && <Status value={run.state} />}
+          </nav>
+          {!locked && (
+            <AddStep
+              key={graph}
+              workspace={workspace}
+              graph={graph}
+              addOperation={(o) =>
+                add({
+                  id: freeId(o.id),
+                  title: o.title,
+                  brief: "",
+                  kind: "operation",
+                  operation: o.id,
+                  revision: o.revision,
+                  config: o.defaultConfig,
+                })
+              }
+              addGraph={addGraph}
+              createGraph={createGraph}
+            />
+          )}
+          {!viewing && (
+            <EveBar
+              proposal={previewing}
+              reply={reply}
+              disabled={locked}
+              about={definition.nodes.find((n) => n.id === node)?.title}
+              ask={ask}
+              apply={apply}
+              dismiss={() => setProposal(null)}
+            />
+          )}
+          {notice && (
+            <div className="gs-notice" role="alert">
+              {notice.text}
+              {notice.action && (
+                <button onClick={notice.action.run}>
+                  {notice.action.label}
+                </button>
+              )}
+              <button
+                className="gs-icon"
+                aria-label="Dismiss message"
+                onClick={() => setNotice(null)}
+              >
+                <X size={13} />
+              </button>
+            </div>
+          )}
+          {starting && rootSaved && (
+            <RunPanel
+              key={rootSaved.revision}
+              saved={rootSaved}
+              workspace={workspace}
+              start={start}
+              close={() => setStarting(false)}
+            />
+          )}
+        </div>
+        {drawer && (
+          <aside className="gs-drawer" aria-label="Step details">
+            <div className="gs-line gs-heading">
+              <h2>{heading}</h2>
+              <button
+                className="gs-icon"
+                aria-label="Close details"
+                onClick={() => setDrawer(false)}
+              >
+                <X size={14} />
+              </button>
+            </div>
+            <div className="gs-tabs" role="tablist">
+              <button
+                role="tab"
+                aria-selected={tab === "config"}
+                onClick={() => setTab("config")}
+              >
+                Config
+              </button>
+              <button
+                role="tab"
+                aria-selected={tab === "trace"}
+                onClick={() => setTab("trace")}
+              >
+                Live trace
+              </button>
+            </div>
+            {tab === "config" ? (
+              <Config
+                definition={definition}
+                context={workspace}
+                selected={selected}
+                issues={viewing ? [] : found}
+                locked={
+                  viewing
+                    ? "This is the version the run used."
+                    : previewing
+                      ? "Apply or dismiss Eve’s change to keep editing."
+                      : null
+                }
+                latest={(id) =>
+                  workspace.graphs.find((g) => g.definition.id === id)
+                    ?.revision ?? 0
+                }
+                edit={edit}
+                onOpen={openNode}
+                onSelect={setSelected}
+                onExtractFunction={extractFunction}
+              />
+            ) : run && run.graph === root ? (
+              viewing ? (
+                <Trace
+                  run={run}
+                  revisions={workspace.revisions}
+                  prefix={path}
+                  node={
+                    node === "input" || node === "output" ? undefined : node
+                  }
+                  decide={async (hold, choice, note) => {
+                    try {
+                      setRun(
+                        await send<RunSnapshot>({
+                          op: "decide",
+                          run: run.id,
+                          path: [...hold.path],
+                          attempt: hold.attempt,
+                          choice,
+                          note,
+                        }),
+                      );
+                    } catch (error) {
+                      fail(error);
+                    }
+                  }}
+                  onShow={show}
+                />
+              ) : (
+                <div className="gs-trace">
+                  <div className="gs-line">
+                    <span>
+                      Run {run.number} used r{run.revision}
+                    </span>
+                    <Status value={run.state} />
+                  </div>
+                  <button
+                    onClick={() => {
+                      setViewing(true);
+                      setTrail([]);
+                      setSelected(null);
+                    }}
+                  >
+                    Show run {run.number}
+                  </button>
+                </div>
+              )
+            ) : (
+              <p className="gs-note gs-trace">No run yet.</p>
+            )}
+          </aside>
+        )}
+      </div>
+    </main>
+  );
+}

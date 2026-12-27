@@ -72,9 +72,24 @@ export function open(s: Source): State {
     sector: 0,
   };
 }
+const paidDisabled =
+  "Paid sources disabled: this workflow has a zero-call budget";
+// Paid search runs only when the operator sets a call limit that covers every
+// search and page this source could request. Paid calls are never retried.
+function paidIssue(s: Source): string | undefined {
+  if (s.kind === "monid") return paidDisabled;
+  if (s.kind !== "search" || !s.account) return;
+  const limit = Number(process.env.STUDIO_CONTEXT_DEV_CALLS || 0);
+  if (!Number.isInteger(limit) || limit < 1) return paidDisabled;
+  if (!process.env.CONTEXT_DEV_API_KEY)
+    return "Add CONTEXT_DEV_API_KEY on the server";
+  const calls = s.queries.length + s.read;
+  if (calls > limit)
+    return `This search could make ${calls} paid calls, above the limit of ${limit}`;
+}
 export function readiness(s: Source): string | undefined {
-  if (s.kind === "monid" || (s.kind === "search" && s.account))
-    return "Paid sources disabled: this workflow has a zero-call budget";
+  const paid = paidIssue(s);
+  if (paid) return paid;
   if (s.kind === "registry" && !process.env.COMPANIES_HOUSE_KEY)
     return "Add COMPANIES_HOUSE_KEY on the server";
 }
@@ -328,14 +343,23 @@ async function search(
 ): Promise<Step> {
   const base = fixtureOrigin() ?? "https://api.context.dev";
   const queries = searchQueries(c.plan, s);
-  const post = async (path: string, body: object, attempts: number) => {
+  const post = async (
+    path: string,
+    body: object,
+    attempts: number,
+    lead?: Lead,
+  ) => {
     const { res, attempt } = await readWithRetry(
       base + "/v1/" + path,
       {
         accept: "application/json",
         maxBytes: 4_000_000,
         signal: c.signal,
-        reserve: c.reserve,
+        reserve: () => {
+          c.reserve();
+          // Saved before sending, so a restart never repeats a billed call.
+          if (s.account) c.checkpoint({ ...state, sent: { lead } });
+        },
         timeout: 60000,
         body,
         key: s.account ? process.env.CONTEXT_DEV_API_KEY : undefined,
@@ -363,6 +387,18 @@ async function search(
     state.credits = (state.credits ?? 0) + (v?.credits_consumed ?? 0);
   };
   state.results ??= [];
+  if (state.sent) {
+    const { lead } = state.sent;
+    const reason = "interrupted after sending, may have been charged";
+    state.sent = undefined;
+    bump(state, reason);
+    return finish({
+      state,
+      documents: lead ? [result(lead, reason)] : [],
+      label: "Paid call interrupted",
+      detail: { url: lead?.url, reason },
+    });
+  }
   // A key may be billed per call, so keyed requests are not repeated automatically.
   const attempts = s.account ? 1 : c.plan.limits.attempts;
   const retry = state.retrySearch?.shift();
@@ -445,6 +481,7 @@ async function search(
       "web/scrape",
       { url: lead.url, formats: { markdown: true } },
       attempts,
+      lead,
     );
     const parsed = scraped.safeParse(data);
     if (!parsed.success) throw new Skip("Unexpected context.dev response");
@@ -871,14 +908,12 @@ export async function collect(
   c: Context,
 ): Promise<Step> {
   const state = structuredClone(previous);
-  if (
-    c.plan.limits.paidCalls === 0 &&
-    (s.kind === "monid" || (s.kind === "search" && s.account))
-  ) {
+  const paid = paidIssue(s);
+  if (paid) {
     const unknown = state.remote?.submitted && !state.remote.runId;
     const reason = unknown
       ? "Charge unknown. Reconcile the submitted request before any new run."
-      : "Paid sources disabled: this workflow has a zero-call budget";
+      : paid;
     fail(state, reason);
     return {
       state,

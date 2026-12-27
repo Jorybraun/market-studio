@@ -8,5 +8,7 @@ export async function register() {
     const { wakeIngest, wakeWatch } = await import("./lib/ingest/worker");
     wakeIngest();
     wakeWatch();
+    const { wakeWorkflows } = await import("./lib/workflow-server");
+    await wakeWorkflows();
   }
 }

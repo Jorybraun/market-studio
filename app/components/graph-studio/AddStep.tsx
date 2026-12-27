@@ -1,0 +1,153 @@
+"use client";
+import { Plus, X } from "lucide-react";
+import { useState } from "react";
+import type {
+  GraphDefinition,
+  GraphNode,
+} from "../../../lib/workflow/contract";
+import {
+  contains,
+  type CatalogEntry,
+  type SavedGraph,
+  type Workspace,
+} from "./model";
+
+export type Container = Exclude<GraphNode["kind"], "operation">;
+
+const fits = (g: GraphDefinition): Container[] => [
+  "subgraph",
+  ...(g.inputs.state ? (["loop"] as const) : []),
+  ...(g.inputs.item && g.outputs.result ? (["foreach"] as const) : []),
+];
+const uses: Record<Container, string> = {
+  subgraph: "Run once",
+  loop: "Repeat",
+  foreach: "For each",
+};
+
+export function AddStep({
+  workspace,
+  graph,
+  addOperation,
+  addGraph,
+  createGraph,
+}: {
+  workspace: Workspace;
+  graph: string;
+  addOperation: (entry: CatalogEntry) => void;
+  addGraph: (saved: SavedGraph, kind: Container) => void;
+  createGraph: (kind: Container) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const matches = (text: string) =>
+    text.toLowerCase().includes(search.trim().toLowerCase());
+  const pick = (run: () => void) => {
+    run();
+    setOpen(false);
+    setSearch("");
+  };
+  const graphs = workspace.graphs.filter(
+    ({ definition: d }) =>
+      d.id !== graph &&
+      !contains(d, graph, workspace.revisions) &&
+      matches(d.name),
+  );
+  const functions = graphs.filter(({ definition: d }) => {
+    const [node] = d.nodes;
+    return (
+      d.nodes.length === 1 &&
+      node.kind === "operation" &&
+      node.operation === "custom-function" &&
+      d.inputs.cohort?.type === "cohort" &&
+      d.outputs.cohort?.type === "cohort"
+    );
+  });
+  const flows = graphs.filter((g) => !functions.includes(g));
+  if (!open)
+    return (
+      <button className="gs-add" onClick={() => setOpen(true)}>
+        <Plus size={14} /> Add step
+      </button>
+    );
+  return (
+    <section
+      className="gs-menu"
+      aria-label="Add a step"
+      onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
+    >
+      <div className="gs-line">
+        <input
+          autoFocus
+          aria-label="Search steps"
+          placeholder="Search steps"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <button
+          className="gs-icon"
+          aria-label="Close steps"
+          onClick={() => setOpen(false)}
+        >
+          <X size={14} />
+        </button>
+      </div>
+      {!search && (
+        <>
+          <h4>New graph inside this one</h4>
+          <div className="gs-new">
+            <button onClick={() => pick(() => createGraph("subgraph"))}>
+              Subflow
+            </button>
+            <button onClick={() => pick(() => createGraph("loop"))}>
+              Loop
+            </button>
+            <button onClick={() => pick(() => createGraph("foreach"))}>
+              For each
+            </button>
+          </div>
+        </>
+      )}
+      <h4>Steps</h4>
+      {workspace.catalog
+        .filter((o) => matches(o.title + " " + o.description))
+        .map((o) => (
+          <button
+            key={o.id + o.revision}
+            className="gs-quiet"
+            onClick={() => pick(() => addOperation(o))}
+          >
+            <b>{o.title}</b>
+            <small>{o.description}</small>
+          </button>
+        ))}
+      {functions.length > 0 && <h4>Your functions</h4>}
+      {functions.map((g) => (
+        <div key={g.definition.id} className="gs-reuse">
+          <b>{g.definition.name}</b>
+          <button
+            aria-label={`Add function: ${g.definition.name}`}
+            onClick={() => pick(() => addGraph(g, "subgraph"))}
+          >
+            Add function
+          </button>
+        </div>
+      ))}
+      {flows.length > 0 && <h4>Your graphs</h4>}
+      {flows.map((g) => (
+        <div key={g.definition.id} className="gs-reuse">
+          <b>{g.definition.name}</b>
+          {fits(g.definition).map((kind) => (
+            <button
+              key={kind}
+              aria-label={`${uses[kind]}: ${g.definition.name}`}
+              onClick={() => pick(() => addGraph(g, kind))}
+            >
+              {uses[kind]}
+            </button>
+          ))}
+        </div>
+      ))}
+    </section>
+  );
+}
