@@ -22,6 +22,7 @@ export function harness(catalog: OperationCatalog) {
       runId: "run-1",
       asOf,
       seed: "seed-1",
+      event: { type: "test", payload: null },
       path,
       signal,
       async effect<T extends Json>(

@@ -4,6 +4,7 @@ import { getEnvironmentVariable } from "@langchain/core/utils/env";
 import {
   graphDefinition,
   grantsOf,
+  listeners,
   operationKey,
   type EffectResult,
   type GraphDefinition,
@@ -73,6 +74,11 @@ export class InvalidGraph extends Error {
     this.issues = issues;
   }
 }
+
+const startedBy = ({ event }: Run) => ({
+  type: event.type,
+  payload: event.payload ?? null,
+});
 
 const pathKey = (path: readonly string[]) => JSON.stringify(path);
 
@@ -168,6 +174,16 @@ export class Workflow {
     for (const [name, { type, required }] of Object.entries(definition.inputs))
       if (Object.hasOwn(inputs, name)) this.checkInput?.(type, inputs[name]);
       else if (required) throw Error(`Missing input "${name}"`);
+    const [listener] = listeners(definition, this.catalog);
+    if (!listener && event.payload !== undefined)
+      throw Error("This graph does not start from an event with data");
+    if (listener) {
+      if (event.type !== listener.event)
+        throw Error(`This graph starts from the event "${listener.event}"`);
+      if (event.payload === undefined)
+        throw Error(`The event "${listener.event}" needs its data`);
+      this.checkInput?.(listener.type, event.payload);
+    }
     const ids = grants.map(({ id }) => id);
     if (new Set(ids).size !== ids.length) throw Error("Duplicate grant");
     for (const { id, budgetMicros } of grants)
@@ -540,6 +556,7 @@ class Effects {
       runId: run.id,
       asOf: run.asOf,
       seed: run.seed,
+      event: startedBy(run),
       path,
       signal,
       effect: (request, call) => {
@@ -707,6 +724,7 @@ class ReplayHost implements Host {
         runId: this.run.id,
         asOf: this.run.asOf,
         seed: this.run.seed,
+        event: startedBy(this.run),
         path,
         signal: this.signal,
         effect: async <T extends Json>(

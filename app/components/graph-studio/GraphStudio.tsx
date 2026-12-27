@@ -30,6 +30,7 @@ import {
   type Proposal,
   type RunSnapshot,
   type SavedGraph,
+  type StartValues,
   type Workspace,
   terminal,
 } from "./model";
@@ -672,7 +673,11 @@ export function GraphStudio() {
     }
   };
 
-  const start = async (event: string, grants: string[]) => {
+  const start = async (
+    event: string,
+    grants: string[],
+    values: StartValues,
+  ) => {
     if (!rootSaved) return;
     try {
       const next = await send<RunSnapshot>({
@@ -682,6 +687,7 @@ export function GraphStudio() {
         revision: rootSaved.revision,
         event,
         grants,
+        ...values,
       });
       setRun(next);
       setRunId(next.id);

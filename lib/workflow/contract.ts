@@ -98,6 +98,8 @@ export type OperationContext = {
   // a restart or replay gives the same result.
   asOf: string;
   seed: string;
+  // What started the run. Null data means the event carried none.
+  event: { type: string; payload: Json | null };
   // Node ids from the root graph, with "pass:<n>" for a loop and "item:<key>" for
   // a foreach.
   path: readonly string[];
@@ -141,6 +143,8 @@ export type Operation = {
   grants: readonly string[];
   // The grants this config uses, when they depend on it. A subset of `grants`.
   needs?(config: unknown): readonly string[];
+  // Set by an operation that starts its graph from an event.
+  listens?(config: unknown): { event: string; type: string };
   run(
     context: OperationContext,
     call: {
@@ -155,6 +159,19 @@ export type Operation = {
 export function grantsOf(operation: Operation, config: unknown) {
   const parsed = operation.needs && operation.config.safeParse(config);
   return parsed?.success ? operation.needs!(parsed.data) : operation.grants;
+}
+
+/** The events a graph starts from. A valid graph has at most one. */
+export function listeners(graph: GraphDefinition, catalog: OperationCatalog) {
+  return graph.nodes.flatMap((node) => {
+    if (node.kind !== "operation") return [];
+    const operation = catalog.get(operationKey(node.operation, node.revision));
+    const config =
+      operation?.listens && operation.config.safeParse(node.config);
+    return config?.success
+      ? [{ node: node.id, ...operation!.listens!(config.data) }]
+      : [];
+  });
 }
 
 export type OperationCatalog = ReadonlyMap<string, Operation>;

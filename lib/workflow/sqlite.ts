@@ -53,6 +53,7 @@ type RunRow = {
   outputs: string | null;
   error: string | null;
   created: string;
+  payload: string | null;
 };
 type EffectRow = {
   path: string;
@@ -93,6 +94,7 @@ const toRun = (row: RunRow): Run => ({
     id: row.event,
     type: row.type,
     ...(row.caused_by && { causedBy: row.caused_by }),
+    ...(row.payload !== null && { payload: JSON.parse(row.payload) }),
   },
   inputs: JSON.parse(row.inputs),
   asOf: row.as_of,
@@ -318,8 +320,13 @@ export class SqliteWorkflowStorage implements WorkflowStorage {
           this.at(),
         );
       }
-      const existing = this.store.one<{ inputs: string; grants: string }>(
-        "select inputs,grants from workflow_runs where event=? and graph=? and revision=?",
+      const payload = event.payload === undefined ? null : json(event.payload);
+      const existing = this.store.one<{
+        inputs: string;
+        grants: string;
+        payload: string | null;
+      }>(
+        "select inputs,grants,payload from workflow_runs where event=? and graph=? and revision=?",
         event.id,
         input.graph,
         input.revision,
@@ -327,13 +334,15 @@ export class SqliteWorkflowStorage implements WorkflowStorage {
       if (existing) {
         if (
           digest(JSON.parse(existing.inputs)) !== digest(input.inputs) ||
-          digest(JSON.parse(existing.grants)) !== digest(input.grants)
+          digest(JSON.parse(existing.grants)) !== digest(input.grants) ||
+          digest(JSON.parse(existing.payload ?? "null")) !==
+            digest(event.payload ?? null)
         )
           throw Error("This event already started a run with other inputs");
         return;
       }
       this.store.write(
-        "insert into workflow_runs(id,event,graph,revision,inputs,as_of,seed,grants,manifest,status,created) values(?,?,?,?,?,?,?,?,?,'queued',?)",
+        "insert into workflow_runs(id,event,graph,revision,inputs,as_of,seed,grants,manifest,payload,status,created) values(?,?,?,?,?,?,?,?,?,?,'queued',?)",
         input.id,
         event.id,
         input.graph,
@@ -343,6 +352,7 @@ export class SqliteWorkflowStorage implements WorkflowStorage {
         input.seed,
         json(input.grants),
         json(input.manifest),
+        payload,
         this.at(),
       );
       this.push(input.id, { cause: "start" });

@@ -174,7 +174,7 @@ function Field({
         <TypeSelect
           value={String(value ?? "")}
           options={typeOptions(
-            schema.types === "outputs" ? "outputs" : "inputs",
+            schema.types as Parameters<typeof typeOptions>[0],
             context,
           )}
           context={context}

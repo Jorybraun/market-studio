@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  listeners,
   operationKey,
   type GraphDefinition,
   type GraphNode,
@@ -136,6 +137,16 @@ export function checkGraph(
       );
       if (cycle) issues.push(`Node "${node.id}": recursive graph ${cycle}`);
     }
+  }
+
+  for (const { node } of listeners(graph, catalog).slice(1))
+    issues.push(`Node "${node}": a graph can start from one event only`);
+  for (const node of graph.nodes) {
+    const body = node.kind !== "operation" && findGraph(library, node.body);
+    if (body && listeners(body, catalog).length)
+      issues.push(
+        `Node "${node.id}": ${body.name} starts from an event, so it cannot run inside another graph`,
+      );
   }
 
   const pairs = new Set<string>();

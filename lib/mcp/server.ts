@@ -9,6 +9,7 @@ import {
   graphDefinition,
   graphLayout,
   id,
+  listeners,
   type Hold,
 } from "../workflow";
 import { grantLimits, handle, type Server } from "../workflow-api";
@@ -248,6 +249,69 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
         })),
       });
       return text({ run: run.id, status: run.status });
+    },
+  );
+  async function listening() {
+    const found = [];
+    for (const { graph, revision } of await storage.graphs()) {
+      const definition = (await storage.graph({ graph, revision }))!;
+      for (const { event, type } of listeners(definition, server.catalog))
+        found.push({ event, data: type, graph, revision });
+    }
+    return found;
+  }
+  mcp.registerTool(
+    "list_events",
+    {
+      description:
+        "List the events that start a graph, and the data each needs.",
+      annotations: reads,
+    },
+    async () => text(await listening()),
+  );
+  mcp.registerTool(
+    "send_event",
+    {
+      description:
+        "Report that something happened. Starts the latest version of every graph that listens for it. Use the event's own ID, so sending it again never starts a second run.",
+      inputSchema: {
+        event: z.string().trim().min(1).max(80),
+        eventId: z.string().trim().min(1).max(100),
+        data: z.json(),
+      },
+    },
+    async ({ event, eventId, data }) => {
+      const graphs = (await listening()).filter((l) => l.event === event);
+      if (!graphs.length) throw Error("No graph listens for " + event);
+      const allowed = allowedGrants();
+      const results = [];
+      for (const { graph, revision } of graphs)
+        try {
+          const needed = await server.workflow.grantsFor({ graph, revision });
+          const refused = needed.find((grant) => !allowed.includes(grant));
+          if (refused)
+            throw Error(
+              "The operator has not allowed agents to use " + refused,
+            );
+          const run = await server.workflow.start({
+            graph,
+            revision,
+            event: { id: "event-" + eventId, type: event, payload: data },
+            inputs: {},
+            grants: needed.map((grant) => ({
+              id: grant,
+              budgetMicros: grantLimits[grant].budgetMicros,
+            })),
+          });
+          results.push({ graph, revision, run: run.id, status: run.status });
+        } catch (error) {
+          results.push({
+            graph,
+            revision,
+            problem: error instanceof Error ? error.message : "Not started",
+          });
+        }
+      return text(results);
     },
   );
   mcp.registerTool(

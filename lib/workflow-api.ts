@@ -285,8 +285,12 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
       const run = await workflow.start({
         graph: c.graph,
         revision: c.revision,
-        event: { id: "manual-" + c.requestId, type: c.event },
-        inputs: {},
+        event: {
+          id: "manual-" + c.requestId,
+          type: c.event,
+          ...(c.payload !== undefined && { payload: c.payload }),
+        },
+        inputs: c.inputs,
         grants: c.grants.map((id) => ({
           id,
           budgetMicros: grantLimits[id].budgetMicros,
