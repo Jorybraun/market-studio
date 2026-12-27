@@ -31,6 +31,12 @@ test("MCP is off until a token is set", async () => {
   expect((await post()).status).toBe(503);
 });
 
+test("MCP is off in a hosted preview", async () => {
+  vi.stubEnv("CURSOR_APP_ID", "app_preview");
+  vi.stubEnv("STUDIO_MCP_TOKEN", token);
+  expect((await post()).status).toBe(503);
+});
+
 test("MCP accepts only a local client with the token", async () => {
   vi.stubEnv("STUDIO_MCP_TOKEN", token);
   const ok = await post();

@@ -187,7 +187,11 @@ export class BoardStore {
   }
 
   async poll(board: Board, allowed: string) {
-    if (process.env.STUDIO_FIXTURE_ORIGIN || allowed !== boardUrl(board))
+    if (
+      process.env.STUDIO_FIXTURE_ORIGIN ||
+      process.env.CURSOR_APP_ID ||
+      allowed !== boardUrl(board)
+    )
       throw Error("Public sources disabled");
     const account = boardKey(board),
       url = boardUrl(board);

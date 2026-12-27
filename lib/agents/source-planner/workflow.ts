@@ -65,6 +65,7 @@ function approvedModel(modelOverride: string | undefined, fallback: string) {
 }
 
 export function provider(modelOverride?: string) {
+  if (process.env.CURSOR_APP_ID) return;
   const baseUrl = process.env.STUDIO_AGENT_BASE_URL;
   const apiKey = process.env.STUDIO_AGENT_API_KEY;
   const model = process.env.STUDIO_AGENT_MODEL;

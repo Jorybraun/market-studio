@@ -1,4 +1,4 @@
-import { guarded } from "../../../api/guard";
+import { admit } from "../../../api/guard";
 import { ingest } from "../../../../lib/ingest/worker";
 import {
   employerLists,
@@ -6,7 +6,8 @@ import {
 } from "../../../../lib/registry/employer-lists";
 
 export async function POST(req: Request) {
-  if (!guarded(req, 1_000_000)) return new Response(null, { status: 403 });
+  const refused = await admit(req, 1_000_000);
+  if (refused) return refused;
   try {
     const command = listCommand.parse(await req.json());
     return Response.json(employerLists(ingest(), command));

@@ -5,6 +5,7 @@ import { isUtf8 } from "node:buffer";
 import { once } from "node:events";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
+import { hostedPreview } from "../preview";
 
 export const agentName = "MarketStudio";
 const agent = agentName + "/0.1 (single-operator research; honours robots.txt)";
@@ -210,6 +211,8 @@ async function follow(u: URL, o: Options, signal: AbortSignal): Promise<Reply> {
   const fixture = fixtureOrigin();
   if (!fixture && process.env.STUDIO_FIXTURE_ORIGIN)
     throw new Skip("Invalid fixture origin");
+  if (hostedPreview() && !fixture)
+    throw new Skip("Live reads are off in this preview");
   validate(u, fixture);
   if (o.key && !fixture && u.protocol !== "https:")
     throw new Skip("Credentials require HTTPS");

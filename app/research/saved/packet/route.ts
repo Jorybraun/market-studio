@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { guarded } from "../../../api/guard";
+import { admit } from "../../../api/guard";
 import { ingest } from "../../../../lib/ingest/worker";
 import { BoardStore, boardCommand } from "../../../../lib/ingest/board-store";
 import { boards, boardKey } from "../../../../lib/registry/employers";
@@ -324,7 +324,8 @@ async function check(input: z.infer<typeof checkRequest>) {
 }
 
 export async function POST(req: Request) {
-  if (!guarded(req, 16000)) return new Response(null, { status: 403 });
+  const refused = await admit(req, 16000);
+  if (refused) return refused;
   try {
     const body = await req.json();
     if (typeof body?.op === "string" && body.op.startsWith("board")) {

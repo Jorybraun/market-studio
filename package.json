@@ -6,7 +6,7 @@
   },
   "scripts": {
     "build": "next build --webpack",
-    "start": "next start -H 127.0.0.1 -p 4180",
+    "start": "node scripts/start.mjs",
     "check": "tsc --noEmit",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,mjs,cjs,css,json,yml,yaml}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,mjs,cjs,css,json,yml,yaml}\"",

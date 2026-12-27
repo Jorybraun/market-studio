@@ -1,13 +1,13 @@
 import { handle, Refused } from "../../../lib/workflow-api";
 import { workflowServer } from "../../../lib/workflow-server";
 import { command } from "../../components/graph-studio/model";
-import { guarded } from "../guard";
+import { admit } from "../guard";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
-  if (!guarded(req, 1_500_000))
-    return Response.json({ error: "Request refused." }, { status: 403 });
+  const refused = await admit(req, 1_500_000);
+  if (refused) return refused;
   const parsed = command.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     const { path, message } = parsed.error.issues[0];

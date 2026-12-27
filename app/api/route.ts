@@ -3,7 +3,7 @@ import { z } from "zod";
 import { definition } from "../../lib/contracts";
 import { answer } from "../../lib/store";
 import { store, wake } from "../../lib/worker";
-import { guarded } from "./guard";
+import { admit } from "./guard";
 const id = z.int().positive(),
   text = z.string().max(12_000_000),
   grant = z.boolean();
@@ -66,7 +66,8 @@ const request = z.discriminatedUnion("op", [
   }),
 ]);
 export async function POST(req: Request) {
-  if (!guarded(req, 25000000)) return new Response(null, { status: 403 });
+  const refused = await admit(req, 25000000);
+  if (refused) return refused;
   try {
     const parsed = request.safeParse(await req.json());
     if (!parsed.success)
