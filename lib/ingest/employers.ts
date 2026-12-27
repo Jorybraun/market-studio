@@ -7,12 +7,7 @@ import {
   type SourceStatus,
 } from "./plan";
 import type { Ingest } from "./store";
-import {
-  boardLead,
-  publicIndex,
-  publishedJobs,
-  type Vacancy,
-} from "./vacancies";
+import { boardLead, publishedJobs, type Vacancy } from "./vacancies";
 
 type Decision = "investigate" | "hold" | "exclude";
 export type EmployerResult = Omit<Vacancy, "description" | "expires"> & {
@@ -30,6 +25,11 @@ export type EmployerResult = Omit<Vacancy, "description" | "expires"> & {
   decision: Decision;
   reason: string;
   excerpt: string;
+};
+
+type ReplayResult = Omit<EmployerResult, "mode"> & {
+  mode: "replay";
+  evaluatedVersion: number;
 };
 
 const quoted = (s: string) =>
@@ -62,22 +62,28 @@ const generic = new Set(
     "uk gb united kingdom company companies employer employers team teams look hire hiring hires role roles must need needs seeking requiring required work working",
   ),
 );
-const negative = /\b(?:not|no|never|without|won['’]t|cannot)\b/i;
+const negative =
+  /\b(?:not(?! limited to\b)|no|never|without|won['’]t|cannot)\b/i;
 
 function icpGap(icp: string, description: string) {
   const phrases = quoted(icp);
-  const terms = phrases.length
-    ? phrases
-    : keywords(icp).filter((w) => !generic.has(w) && !w.match(city));
-  if (!terms.length) return "No specific posting terms in the saved ICP";
+  const terms = keywords(icp.replace(/["“][^"”]+["”]/g, "")).filter(
+    (w) => !generic.has(w) && !w.match(city),
+  );
+  if (!terms.length && !phrases.length)
+    return "No specific posting terms in the saved ICP";
   const passages = description
     .split(/\n+|(?<=[.!?])\s+/)
     .filter((p) => !negative.test(p));
   const supported = new Set(keywords(passages.join(" ")));
-  const missing = terms.find((w) =>
-    phrases.length ? !passages.some((p) => contains(p, w)) : !supported.has(w),
-  );
-  return missing ? "No affirmative posting evidence for ICP: " + missing : null;
+  const missing =
+    phrases.find((w) => !passages.some((p) => contains(p, w))) ??
+    terms.find((w) => !supported.has(w));
+  return missing
+    ? "No affirmative match for the saved ICP wording “" +
+        missing +
+        "”. Review equivalent duties manually."
+    : null;
 }
 
 // A literal screen of one vacancy. Never assemble a positive from multiple
@@ -89,9 +95,10 @@ export function assessVacancy(
   coverage: SourceStatus,
   now: number,
 ) {
+  let locationNote = "";
   const hold = (reason: string, excerpt = v.title) => ({
     decision: "hold" as const,
-    reason,
+    reason: locationNote + reason,
     excerpt,
   });
   const exclude = (reason: string) => ({
@@ -103,7 +110,7 @@ export function assessVacancy(
   if (!t) return hold("No saved market and ICP");
   const titles = quoted(t.segment);
   if (!titles.length) titles.push(...(normalize(t.segment).match(role) ?? []));
-  if (v.kind === "search" || v.kind === "link")
+  if (v.kind !== "posting")
     return hold(
       (titles.some((x) => contains(v.title, x))
         ? "Possible segment match. "
@@ -118,18 +125,31 @@ export function assessVacancy(
   if (disallowed) return exclude("Excluded title: " + disallowed);
   if (titles.length && !titles.some((x) => contains(v.title, x)))
     return exclude("Title outside segment: " + titles.join(" or "));
-  if (v.kind === "index")
-    return hold(
-      "Index lead only. Check the current employer posting and ICP before investigating.",
-    );
   if (!titles.length)
     return hold(
       "No testable role. Quote a required job title in the saved segment.",
     );
   const market = normalize(t.segment + " " + t.icp);
   const cities = market.match(city) ?? [];
-  if (cities.length && !cities.some((c) => contains(v.location, c)))
-    return hold("Location not established: " + cities.join(" or "));
+  const inTitle = cities.find((c) => contains(v.title, c));
+  if (cities.length && !cities.some((c) => contains(v.location, c))) {
+    if (!inTitle)
+      return hold("Location not established: " + cities.join(" or "));
+    if (!/^(?:uk|gb|united kingdom)$/i.test(v.location))
+      return hold(
+        "Title names " +
+          inTitle +
+          "; verify against location metadata: " +
+          (v.location || "missing"),
+      );
+    locationNote =
+      "Title names " +
+      inTitle[0].toUpperCase() +
+      inTitle.slice(1) +
+      "; location metadata gives only " +
+      v.location +
+      ". ";
+  }
   if (
     (brief.geography === "GB" || uk.test(market)) &&
     !uk.test(v.location) &&
@@ -142,7 +162,11 @@ export function assessVacancy(
   )
     return hold("Conflicting location: verify UK eligibility");
   if (coverage !== "complete") return hold("Source coverage: " + coverage);
-  if (now - Date.parse(observed) > 7 * 86400000 || Date.parse(observed) > now)
+  if (
+    !Number.isFinite(Date.parse(observed)) ||
+    now - Date.parse(observed) > 7 * 86400000 ||
+    Date.parse(observed) > now
+  )
     return hold("Recheck the posting: observation outside the last seven days");
   if (
     !v.dated ||
@@ -157,16 +181,38 @@ export function assessVacancy(
   const contrary = findings.find((f) => f.stance === "against");
   if (contrary)
     return hold("Contrary clue: " + contrary.clue, contrary.excerpt);
+  if (negative.test(t.icp))
+    return hold("Check negative ICP requirements manually");
   const missing = icpGap(t.icp, v.description);
-  if (missing) return hold(missing);
+  if (missing) {
+    const wanted = new Set(keywords(t.icp).filter((w) => !generic.has(w)));
+    const nearby = v.description
+      .split(/\n+|(?<=[.!?])\s+/)
+      .find((p) => !negative.test(p) && keywords(p).some((w) => wanted.has(w)));
+    return hold(missing, nearby?.slice(0, 600));
+  }
   const gap = brief.clues.find((c) => !findings.some((f) => f.clue === c));
-  if (gap) return hold("Missing supporting clue: " + gap);
+  if (gap)
+    return hold(
+      "No matching passage for clue: " + gap + ". Check equivalent duties.",
+    );
   if (findings.some((f) => negative.test(f.excerpt)))
     return hold("Check negation in the supporting passage");
   return {
     decision: "investigate" as const,
-    reason: "Title, ICP wording and supporting clues match. Verify: " + t.hold,
-    excerpt: findings[0].excerpt,
+    reason:
+      locationNote +
+      "Title, ICP wording and supporting clues match. Verify: " +
+      t.hold,
+    excerpt:
+      v.description
+        .split(/\n+|(?<=[.!?])\s+/)
+        .find(
+          (p) =>
+            !negative.test(p) &&
+            quoted(t.icp).some((phrase) => contains(p, phrase)),
+        )
+        ?.slice(0, 600) ?? findings[0].excerpt,
   };
 }
 
@@ -176,14 +222,9 @@ type Saved = Pick<
 > & { body: Uint8Array; receipt: string };
 
 function vacancies(doc: Saved, website: boolean): Vacancy[] {
-  const lead = boardLead(doc.url, doc.title, "search");
+  const lead = boardLead(doc.url, doc.title, website ? "link" : "search");
   if (!website) return lead ? [lead] : [];
   const raw = Buffer.from(doc.body);
-  if (
-    doc.kind === "record" &&
-    doc.url.startsWith("https://hire-pipe.com/api/v1/jobs?")
-  )
-    return publicIndex(raw.toString("utf8")).roles;
   const type = JSON.parse(doc.receipt).contentType;
   if (
     doc.kind !== "page" ||
@@ -206,15 +247,28 @@ function vacancies(doc: Saved, website: boolean): Vacancy[] {
 export function employerResults(
   store: Ingest,
   run: number,
+  compareVersion?: number,
   now = Date.now(),
-): EmployerResult[] {
+) {
   const { version } = store.run(run);
   const plan = store.version(version);
-  if (!plan.brief.thesis) return [];
+  const employers: EmployerResult[] = [];
+  if (!plan.brief.thesis) return { employers };
+  const other = compareVersion ? store.version(compareVersion) : undefined;
+  if (other && (!other.brief.thesis || other.name !== plan.name))
+    throw Error("Compare saved markets from the same workflow");
+  const comparison = other
+    ? {
+        mode: "replay" as const,
+        version: compareVersion,
+        revision: other.revision,
+        employers: [] as ReplayResult[],
+      }
+    : undefined;
   const statuses = new Map(
     store.branches(run).map((b) => [b.source, b.state.status]),
   );
-  const results: EmployerResult[] = [];
+
   for (const source of plan.sources) {
     if (source.kind !== "website" && source.kind !== "search") continue;
     const coverage = statuses.get(source.id);
@@ -222,16 +276,20 @@ export function employerResults(
       continue;
     const rows = store.s.db
       .prepare(
-        "select d.id,d.source,d.kind,d.url,d.title,d.observed,d.origin,d.raw hash,d.receipt,b.body from ingest_documents d join ingest_blobs b on b.hash=d.raw where d.run=? and d.source=? order by d.id",
+        "select d.id,d.source,d.kind,d.url,d.title,d.observed,d.origin,d.raw hash,d.receipt,b.body from ingest_documents d left join ingest_blobs b on b.hash=d.raw where d.run=? and d.source=? order by d.id",
       )
       .iterate(run, source.id);
     const seen = new Set<string>();
     for (const row of rows) {
       const doc = row as Saved;
-      if (createHash("sha256").update(doc.body).digest("hex") !== doc.hash)
+      if (
+        !doc.body ||
+        createHash("sha256").update(doc.body).digest("hex") !== doc.hash
+      )
         throw Error("Altered job evidence");
       for (const vacancy of vacancies(doc, source.kind === "website")) {
         const key = JSON.stringify([
+          vacancy.kind,
           vacancy.url,
           vacancy.title,
           vacancy.employer,
@@ -239,15 +297,17 @@ export function employerResults(
         if (seen.has(key)) continue;
         seen.add(key);
         const { employer, title, url, kind, dated, location } = vacancy;
-        const assessment = assessVacancy(
-          plan.brief,
-          vacancy,
-          doc.observed,
-          coverage,
-          now,
-        );
-        results.push({
-          mode: "saved",
+        const assess = (brief: Plan["brief"]) => {
+          if (doc.origin !== "live")
+            return {
+              decision: "hold" as const,
+              reason: "Fixture only — not public evidence",
+              excerpt: title,
+            };
+          return assessVacancy(brief, vacancy, doc.observed, coverage, now);
+        };
+        const receipt = {
+          mode: "saved" as const,
           run,
           version,
           revision: plan.revision,
@@ -264,16 +324,17 @@ export function employerResults(
           kind,
           dated,
           location,
-          ...assessment,
-          ...(doc.origin !== "live"
-            ? ({
-                decision: "hold",
-                reason: "Fixture only — not public evidence",
-              } as const)
-            : {}),
-        });
+        };
+        employers.push({ ...receipt, ...assess(plan.brief) });
+        if (other && comparison && compareVersion)
+          comparison.employers.push({
+            ...receipt,
+            mode: "replay",
+            evaluatedVersion: compareVersion,
+            ...assess(other.brief),
+          });
       }
     }
   }
-  return results;
+  return { employers, comparison };
 }

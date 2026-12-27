@@ -29,7 +29,7 @@ export type Vacancy = {
   dated: string | null;
   expires?: string;
   description: string;
-  kind: "posting" | "index" | "search" | "link";
+  kind: "posting" | "search" | "link";
 };
 
 // Read published schema.org data, never executable page state or linked URLs.
@@ -89,7 +89,7 @@ export function publishedJobs(body: string, url: string) {
   return rows;
 }
 
-// A tenant path identifies a provisional board, not a verified company.
+// A tenant path or a careers domain is a lead, not a verified company.
 export function boardLead(
   url: string,
   title: string,
@@ -102,9 +102,14 @@ export function boardLead(
     u.hostname === "boards.greenhouse.io"
       ? /^\/([\w-]+)\/jobs\/\d+\/?$/
       : u.hostname === "jobs.ashbyhq.com" || u.hostname === "jobs.lever.co"
-        ? /^\/([\w-]+)\/[\w-]+\/?$/
+        ? /^\/([\w-]+)\/[\w-]+(?:\/(?:application|apply))?\/?$/
         : null;
-  const slug = path?.exec(u.pathname)?.[1];
+  const slug = path
+    ? path.exec(u.pathname)?.[1]
+    : /^(?:jobs|careers)\./i.test(u.hostname) ||
+        /\/(?:jobs|careers|vacancies|positions)\//i.test(u.pathname)
+      ? u.hostname.replace(/^www\./, "")
+      : undefined;
   if (!slug) return;
   return {
     employer: slug,
@@ -114,46 +119,5 @@ export function boardLead(
     dated: null,
     description: "",
     kind,
-  };
-}
-
-const indexPage = z.object({
-  schemaVersion: z.literal("pipey.jobs.PublicPage.v1"),
-  checkedAt: z.iso.datetime(),
-  total: z.int().nonnegative(),
-  boardsUnavailable: z.int().nonnegative(),
-  jobs: z
-    .array(
-      z.object({
-        company: field,
-        title: field,
-        locations: z.array(field).max(100),
-        postedAt: z.iso.datetime().nullable(),
-        url: z
-          .string()
-          .max(1000)
-          .refine((v) => webUrl(v)?.protocol === "https:"),
-      }),
-    )
-    .max(25),
-});
-
-export function publicIndex(body: string) {
-  const page = indexPage.parse(JSON.parse(body));
-  return {
-    checkedAt: page.checkedAt,
-    total: page.total,
-    unavailable: page.boardsUnavailable,
-    roles: page.jobs.map(
-      (j): Vacancy => ({
-        kind: "index",
-        employer: j.company,
-        title: j.title,
-        location: j.locations.join(" · "),
-        url: j.url,
-        dated: j.postedAt,
-        description: "",
-      }),
-    ),
   };
 }

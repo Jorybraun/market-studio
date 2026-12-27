@@ -1,0 +1,150 @@
+import { expect, it } from "vitest";
+import { marketPreset } from "../../lib/agents/source-planner/markets";
+import { assessVacancy } from "../../lib/ingest/employers";
+import { initialPlan, type SourceStatus } from "../../lib/ingest/plan";
+import {
+  boardLead,
+  publishedJobs,
+  type Vacancy,
+} from "../../lib/ingest/vacancies";
+
+const thesis = {
+  ...marketPreset("pipey")!.thesis,
+  icp: 'Employers requiring "customer systems"',
+};
+const observed = "2026-06-15T12:00:00Z";
+const url = "https://careers.fictional.example/jobs/123";
+const description =
+  "Integrate customer systems including but not limited to APIs. Ship production services.";
+const vacancy: Vacancy = {
+  kind: "posting",
+  url,
+  employer: "Fictional",
+  title: "Forward-Deployed Engineer – London",
+  description,
+  dated: "2026-06-14",
+  location: "United Kingdom",
+};
+function screen(
+  changes: Partial<typeof thesis> = {},
+  job: Partial<Vacancy> = {},
+  status: SourceStatus = "complete",
+  now = Date.parse(observed),
+) {
+  return assessVacancy(
+    {
+      ...initialPlan().brief,
+      thesis: { ...thesis, ...changes },
+      clues: ["customer", "production"],
+      against: ["pre-sales demos"],
+    },
+    { ...vacancy, ...job },
+    observed,
+    status,
+    now,
+  );
+}
+
+it("screens the same posting against saved segment, ICP and exclusions", () => {
+  expect(screen()).toMatchObject({
+    decision: "investigate",
+    reason: expect.stringMatching(/Title names London.*only United Kingdom/),
+    excerpt: expect.stringContaining("Integrate customer systems"),
+  });
+  expect(
+    screen({ icp: 'Employers requiring "production code"' }),
+  ).toMatchObject({
+    decision: "hold",
+    reason: expect.stringMatching(
+      /wording.*production code.*equivalent duties/,
+    ),
+    excerpt: expect.stringContaining("production services"),
+  });
+  expect(screen({ segment: "London solutions engineers" }).decision).toBe(
+    "exclude",
+  );
+  expect(screen({ exclusions: 'Exclude "FDE" roles' }).reason).toMatch(
+    /Excluded title/,
+  );
+  expect(screen({ segment: "Consulting firms" }).decision).toBe("hold");
+  expect(
+    screen({ icp: 'Healthcare employers requiring "customer systems"' })
+      .decision,
+  ).toBe("hold");
+});
+
+it("does not promote uncertain, stale, negated or restricted evidence", () => {
+  for (const changes of [
+    {
+      description:
+        "Do not integrate customer systems. Build production services.",
+    },
+    { description: description + " No agencies." },
+    { description: description + " Pre-sales demos." },
+    { description: "Integrate customer systems." },
+    { dated: null },
+    { dated: "2026-08-01" },
+    { expires: "2026-06-14" },
+    { location: "London, Ontario, Canada" },
+    { location: "" },
+    { location: "Bristol, GB" },
+  ])
+    expect(screen({}, changes).decision).toBe("hold");
+  expect(screen({}, {}, "limited").decision).toBe("hold");
+  expect(screen({}, {}, "complete", Date.parse("2026-06-23")).decision).toBe(
+    "hold",
+  );
+});
+
+it("preserves leads as provisional, even for matching titles", () => {
+  for (const address of [
+    url,
+    "https://jobs.ashbyhq.com/fake/123/application",
+    "https://job-boards.greenhouse.io/fictional/jobs/123",
+    "https://jobs.lever.co/fictional/abc",
+  ]) {
+    const found = boardLead(
+      address + "?utm_source=campaign",
+      "London FDE",
+      "search",
+    );
+    expect(found?.url).toBe(address);
+    expect(screen({}, found).decision).toBe("hold");
+  }
+  expect(
+    boardLead("https://notashby.example/tenant/123", "FDE", "link"),
+  ).toBeUndefined();
+  expect(boardLead("javascript:alert(1)", "FDE", "link")).toBeUndefined();
+});
+
+it("uses only bounded structured postings and cites the page rather than an embedded URL", () => {
+  const posting = {
+    "@type": "JobPosting",
+    title: "FDE",
+    hiringOrganization: { name: "Fictional" },
+    datePosted: "2026-06-14",
+    jobLocation: {
+      address: { addressLocality: "London", addressCountry: { name: "GB" } },
+    },
+    description: "<p>" + description + "</p>",
+    url: "https://other.example",
+  };
+  const graph = {
+    "@graph": [{}, { ...posting, hiringOrganization: null }, posting],
+  };
+  const body =
+    '<script type="application/ld+json">{not json}</script><script type="application/ld+json">' +
+    JSON.stringify(graph) +
+    "</script>";
+  expect(publishedJobs(body, url)).toMatchObject([
+    {
+      kind: "posting",
+      employer: "Fictional",
+      title: "FDE",
+      description,
+      location: "London, GB",
+      url,
+    },
+  ]);
+  expect(publishedJobs(JSON.stringify(posting), url)).toEqual([]);
+});
