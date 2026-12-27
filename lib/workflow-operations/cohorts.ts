@@ -465,6 +465,11 @@ export function compareCohorts(
   };
   if (counts.new !== counts.old + counts.entries - counts.exits)
     throw Error("Comparison counts do not balance");
+  const transitions: Record<string, number> = {};
+  for (const row of companies) {
+    const cell = row.old.verdict + " > " + row.new.verdict;
+    transitions[cell] = (transitions[cell] ?? 0) + 1;
+  }
   return {
     before: before.id,
     after: after.id,
@@ -472,6 +477,7 @@ export function compareCohorts(
     rulesRemoved: removed.map((r) => r.name),
     rulesAdded: added.map((r) => r.name),
     counts,
+    transitions,
     companies,
   };
 }

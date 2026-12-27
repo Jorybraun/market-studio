@@ -9,18 +9,36 @@ import { cohortOperations } from "./cohorts";
 import { toJson, type CatalogOperation, type OperationPolicy } from "./define";
 import type { OperationDependencies } from "./dependencies";
 import { marketOperations } from "./markets";
+import { agentOperations } from "./agents";
+import { enrichmentOperations } from "./enrichment";
+import { packetOperations } from "./packet";
+import { routingOperations } from "./routing";
+import { sourceOperations } from "./sources";
+import { statisticsOperations } from "./statistics";
 import { portTypes } from "./values";
 
 export type { OperationDependencies } from "./dependencies";
 export type { OperationPolicy } from "./define";
 export { portTypes } from "./values";
+export {
+  decisionInstructions,
+  decisionVersionHash,
+  type DecisionModel,
+  type DecisionVersion,
+} from "./agents";
 
 export function createOperationCatalog(
   dependencies: OperationDependencies = {},
 ): OperationCatalog {
   const operations: CatalogOperation[] = [
     ...marketOperations(dependencies),
+    ...sourceOperations(dependencies),
     ...cohortOperations,
+    ...enrichmentOperations(dependencies),
+    ...agentOperations(dependencies),
+    ...routingOperations,
+    ...statisticsOperations,
+    ...packetOperations,
   ];
   const catalog = new Map<string, Operation>();
   for (const operation of operations) {

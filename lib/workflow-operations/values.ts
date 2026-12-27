@@ -227,6 +227,8 @@ export const portTypes = {
       exits: z.int(),
       new: z.int(),
     }),
+    // Companies by "old verdict > new verdict". The cells sum to every company.
+    transitions: z.record(z.string(), z.int()),
     companies: z.array(
       z.strictObject({
         accountId: z.string(),
