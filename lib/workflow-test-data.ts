@@ -145,6 +145,11 @@ export function testDependencies(
       );
       store.write("update ingest_runs set status='complete' where id=?", run);
     },
+    // The search above already returns every fictional company.
+    lookupCompany: async () => null,
+    readPage: async () => {
+      throw Error("No other test pages");
+    },
     researchModels: new Map([
       [
         researchModelKey(researchModelRefs.reader, "service_offering"),

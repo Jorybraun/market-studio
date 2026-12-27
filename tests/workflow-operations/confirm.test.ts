@@ -1,0 +1,95 @@
+import { expect, test, vi } from "vitest";
+import { createOperationCatalog } from "../../lib/workflow-operations";
+import type { OperationContext } from "../../lib/workflow/contract";
+
+const now = "2026-01-01T00:00:00.000Z";
+const row = (name: string, number = "", ref = "") => ({
+  company_name: name,
+  registration_number: number,
+  jurisdiction: "GB",
+  industry_code: "",
+  status: "",
+  region: "",
+  source_ref: ref,
+  observed_at: now,
+});
+const site = (name: string, number = "") => ({
+  basis: "asserted" as const,
+  source: "search1",
+  document: 1,
+  row: row(name, number, `https://${name}/page`),
+});
+const context = {
+  runId: "run",
+  asOf: now,
+  path: ["confirm"],
+  signal: new AbortController().signal,
+  effect: async (
+    _: unknown,
+    call: (s: AbortSignal) => Promise<{ value: unknown }>,
+  ) => (await call(new AbortController().signal)).value,
+} as unknown as OperationContext;
+
+test("a website is confirmed only by one printed number that the register knows", async () => {
+  const pages: Record<string, string> = {
+    "https://one.example/privacy":
+      "Registered in England, company number 01234567.",
+    "https://two.example/":
+      "Company number 01111111. Our partner has company number 02222222.",
+    "https://gone.example/": "Company number 09999999.",
+  };
+  const readPage = vi.fn(async (url: string) => {
+    if (!pages[url]) throw Error("404");
+    return { url, text: pages[url] };
+  });
+  const lookupCompany = vi.fn(async (number: string) =>
+    number === "01234567"
+      ? { ...row("ONE LTD", number), status: "active" }
+      : null,
+  );
+  const catalog = createOperationCatalog({ readPage, lookupCompany });
+  const market = await catalog.get("define-market@1")!.run(context, {
+    config: {
+      name: "M",
+      question: "Which companies?",
+      jurisdiction: "GB",
+      industries: ["70229"],
+    },
+    inputs: {},
+  });
+  if (market.type !== "emit") throw Error("No market");
+  const result = await catalog.get("confirm-companies@1")!.run(context, {
+    config: { pages: ["/", "/privacy"] },
+    inputs: {
+      companies: {
+        market: market.value,
+        listings: ["one", "two", "gone", "none"].map((n) =>
+          site(n + ".example"),
+        ),
+        coverage: [],
+      },
+    },
+  });
+  expect(result).toMatchObject({
+    port: "companies",
+    summary: "1 of 4 websites confirmed on the register",
+    value: {
+      listings: [
+        {
+          basis: "asserted",
+          document: 1,
+          row: { registration_number: "01234567" },
+        },
+        { row: { registration_number: "" } },
+        { row: { registration_number: "" } },
+        { row: { registration_number: "" } },
+        { basis: "register", row: { company_name: "ONE LTD" } },
+      ],
+      coverage: [{ returned: 1, total: 4 }],
+    },
+  });
+  expect(lookupCompany.mock.calls.map(([n]) => n)).toEqual([
+    "01234567",
+    "09999999",
+  ]);
+});

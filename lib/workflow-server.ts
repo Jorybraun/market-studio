@@ -1,7 +1,8 @@
 import { workflowModels, jevVersionHash } from "./agents/workflow-models";
 import { ingest, interrupt, wakeIngest } from "./ingest/worker";
 import { active } from "./ingest/store";
-import { search } from "./source";
+import { readPage } from "./ingest/company";
+import { lookupCompany, search } from "./source";
 import { store } from "./worker";
 import { SqliteWorkflowStorage, startWorkers, Workflow } from "./workflow";
 import { testDependencies, withTestContacts } from "./workflow-test-data";
@@ -32,6 +33,8 @@ async function create() {
     ? testDependencies(store(), ingest())
     : {
         searchRegister: search,
+        lookupCompany,
+        readPage,
         ingest: ingest(),
         driveSources,
         decisionModels: models.decisionModels,

@@ -79,6 +79,21 @@ const findFromSignals = graph(
     }),
     operation("collect", "Read the sources", "collect-sources"),
     operation("list", "List companies found", "companies-from-sources"),
+    operation(
+      "confirm",
+      "Confirm websites on the register",
+      "confirm-companies",
+      {
+        pages: [
+          "/",
+          "/contact",
+          "/privacy-policy",
+          "/privacy",
+          "/terms",
+          "/legal",
+        ],
+      },
+    ),
   ],
   [
     "input.market > sources.market",
@@ -86,8 +101,9 @@ const findFromSignals = graph(
     "collect.collected > list.run",
     "collect.partial > list.run",
     "collect.unknown > list.run",
-    "list.companies > output.companies",
-    "list.unknown > output.companies",
+    "list.companies > confirm.companies",
+    "list.unknown > confirm.companies",
+    "confirm.companies > output.companies",
   ],
 );
 

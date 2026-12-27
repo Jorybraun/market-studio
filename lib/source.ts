@@ -147,3 +147,45 @@ export async function search(
   }
   throw Error("Read limit");
 }
+
+const profile = z.object({
+  company_name: z.string(),
+  company_number: z.string(),
+  company_status: z.string().default(""),
+  sic_codes: z.array(z.string()).default([]),
+  registered_office_address: z.record(z.string(), z.unknown()).default({}),
+});
+// Returns null when the register has no company with this number.
+export async function lookupCompany(number: string, signal: AbortSignal) {
+  const key = process.env.COMPANIES_HOUSE_KEY;
+  if (!key) throw Error("Companies House disconnected");
+  const res = await fetch(
+    "https://api.company-information.service.gov.uk/company/" +
+      encodeURIComponent(number),
+    {
+      headers: {
+        Authorization: "Basic " + Buffer.from(key + ":").toString("base64"),
+      },
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
+    },
+  );
+  if (res.status === 404) return null;
+  if (!res.ok) throw Error("Registry unavailable: " + res.status);
+  const c = profile.parse(await res.json());
+  return {
+    company_name: c.company_name,
+    registration_number: c.company_number,
+    jurisdiction: "GB",
+    status: c.company_status,
+    industry_code: c.sic_codes.join(";"),
+    region: Object.values(c.registered_office_address)
+      .filter((v) => typeof v === "string")
+      .join(", "),
+    source_ref:
+      "https://find-and-update.company-information.service.gov.uk/company/" +
+      encodeURIComponent(c.company_number),
+    observed_at: new Date().toISOString(),
+  };
+}

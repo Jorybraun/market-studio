@@ -87,6 +87,10 @@ function dependencies(store: Store, calls: string[]) {
       );
       store.write("update ingest_runs set status='complete' where id=?", run);
     },
+    lookupCompany: async () => null,
+    readPage: async () => {
+      throw Error("No other test pages");
+    },
     researchModels: new Map([
       [
         researchModelKey(researchModelRefs.reader, "service_offering"),

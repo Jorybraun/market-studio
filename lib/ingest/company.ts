@@ -3,8 +3,8 @@ import { collect, open } from "./collect";
 import { Budget, fixtureOrigin } from "./net";
 import { plan, requestLimit, webUrl } from "./plan";
 
-// Seller context is an editable draft, never a discovered company or evidence.
-export async function readCompanyPage(address: string, signal: AbortSignal) {
+// Read exactly one public page, following the site's robots rules.
+export async function readPage(address: string, signal: AbortSignal) {
   const url = webUrl(address);
   if (
     !url ||
@@ -60,6 +60,12 @@ export async function readCompanyPage(address: string, signal: AbortSignal) {
       (state.issue || "Page unavailable") +
         ". Try the final page address or describe your company instead.",
     );
+  return { url: url.href, text: page.text };
+}
+
+// Seller context is an editable draft, never a discovered company or evidence.
+export async function readCompanyPage(address: string, signal: AbortSignal) {
+  const page = await readPage(address, signal);
   const lines = page.text
     .split(/\n+|(?<=[.!?])\s+/)
     .filter(
@@ -74,5 +80,5 @@ export async function readCompanyPage(address: string, signal: AbortSignal) {
     throw Error(
       "No description found. Try a services page or describe your company instead.",
     );
-  return { site: url.href, description };
+  return { site: page.url, description };
 }
