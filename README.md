@@ -21,6 +21,14 @@ Only for an authenticated gateway that rewrites both Host and Origin, set `STUDI
 
 [Product and scope](product/PRODUCT_BRIEF.md) · [Execution and storage](docs/ARCHITECTURE.md) · [Ticket stack and hour plan](TICKETS.md)
 
+## PIPEY · public employer boards
+
+Select **Employers** on the workflow canvas. The saved PIPEY watchlist is shared across workflows, not a match to the open plan. The inspector opens local evidence only and leaves Eve and the workflow in place. Under **Sources**, refresh the watchlist or a single employer. Each approved read makes one keyless public JSON GET per board, limited to 15 seconds, 8 MiB and 1,000 listings. No scheduling, paid calls, model, candidate lookup or outreach. Fixture mode disables these reads.
+
+Each complete read freezes the raw board and a dated packet in the private workspace. New means first seen here, not necessarily newly posted. A withdrawal means absent from a subsequent complete public listing, not filled. The source receipt lists changes; use board history for older evidence. Failed or incomplete reads preserve the last complete snapshot. Evidence older than seven days needs refreshing.
+
+The board is a provisional employer account, not a legal-entity match. Versioned local rules compare three duties within one role and flag possible UK scope conflicts and agency restrictions across its board. Unknown wording needs human review. Inspect saved text and record a decision and reason; corrections append to the history for that role and snapshot.
+
 ## Signal watch · local research only
 
 1. Configure an authorized local export to write `company-events.jsonl` next to the workspace database. Use one UTF-8 JSON object per line, up to 512 KiB per file. Example (fictional):
