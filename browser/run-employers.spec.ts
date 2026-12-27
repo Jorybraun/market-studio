@@ -45,15 +45,31 @@ test("a run's own employers lead its results, apart from the shared watchlist", 
     reason: "Fixture only — not public evidence",
     excerpt: "Forward Deployed Engineer",
   };
+  const contoso = {
+    ...employer,
+    employer: "Contoso",
+    decision: "investigate",
+    reason: "Role matches the saved market",
+    excerpt: "You will deploy with customers",
+  };
+  const edited = structuredClone(config);
+  edited.revision = config.revision + 1;
   const ops: string[] = [];
   await page.route("**/api/ingest", (route) => {
-    const { op } = route.request().postDataJSON();
+    const { op, compareVersion } = route.request().postDataJSON();
     ops.push(op);
     if (op === "index")
       return route.fulfill({
         json: {
           versions: [
             { id: 9, name: config.name, revision: config.revision, config },
+            {
+              id: 10,
+              name: config.name,
+              revision: edited.revision,
+              config: edited,
+            },
+            { id: 11, name: "Another workflow", revision: 7, config },
           ],
           runs: [
             {
@@ -78,16 +94,23 @@ test("a run's own employers lead its results, apart from the shared watchlist", 
           documents: [document],
           companies: [],
           firms: [],
-          employers: [
-            employer,
-            {
-              ...employer,
-              employer: "Contoso",
-              decision: "investigate",
-              reason: "Role matches the saved market",
-              excerpt: "You will deploy with customers",
+          employers: [employer, contoso],
+          ...(compareVersion === 10 && {
+            comparison: {
+              mode: "replay",
+              version: 10,
+              revision: edited.revision,
+              employers: [employer, contoso].map((row) => ({
+                ...row,
+                mode: "replay",
+                evaluatedVersion: 10,
+                ...(row === contoso && {
+                  decision: "hold",
+                  reason: "Location not stated in the posting",
+                }),
+              })),
             },
-          ],
+          }),
         },
       });
     if (op === "document")
@@ -117,6 +140,26 @@ test("a run's own employers lead its results, apart from the shared watchlist", 
   await expect(
     page.getByText("Saved watchlist · not workflow results"),
   ).toHaveCount(0);
+  const market = found.getByLabel("Compare saved market");
+  await expect(market.locator("option")).toHaveText([
+    "This run only · v" + config.revision,
+    "v" + edited.revision,
+  ]);
+  await market.selectOption("10");
+  await expect(found.getByRole("status")).toContainText(
+    "1 of 2 decisions and 1 reasons change under v" + edited.revision,
+  );
+  await expect(found.locator("article").first()).toContainText(
+    "Under v" + edited.revision + ": Investigate → Hold",
+  );
+  await expect(found.locator("article").first()).toContainText(
+    "Location not stated in the posting",
+  );
+  await expect(found.locator("article").nth(1)).toContainText("unchanged");
+  await expect(found.locator("article").first()).toContainText(
+    "Investigate · Contoso",
+  );
   expect(ops).not.toContain("start");
+  expect(ops).not.toContain("save");
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
 });

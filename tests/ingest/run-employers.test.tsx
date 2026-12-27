@@ -102,3 +102,19 @@ test("says so when nothing is ready or nothing was found", () => {
   expect(render([row])).toContain("No employer is ready to research");
   expect(render([])).toContain("saved no job postings");
 });
+
+test("offers a comparison only when another saved market and a replay exist", () => {
+  const market = { id: 10, name: "London", revision: 3, config: {} as never };
+  expect(render([row])).not.toContain("Compare saved market");
+  const html = renderToStaticMarkup(
+    <RunEmployers
+      employers={[row]}
+      open={() => {}}
+      markets={[market]}
+      replay={async () => ({ employers: [], replayed: [] })}
+    />,
+  );
+  expect(html).toContain("Compare saved market");
+  expect(html).toContain("v3");
+  expect(html).toContain("same saved postings");
+});
