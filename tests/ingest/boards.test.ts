@@ -324,6 +324,18 @@ it("Exclude internal customer teams from direct interaction evidence", async () 
   expect(role.checks[0].support).toBeNull();
 });
 
+it("Identify experience requirements by their grammatical context", async () => {
+  await feed([
+    {
+      ...job,
+      descriptionPlain:
+        "Prior client experience developing software is required.",
+    },
+  ]);
+  const role = store.open(key).packet!.screen.roles[0];
+  expect(role.checks[1].support).toBeNull();
+});
+
 it("checks Greenhouse totals and decodes escaped markup, and includes Lever list duties and notices", () => {
   const gh: Board = { ...board, provider: "Greenhouse" };
   const jobs = [
