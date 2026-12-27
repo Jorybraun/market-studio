@@ -338,30 +338,37 @@ it("keeps website review services as an offer rather than requesting a URL", asy
   expect(turn.reply).toBe(firstQuestion(message));
 });
 
-it("asks for a website address without counting the request as an interview answer", async () => {
-  const turn = await converse({
-    ...request,
-    interview: true,
-    message: "Can you read my website?",
-  });
-  expect(turn).toMatchObject({
-    actions: [],
-    reply: expect.stringContaining("Paste the public website address"),
-  });
-  expect(turn.draft).toBeUndefined();
-  const next = await converse({
-    ...request,
-    interview: true,
-    history: [
-      { role: "assistant", text: firstQuestion() },
-      { role: "user", text: "Can you read my website?" },
-      { role: "assistant", text: turn.reply },
-    ],
-    company: "We place candidates in technical roles.",
-    message: "forward deployed engineers",
-  });
-  expect(next.reply).toContain("What kind of company");
-});
+it.each([
+  "Can you read my website?",
+  "Could you take a look at our website?",
+  "Eve, please check our site",
+])(
+  "asks for a website address without counting %s as an interview answer",
+  async (message) => {
+    const turn = await converse({
+      ...request,
+      interview: true,
+      message,
+    });
+    expect(turn).toMatchObject({
+      actions: [],
+      reply: expect.stringContaining("Paste the public website address"),
+    });
+    expect(turn.draft).toBeUndefined();
+    const next = await converse({
+      ...request,
+      interview: true,
+      history: [
+        { role: "assistant", text: firstQuestion() },
+        { role: "user", text: message },
+        { role: "assistant", text: turn.reply },
+      ],
+      company: "We place candidates in technical roles.",
+      message: "forward deployed engineers",
+    });
+    expect(next.reply).toContain("What kind of company");
+  },
+);
 
 it("rejects premature drafts, multiple questions and canvas edits during the interview", async () => {
   const first = {

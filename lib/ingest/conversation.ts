@@ -45,10 +45,14 @@ export const chatMessage = z.strictObject({
 export type ChatMessage = z.infer<typeof chatMessage>;
 
 export function asksForWebsite(message: string) {
+  if (/https?:\/\/|(?:[\w-]+\.)+[a-z]{2,}(?:\/|\s|$)/i.test(message))
+    return false;
+  const request = message.trim().replace(/^(?:hey\s+)?eve[,:]?\s+/i, "");
+  const direct =
+    /^(?:(?:can|could|will|would)\s+you\s+)?(?:please\s+)?(?:(?:take|have)\s+a\s+)?(?:quick(?:ly)?\s+)?(?:read|check|inspect|review|look|visit|scan|browse)\b/i;
   return (
-    /^(?:eve[,:]?\s+)?(?:(?:can|could|will|would)\s+you\s+)?(?:please\s+)?(?:read|check|inspect|review|look at|visit)\s+(?:my|our|the)\b.{0,12}\b(?:website|site|web ?page)\b/i.test(
-      message,
-    ) && !/https?:\/\/|(?:[\w-]+\.)+[a-z]{2,}(?:\/|\s|$)/i.test(message)
+    direct.test(request) &&
+    /\b(?:my|our|the)\b.{0,16}\b(?:website|site|web ?page)\b/i.test(request)
   );
 }
 
