@@ -1197,6 +1197,54 @@ test("a first-customer interview builds testable phrases without a source run", 
   expect(ops).toEqual(["index", ...Array(6).fill("converse")]);
 });
 
+test("Eve offers the existing website reader inside an established chat", async ({
+  page,
+}) => {
+  let reads = 0;
+  await page.route("**/api/ingest", async (route) => {
+    const request = route.request().postDataJSON();
+    if (request.op !== "companyPage") return route.continue();
+    reads++;
+    expect(request.approvedPage).toBe("https://hire-pipe.example");
+    if (reads === 1)
+      return route.fulfill({
+        status: 400,
+        json: { error: "The page could not be read. Check the address." },
+      });
+    return route.fulfill({
+      json: {
+        site: request.approvedPage,
+        description:
+          "Hire Pipe places forward deployed engineers with software companies.",
+      },
+    });
+  });
+  await page.goto("/ingest?new");
+  const field = page.getByLabel("Interview answer");
+  await field.fill("We place candidates");
+  await field.press("Enter");
+  await expect(page.getByRole("log")).toContainText("What kind of candidate");
+  await field.fill("hire-pipe.example");
+  await expect(button(page, "Read website once")).toBeVisible();
+  expect(reads).toBe(0);
+  await button(page, "Read website once").click();
+  await expect(
+    page.getByText("The page could not be read. Check the address."),
+  ).toBeVisible();
+  await expect(field).toHaveValue("hire-pipe.example");
+  await button(page, "Retry website read").click();
+  await expect(page.getByLabel("What does your company offer?")).toHaveValue(
+    "Hire Pipe places forward deployed engineers with software companies.",
+  );
+  await expect(
+    page.getByText(/Draft from https:\/\/hire-pipe\.example/),
+  ).toBeVisible();
+  await button(page, "Save company").click();
+  await expect(page.getByRole("log")).toContainText("What kind of candidate");
+  await expect(field).toHaveValue("");
+  expect(reads).toBe(2);
+});
+
 test("Build with Eve waits through clarification and failure before showing a draft", async ({
   page,
 }, info) => {
