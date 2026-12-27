@@ -56,6 +56,20 @@ test("leads with the employer to research and never implies clearance", () => {
   expect(html).not.toContain("Buyer and agency checks");
 });
 
+test("marks every conflicting receipt without recommending the held employer", () => {
+  const rows: EmployerResult[] = [
+    { ...row, origin: "live", decision: "investigate" },
+    { ...row, origin: "live", decision: "exclude", document: 32 },
+  ];
+  const html = renderToStaticMarkup(
+    <RunEmployers employers={rows} mixed={new Set(rows)} open={() => {}} />,
+  );
+  expect(html).not.toContain("Research Northwind first");
+  expect(html.match(/Employer name on hold/g)).toHaveLength(2);
+  expect(html).toContain("Saved receipt #31");
+  expect(html).toContain("Saved receipt #32");
+});
+
 test("search and link leads are board labels, not employers or buyer hypotheses", () => {
   const html = render([
     { ...row, kind: "search" },

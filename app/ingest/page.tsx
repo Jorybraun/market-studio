@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Activity,
@@ -49,6 +49,7 @@ import type { EmployerResult } from "../../lib/ingest/employers";
 import { api, download } from "../client";
 import { summarizeCoverage } from "../../lib/ingest/market";
 import { MarketCoverage } from "../components/research/MarketCoverage";
+import { marketCoverage } from "../../lib/registry/market-coverage";
 import {
   activeStages,
   addGtmStage,
@@ -1940,6 +1941,10 @@ function RunReport({
     snapshot?.epoch === run.epoch && !active(run)
       ? snapshot.evidence
       : undefined;
+  const market = useMemo(
+    () => data && marketCoverage(run, config, data),
+    [run, config, data],
+  );
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   // The parent refreshes the run while it is active. Request only new events.
@@ -2138,11 +2143,11 @@ function RunReport({
                   <p>No documents observed within these queries and limits.</p>
                 )
               )}
-              {data && (showResults || !canToggle) && (
+              {market && (showResults || !canToggle) && (
                 <MarketCoverage
                   run={run}
                   config={config}
-                  data={data}
+                  market={market}
                   coverage={coverage}
                 />
               )}
@@ -2295,6 +2300,7 @@ function RunReport({
                 {config.brief.thesis && data.employers && (
                   <RunEmployers
                     employers={data.employers}
+                    mixed={market?.mixed}
                     version={version}
                     open={(id) =>
                       setReceipt(data.documents.find((d) => d.id === id))

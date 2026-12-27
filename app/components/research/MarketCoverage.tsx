@@ -1,20 +1,17 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import type { IngestRun, Plan, Source } from "../../../lib/ingest/plan";
-import {
-  marketCoverage,
-  type MarketEvidence,
-} from "../../../lib/registry/market-coverage";
+import type { marketCoverage } from "../../../lib/registry/market-coverage";
 
 export function MarketCoverage({
   run,
   config,
-  data,
+  market,
   coverage,
 }: {
   run: IngestRun;
   config: Plan;
-  data: MarketEvidence;
+  market: ReturnType<typeof marketCoverage>;
   coverage: { source: Source; status: string }[];
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -26,7 +23,7 @@ export function MarketCoverage({
     fixtures,
     skipped,
     leads,
-  } = useMemo(() => marketCoverage(run, config, data), [run, config, data]);
+  } = market;
   const { thesis, geography, question } = config.brief;
   const complete = coverage.filter((c) => c.status === "complete").length;
   const Chevron = expanded ? ChevronUp : ChevronDown;

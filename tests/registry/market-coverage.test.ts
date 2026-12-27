@@ -81,6 +81,10 @@ it("partitions names across matches, exclusions and holds, abstaining on conflic
   );
   expect(summary.counts).toEqual({ investigate: 1, exclude: 1, hold: 2 });
   expect(summary.names).toBe(4);
+  expect([...summary.mixed].map((row) => row.employer)).toEqual([
+    "Birch",
+    "Birch",
+  ]);
 });
 
 it("does not count board slugs or let a duplicate lead override a screened posting", () => {

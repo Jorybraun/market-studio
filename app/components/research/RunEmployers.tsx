@@ -12,10 +12,12 @@ const label = { investigate: "Investigate", hold: "Hold", exclude: "Excluded" };
 // Employers found by this run's own sources, judged against its saved market.
 export function RunEmployers({
   employers,
+  mixed,
   version,
   open,
 }: {
   employers: EmployerResult[];
+  mixed?: ReadonlySet<EmployerResult>;
   version?: IngestVersion;
   open: (document: number) => void;
 }) {
@@ -23,7 +25,9 @@ export function RunEmployers({
     (a, b) => order.indexOf(a.decision) - order.indexOf(b.decision),
   );
   const postings = rows.filter((row) => row.kind === "posting");
-  const lead = postings.find((row) => row.decision === "investigate");
+  const lead = postings.find(
+    (row) => row.decision === "investigate" && !mixed?.has(row),
+  );
   return (
     <section className="saved-evidence" aria-label="Job evidence from this run">
       <h3>Job evidence from this run</h3>
@@ -49,6 +53,12 @@ export function RunEmployers({
                 " · Board: " +
                 row.employer}
           </strong>
+          {mixed?.has(row) && (
+            <p>
+              Employer name on hold · Saved postings disagree. This decision
+              applies to this role only.
+            </p>
+          )}
           <p>
             <a href={link(row)} target="_blank" rel="noreferrer">
               {row.title} ↗
