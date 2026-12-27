@@ -36,6 +36,7 @@ async function create() {
         driveSources,
         decisionModels: models.decisionModels,
         plannerModel: models.plannerModel,
+        researchModels: models.researchModels,
       };
   const catalog = createOperationCatalog(dependencies);
   const storage = new SqliteWorkflowStorage(store());

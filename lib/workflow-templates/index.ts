@@ -1,3 +1,4 @@
+import { researchModelRefs } from "../workflow-operations/models";
 import { jevVersionHash } from "../agents/workflow-models/jev";
 import {
   graphDefinition,
@@ -154,8 +155,7 @@ const researchCompany = graph(
     }),
     operation("read", "Read what the company does", "read-facts", {
       kind: "service_offering",
-      reader: "reader-model",
-      verifier: "verifier-model",
+      ...researchModelRefs,
     }),
     operation("verify", "Check each fact independently", "verify-facts"),
   ],

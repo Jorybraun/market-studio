@@ -11,8 +11,13 @@ import {
   type ResearchInput,
   type ResearchModel,
 } from "../research";
+import { researchModelRefs } from "./models";
 import { defineOperation, toJson } from "./define";
-import { need, type OperationDependencies } from "./dependencies";
+import {
+  need,
+  researchModelKey,
+  type OperationDependencies,
+} from "./dependencies";
 import { savedEvidence } from "./evidence";
 import { choices } from "./routing";
 import { digest, type Claim, type Company } from "./values";
@@ -94,15 +99,21 @@ function journaled(
               inputHash: digest([request.system, request.input]),
             }),
           },
-          async (signal) => ({
-            value: await model.complete({
+          async (signal) => {
+            const answer = await model.complete({
               ...request,
               signal: AbortSignal.any([signal, request.signal]),
-            }),
-            // These adapters enforce a zero-spend limit.
-            costMicros: 0,
-            receipt: { model: request.version.modelRef },
-          }),
+            });
+            const { text, costMicros, receipt } =
+              typeof answer === "string"
+                ? { text: answer, costMicros: 0, receipt: "local" }
+                : answer;
+            return {
+              value: text,
+              costMicros,
+              receipt: { id: receipt, model: request.version.modelRef },
+            };
+          },
         );
         state = "settled";
         return value;
@@ -156,10 +167,10 @@ const claimStates: Record<string, Claim["status"]> = {
 };
 
 export function agentOperations(dependencies: OperationDependencies) {
-  const researchModel = (ref: string) =>
+  const researchModel = (ref: string, kind: string) =>
     need(
-      dependencies.researchModels?.get(ref),
-      "research model " + JSON.stringify(ref),
+      dependencies.researchModels?.get(researchModelKey(ref, kind)),
+      `research model "${ref}" for ${kind}`,
     );
   function researchInput(
     company: Company,
@@ -183,8 +194,8 @@ export function agentOperations(dependencies: OperationDependencies) {
         kind: claim.kind as FactKind,
         revision: definitionRevision,
       },
-      readerVersion: researchModel(claim.reader).version,
-      verifierVersion: researchModel(claim.verifier).version,
+      readerVersion: researchModel(claim.reader, claim.kind).version,
+      verifierVersion: researchModel(claim.verifier, claim.kind).version,
     };
   }
 
@@ -333,8 +344,7 @@ export function agentOperations(dependencies: OperationDependencies) {
       .refine((c) => c.reader !== c.verifier, "Use two different models"),
     defaultConfig: {
       kind: "service_offering",
-      reader: "reader-model",
-      verifier: "verifier-model",
+      ...researchModelRefs,
     },
     inputs: { company: { type: "company" } },
     outputs: { read: "company", unknown: "company" },
@@ -342,13 +352,13 @@ export function agentOperations(dependencies: OperationDependencies) {
     grants: ["model.call"],
     policy: {
       ...modelPolicy,
-      budget: "At most maxReads calls to a zero-cost model.",
+      budget: "At most maxReads calls, up to $0.05 each.",
       trace: "Passages read and facts proposed.",
       requires: ["researchModels", "ingest"],
     },
     async run({ context, config, inputs: { company } }) {
       const { kind, reader, verifier } = config;
-      const model = researchModel(reader);
+      const model = researchModel(reader, kind);
       const ingest = need(dependencies.ingest, "saved evidence");
       const documents = [
         ...new Set(company.observations.map((o) => o.documentId)),
@@ -432,7 +442,7 @@ export function agentOperations(dependencies: OperationDependencies) {
     grants: ["model.call"],
     policy: {
       ...modelPolicy,
-      budget: "At most maxChecks calls to a zero-cost model.",
+      budget: "At most maxChecks calls, up to $0.05 each.",
       trace: "Facts supported, contradicted and unknown.",
       requires: ["researchModels", "ingest"],
     },
@@ -448,7 +458,7 @@ export function agentOperations(dependencies: OperationDependencies) {
         const call = journaled(
           context,
           "verify:" + claim.id,
-          researchModel(claim.verifier),
+          researchModel(claim.verifier, claim.kind),
         );
         const check = {
           ...(await verifyFact(

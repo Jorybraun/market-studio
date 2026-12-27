@@ -44,7 +44,7 @@ const limits = Object.freeze({
   maxInputTokens: 8192,
   maxOutputTokens: 2048,
   timeoutMs: 15000,
-  maxUsd: 0,
+  maxUsd: 0.05,
   maxCalls: 1,
 });
 type Role = keyof typeof instructions;
@@ -71,7 +71,14 @@ export function agentVersion(role: Role, modelRef: string, kind: FactKind) {
 export type AgentVersion = ReturnType<typeof agentVersion>;
 
 // Each invocation requires an isolated context. The adapter must enforce the
-// tokenizer and zero-spend limits before dispatch and honor the abort signal.
+// token and spend limits before dispatch and honor the abort signal. A plain
+// string means the call was free.
+export type ResearchAnswer = {
+  text: string;
+  // Null when the provider did not report a cost.
+  costMicros: number | null;
+  receipt: string;
+};
 export interface ResearchModel {
   readonly version: AgentVersion;
   complete(request: {
@@ -80,7 +87,7 @@ export interface ResearchModel {
     schema: ReturnType<typeof outputSchema>;
     version: AgentVersion;
     signal: AbortSignal;
-  }): Promise<string>;
+  }): Promise<string | ResearchAnswer>;
 }
 
 export function matchesVersion(
@@ -122,7 +129,7 @@ export async function invoke<T>(
         reject(new Error("Model timeout"));
       }, limits.timeoutMs);
     });
-    const response = await Promise.race([
+    const answer = await Promise.race([
       model.complete({
         system,
         input,
@@ -132,6 +139,7 @@ export async function invoke<T>(
       }),
       deadline,
     ]);
+    const response = typeof answer === "string" ? answer : answer?.text;
     if (
       typeof response !== "string" ||
       Buffer.byteLength(response) > limits.maxOutputBytes

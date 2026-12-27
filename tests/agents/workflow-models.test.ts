@@ -1,3 +1,5 @@
+import { researchModelKey } from "../../lib/workflow-operations/dependencies";
+import { researchModelRefs } from "../../lib/workflow-operations/models";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { plannerPolicy } from "../../lib/agents/source-planner";
 import {
@@ -351,4 +353,37 @@ test("jev_routes_a_company_through_the_operation_without_a_repeat_call", async (
   expect((await run(0.8)).port).toBe("unknown");
   expect((await run(0.6)).port).toBe("fits");
   expect(wire.send).toHaveBeenCalledTimes(1);
+});
+
+test("fact_reader_and_checker_use_different_vendors_and_report_cost", async () => {
+  configure({ AI_GATEWAY_API_KEY: "test-key" });
+  const http = transport({
+    content: [{ type: "text", text: '{"state":"unk' }],
+    finishReason: { unified: "length", raw: "length" },
+    usage: { inputTokens: { total: 10 }, outputTokens: { total: 5 } },
+    providerMetadata: metadata,
+    warnings: [],
+  });
+  const { researchModels } = workflowModels({ fetch: http.fetch });
+  const { reader, verifier } = researchModelRefs;
+  expect(reader.split("/")[0]).not.toBe(verifier.split("/")[0]);
+  const model = researchModels!.get(
+    researchModelKey(reader, "service_offering"),
+  )!;
+  const request = {
+    system: "s",
+    input: "{}",
+    schema: {} as Parameters<typeof model.complete>[0]["schema"],
+    version: model.version,
+    signal: signal(),
+  };
+  expect(await model.complete(request)).toEqual({
+    text: '{"state":"unk',
+    costMicros: 22,
+    receipt: "gen_1",
+  });
+  await expect(
+    model.complete({ ...request, input: "x".repeat(33_000) }),
+  ).rejects.toThrow("Not sent");
+  expect(http.send).toHaveBeenCalledTimes(1);
 });

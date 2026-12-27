@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { OperationDependencies } from "../../workflow-operations";
 import type { GraphBuilderModel } from "../graph-builder";
 import { provider } from "../source-planner/workflow";
+import { createResearchModels } from "./research";
 import { createJev, jevVersionHash } from "./jev";
 import {
   createGraphBuilderModel,
@@ -15,7 +16,7 @@ export type { CallReceipt } from "./language";
 
 export type WorkflowModels = Pick<
   OperationDependencies,
-  "decisionModels" | "plannerModel"
+  "decisionModels" | "plannerModel" | "researchModels"
 > & {
   graphBuilderModel?: GraphBuilderModel;
   // Why a model is absent, for the operator. Never contains a key.
@@ -34,14 +35,14 @@ export function workflowModels(
 ): WorkflowModels {
   const { env } = process;
   const models: WorkflowModels = { missing: [] };
-  if (env.AI_GATEWAY_API_KEY)
-    models.decisionModels = new Map([
-      [
-        jevVersionHash,
-        createJev({ apiKey: env.AI_GATEWAY_API_KEY, fetch: options.fetch }),
-      ],
-    ]);
-  else models.missing.push("Jev: set AI_GATEWAY_API_KEY");
+  if (env.AI_GATEWAY_API_KEY) {
+    const connection = { apiKey: env.AI_GATEWAY_API_KEY, fetch: options.fetch };
+    models.decisionModels = new Map([[jevVersionHash, createJev(connection)]]);
+    models.researchModels = createResearchModels(connection);
+  } else
+    models.missing.push(
+      "Jev, fact reader and fact checker: set AI_GATEWAY_API_KEY",
+    );
 
   let endpoint: Endpoint | undefined;
   try {

@@ -18,11 +18,14 @@ export type OperationDependencies = {
   // External enrichment connectors by source id. Saved evidence needs none.
   enrichmentReaders?: ReadonlyMap<string, ReadSource>;
   plannerModel?: PlannerModel;
-  // Research models by modelRef. Reader and verifier must differ.
+  // Research models by researchModelKey(). Reader and verifier must differ.
   researchModels?: ReadonlyMap<string, ResearchModel>;
   // Bounded decision agents, such as Jev, by version hash.
   decisionModels?: ReadonlyMap<string, DecisionModel>;
 };
+
+export const researchModelKey = (modelRef: string, kind: string) =>
+  modelRef + "#" + kind;
 
 export function need<T>(value: T | undefined, name: string): T {
   if (value === undefined) throw Error("Not connected: " + name);

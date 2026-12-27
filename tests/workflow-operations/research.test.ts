@@ -1,3 +1,5 @@
+import { researchModelKey } from "../../lib/workflow-operations/dependencies";
+import { researchModelRefs } from "../../lib/workflow-operations/models";
 import { createServer } from "node:http";
 import { expect, it, vi } from "vitest";
 import {
@@ -209,8 +211,8 @@ async function facts(verdict: "supported" | "contradicted") {
   });
   const context = await saved({
     researchModels: new Map([
-      ["reader-model", reader],
-      ["verifier-model", verifier],
+      [researchModelKey(researchModelRefs.reader, "work_volume"), reader],
+      [researchModelKey(researchModelRefs.verifier, "work_volume"), verifier],
     ]),
   });
   const { studio, company } = context;
@@ -277,8 +279,11 @@ it("surfaces a lost model call instead of recording an abstention", async () => 
   });
   const { studio, company } = await saved({
     researchModels: new Map([
-      ["reader-model", reader],
-      ["verifier-model", research("verifier", {})],
+      [researchModelKey(researchModelRefs.reader, "work_volume"), reader],
+      [
+        researchModelKey(researchModelRefs.verifier, "work_volume"),
+        research("verifier", {}),
+      ],
     ]),
   });
   const enriched = await studio.emit(

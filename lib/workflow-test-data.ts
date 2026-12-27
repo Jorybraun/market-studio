@@ -4,6 +4,8 @@ import { agentVersion, type ResearchModel } from "./research";
 import type { Store } from "./store";
 import type { GraphDefinition } from "./workflow";
 import type { OperationDependencies } from "./workflow-operations";
+import { researchModelKey } from "./workflow-operations/dependencies";
+import { researchModelRefs } from "./workflow-operations/models";
 
 // Fictional companies and stand-in models, used only with STUDIO_TEST_DATA=1.
 // They let a saved graph run without a provider or model call.
@@ -145,7 +147,7 @@ export function testDependencies(
     },
     researchModels: new Map([
       [
-        "reader-model",
+        researchModelKey(researchModelRefs.reader, "service_offering"),
         researchModel("reader", (text) => {
           const [, workflow, client] = /^We (.+) for (.+)\.$/.exec(text)!;
           return {
@@ -164,7 +166,7 @@ export function testDependencies(
         }),
       ],
       [
-        "verifier-model",
+        researchModelKey(researchModelRefs.verifier, "service_offering"),
         researchModel("verifier", (text) => ({
           verdict: "supported",
           reason: "entailed",

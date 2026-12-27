@@ -1,5 +1,7 @@
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { Ingest } from "../../lib/ingest/store";
+import { researchModelKey } from "../../lib/workflow-operations/dependencies";
+import { researchModelRefs } from "../../lib/workflow-operations/models";
 import { agentVersion, type ResearchModel } from "../../lib/research";
 import { Store } from "../../lib/store";
 import {
@@ -87,7 +89,7 @@ function dependencies(store: Store, calls: string[]) {
     },
     researchModels: new Map([
       [
-        "reader-model",
+        researchModelKey(researchModelRefs.reader, "service_offering"),
         model("reader", {
           state: "observed",
           applicability: "applicable",
@@ -103,7 +105,7 @@ function dependencies(store: Store, calls: string[]) {
         }),
       ],
       [
-        "verifier-model",
+        researchModelKey(researchModelRefs.verifier, "service_offering"),
         model("verifier", {
           verdict: "supported",
           reason: "entailed",

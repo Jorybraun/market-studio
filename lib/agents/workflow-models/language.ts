@@ -22,6 +22,8 @@ type Call = {
   schema: object;
   // Provider schema modes reject open objects, such as step settings.
   strict: boolean;
+  // Return the text and its cost even when it is cut off or not JSON.
+  raw?: boolean;
   signal: AbortSignal;
   maxInputBytes: number;
   maxOutputTokens: number;
@@ -42,7 +44,7 @@ const completion = z.object({
 });
 
 // Send one request. The caller decides whether to make another.
-async function send(
+export async function send(
   { endpoint, price, fetch: request = fetch }: Connection,
   call: Call,
 ): Promise<CallReceipt & { text: string }> {
@@ -61,16 +63,18 @@ async function send(
       model: gateway(model),
       instructions: call.strict ? call.system : withSchema,
       prompt: call.input,
-      output: call.strict
-        ? Output.object({ schema: jsonSchema(call.schema) })
-        : Output.json(),
+      ...(!call.raw && {
+        output: call.strict
+          ? Output.object({ schema: jsonSchema(call.schema) })
+          : Output.json(),
+      }),
       maxOutputTokens: call.maxOutputTokens,
       maxRetries: 0,
       abortSignal: signal,
       // Do not send a failed call on to another provider.
       providerOptions: { gateway: { only: [model.split("/")[0]] } },
     });
-    if (result.finishReason === "length")
+    if (result.finishReason === "length" && !call.raw)
       throw Error("The model reached its output limit");
     return {
       model,

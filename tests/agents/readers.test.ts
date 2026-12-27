@@ -303,7 +303,7 @@ it("reader_ignores_instructions_inside_source_text", async () => {
   );
   expect(JSON.stringify(request)).not.toContain("private-");
   expect(request.version.tools).toEqual([]);
-  expect(request.version.limits.maxUsd).toBe(0);
+  expect(request.version.limits.maxUsd).toBe(0.05);
   expect(JSON.stringify(request.schema)).not.toContain("pain_statement");
 });
 
