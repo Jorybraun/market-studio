@@ -164,7 +164,7 @@ function Observation({
           <input
             name="observed"
             type="date"
-            defaultValue={prior?.observed}
+            defaultValue={prior?.suppressed ? prior.observed : ""}
             readOnly={prior?.suppressed}
             required
             min={prior?.sent}
