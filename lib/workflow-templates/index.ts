@@ -1,0 +1,301 @@
+import {
+  graphDefinition,
+  type GraphDefinition,
+  type GraphNode,
+  type Json,
+  type Port,
+} from "../workflow/contract";
+
+// Starter graphs. They are saved as ordinary graphs, so an operator or Eve can
+// change every step and connection. The server gives them no special treatment.
+
+const operation = (
+  id: string,
+  title: string,
+  name: string,
+  config: Record<string, Json> = {},
+  brief = "",
+): GraphNode => ({
+  kind: "operation",
+  id,
+  title,
+  brief,
+  operation: name,
+  revision: 1,
+  config,
+});
+const required = (type: string): Port => ({ type, required: true });
+const optional = (type: string): Port => ({ type, required: false });
+
+// Each wire is "node.port > node.port".
+function graph(
+  id: string,
+  name: string,
+  inputs: Record<string, Port>,
+  outputs: Record<string, Port>,
+  nodes: GraphNode[],
+  wires: string[],
+): GraphDefinition {
+  const endpoint = (value: string) => {
+    const [node, port] = value.split(".");
+    return { node, port };
+  };
+  return graphDefinition.parse({
+    schemaVersion: 1,
+    id,
+    name,
+    inputs,
+    outputs,
+    nodes,
+    edges: wires.map((wire, index) => {
+      const [from, to] = wire.split(" > ").map(endpoint);
+      return { id: "wire-" + (index + 1), from, to };
+    }),
+  });
+}
+
+const findFromSignals = graph(
+  "find-from-signals",
+  "Find companies from web signals",
+  { market: required("market") },
+  { companies: required("company-list") },
+  [
+    operation("sources", "Choose signal sources", "define-sources", {
+      clues: ["acquisition search", "identify acquisition targets"],
+      against: ["automated deal sourcing"],
+      sources: [
+        {
+          id: "search1",
+          kind: "search",
+          queries: ["UK acquisition search advisory identify targets"],
+          results: 5,
+          read: 8,
+          exclude: ["linkedin.com", "facebook.com", "instagram.com", "x.com"],
+          account: false,
+        },
+      ],
+    }),
+    operation("collect", "Read the sources", "collect-sources"),
+    operation("list", "List companies found", "companies-from-sources"),
+  ],
+  [
+    "input.market > sources.market",
+    "sources.sources > collect.sources",
+    "collect.collected > list.run",
+    "collect.partial > list.run",
+    "collect.unknown > list.run",
+    "list.companies > output.companies",
+    "list.unknown > output.companies",
+  ],
+);
+
+const findCompanies = graph(
+  "find-companies",
+  "Find companies in a market",
+  { market: required("market") },
+  { cohort: optional("cohort"), incomplete: optional("cohort") },
+  [
+    operation("register", "Search the company register", "discover-companies"),
+    {
+      kind: "subgraph",
+      id: "signals",
+      title: "Search web signals",
+      brief: "",
+      body: { graph: "find-from-signals", revision: 1 },
+    },
+    operation("combine", "Combine both lists", "merge-companies"),
+    operation("identity", "Match legal companies", "resolve-identity"),
+    operation("check", "Check unclear matches", "review-identity"),
+    operation("freeze", "Freeze the company list", "freeze-cohort"),
+  ],
+  [
+    "input.market > register.market",
+    "input.market > signals.market",
+    "register.companies > combine.first",
+    "register.unknown > combine.first",
+    "signals.companies > combine.second",
+    "combine.companies > identity.companies",
+    "identity.resolved > freeze.identities",
+    "identity.unknown > check.identities",
+    "check.reviewed > freeze.identities",
+    "freeze.cohort > output.cohort",
+    "freeze.empty > output.incomplete",
+    "freeze.unknown > output.incomplete",
+  ],
+);
+
+const researchCompany = graph(
+  "research-company",
+  "Research one company",
+  { item: required("company") },
+  { result: required("company") },
+  [
+    operation("enrich", "Add saved evidence", "enrich-company", {
+      sources: [
+        {
+          schedule: {
+            sourceId: "search1",
+            kind: "search",
+            family: "web",
+            sourceRevision: 1,
+            connectorRevision: 1,
+            maxPages: 5,
+            pageSize: 20,
+            attempts: 1,
+            timeoutMs: 15000,
+          },
+          purpose: "Company research",
+          query: "Saved public pages",
+          termsRef: "operator-approved",
+          retentionDays: 90,
+        },
+      ],
+    }),
+    operation("read", "Read what the company does", "read-facts", {
+      kind: "service_offering",
+      reader: "reader-model",
+      verifier: "verifier-model",
+    }),
+    operation("verify", "Check each fact independently", "verify-facts"),
+  ],
+  [
+    "input.item > enrich.company",
+    "enrich.enriched > read.company",
+    "enrich.unknown > read.company",
+    "read.read > verify.company",
+    "read.unknown > output.result",
+    "verify.supported > output.result",
+    "verify.contradicted > output.result",
+    "verify.unknown > output.result",
+  ],
+);
+
+const compareRule = graph(
+  "compare-one-rule",
+  "Test one rule change",
+  { cohort: required("cohort") },
+  { comparison: required("comparison") },
+  [
+    operation("before", "Current rule", "filter-cohort", {
+      rules: [
+        {
+          name: "Service evidence",
+          when: {
+            count: {
+              field: "claims",
+              where: { field: "status", op: "equals", value: "supported" },
+              atLeast: 1,
+            },
+          },
+        },
+      ],
+    }),
+    operation("after", "Changed rule", "filter-cohort", {
+      rules: [
+        {
+          name: "Service evidence",
+          when: {
+            count: {
+              field: "claims",
+              where: { field: "status", op: "equals", value: "supported" },
+              atLeast: 2,
+            },
+          },
+        },
+      ],
+    }),
+    operation("compare", "Show who joined or left", "compare-cohorts", {
+      mode: "oneRule",
+    }),
+  ],
+  [
+    "input.cohort > before.cohort",
+    "input.cohort > after.cohort",
+    ...["before", "after"].flatMap((side) =>
+      ["matched", "none", "unknown"].map(
+        (route) => `${side}.${route} > compare.${side}`,
+      ),
+    ),
+    "compare.changed > output.comparison",
+    "compare.unchanged > output.comparison",
+  ],
+);
+
+const marketPlan = graph(
+  "market-plan",
+  "Market plan",
+  {},
+  {
+    approved: optional("packet"),
+    needsResearch: optional("packet"),
+    rejected: optional("packet"),
+    incomplete: optional("cohort"),
+    comparison: optional("comparison"),
+  },
+  [
+    operation(
+      "market",
+      "Define the market",
+      "define-market",
+      {
+        name: "UK management consultancies",
+        question: "Which UK advisers search for acquisition targets?",
+        jurisdiction: "GB",
+        industries: ["70229"],
+      },
+      "Set the industries, area, company attributes, exclusions and evidence rules.",
+    ),
+    {
+      kind: "subgraph",
+      id: "find",
+      title: "Find companies",
+      brief: "",
+      body: { graph: "find-companies", revision: 1 },
+    },
+    operation("split", "Take each company", "split-cohort"),
+    {
+      kind: "foreach",
+      id: "research",
+      title: "Research each company",
+      brief: "",
+      body: { graph: "research-company", revision: 1 },
+      maxItems: 1000,
+      concurrency: 4,
+      onItemFailure: "collect",
+    },
+    operation("gather", "Gather the results", "collect-companies"),
+    {
+      kind: "subgraph",
+      id: "test-rule",
+      title: "Test one rule change",
+      brief: "",
+      body: { graph: "compare-one-rule", revision: 1 },
+    },
+    operation("review", "Review the research packet", "review-packet"),
+  ],
+  [
+    "market.market > find.market",
+    "find.cohort > split.cohort",
+    "find.cohort > gather.cohort",
+    "find.incomplete > output.incomplete",
+    "split.items > research.items",
+    "research.results > gather.results",
+    "gather.cohort > review.cohort",
+    "gather.unknown > review.cohort",
+    "gather.cohort > test-rule.cohort",
+    "gather.unknown > test-rule.cohort",
+    "test-rule.comparison > output.comparison",
+    "review.approved > output.approved",
+    "review.needsResearch > output.needsResearch",
+    "review.rejected > output.rejected",
+  ],
+);
+
+// Children come before the graphs that use them. Each is saved as revision 1.
+export const starterGraphs: readonly GraphDefinition[] = [
+  findFromSignals,
+  findCompanies,
+  researchCompany,
+  compareRule,
+  marketPlan,
+];
