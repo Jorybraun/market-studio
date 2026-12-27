@@ -123,6 +123,12 @@ export function checkGraph(
     let ports: NodePorts | null = null;
     try {
       ports = nodePorts(node, library, catalog);
+      if (node.kind === "operation") {
+        const problem = catalog
+          .get(operationKey(node.operation, node.revision))
+          ?.unready?.(node.config);
+        if (problem) issues.push(`Node "${node.id}": ${problem}`);
+      }
     } catch (error) {
       issues.push(`Node "${node.id}": ${reason(error)}`);
     }

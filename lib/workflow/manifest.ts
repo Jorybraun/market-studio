@@ -32,6 +32,7 @@ export function buildManifest(
         grants: grantsOf(operation, node.config),
         config: z.toJSONSchema(operation.config, { unrepresentable: "any" }),
         ports: nodePorts(node, library, catalog),
+        ...(operation.pin && { pin: operation.pin(node.config) }),
       });
     }
   }

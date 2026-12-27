@@ -88,12 +88,6 @@ async function create() {
       data: testData() ? "test" : "live",
       ...(dependencies.decisionModels && { jev: jevVersionHash }),
       ...Object.fromEntries(
-        Array.from(dependencies.agentModels ?? [], ([model, { version }]) => [
-          "agent:" + model,
-          digest(toJson(version)),
-        ]),
-      ),
-      ...Object.fromEntries(
         Array.from(dependencies.researchModels ?? [], ([key, { version }]) => [
           "research:" + key,
           digest(toJson(version)),

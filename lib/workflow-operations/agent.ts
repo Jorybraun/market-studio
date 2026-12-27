@@ -10,7 +10,7 @@ import {
   outputPorts,
   shown,
 } from "./function";
-import { Grounding } from "./grounding";
+import { citations, Grounding } from "./grounding";
 import { researchModelRefs } from "./models";
 import { installedTools, invalidArgs, toolIds, readWith } from "./tools";
 import { findData, typeSchema } from "./types";
@@ -156,6 +156,12 @@ export function configurableAgents(dependencies: OperationDependencies) {
               .map((t) => t.grant),
           ]),
         ],
+        pin: (config) =>
+          digest(dependencies.agentModels?.get(config.model)?.version ?? null),
+        unready: (config) =>
+          dependencies.agentModels?.has(config.model)
+            ? undefined
+            : `the model ${config.model} is not connected`,
         policy: {
           authority: "agent",
           budget: "At most maxSteps calls, within the spending limit.",
@@ -285,6 +291,8 @@ export function configurableAgents(dependencies: OperationDependencies) {
                 const missing = uncited(value);
                 if (missing)
                   throw Error(`"${missing}" has a value but no evidence`);
+                if (!citations(value).length)
+                  return finish("Found no supported value", step);
                 return {
                   port: output.name,
                   value: value as never,

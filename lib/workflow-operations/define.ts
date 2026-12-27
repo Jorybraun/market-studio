@@ -57,6 +57,8 @@ export type OperationSpec<
   grants?: string[];
   needs?: (config: z.output<C>) => string[];
   listens?: (config: z.output<C>) => { event: string; type: string };
+  pin?: (config: z.output<C>) => string;
+  unready?: (config: z.output<C>) => string | undefined;
   // Answers a person may give when this operation waits.
   choices?: (config: z.output<C>) => string[];
   policy: Omit<OperationPolicy, "requires"> & { requires?: string[] };
@@ -117,6 +119,10 @@ export function defineOperation<
     }),
     ...(spec.listens && {
       listens: (value: unknown) => spec.listens!(parse(value)),
+    }),
+    ...(spec.pin && { pin: (value: unknown) => spec.pin!(parse(value)) }),
+    ...(spec.unready && {
+      unready: (value: unknown) => spec.unready!(parse(value)),
     }),
     policy: { requires: [], ...spec.policy },
     ports(value) {

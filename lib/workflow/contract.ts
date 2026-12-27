@@ -145,6 +145,10 @@ export type Operation = {
   needs?(config: unknown): readonly string[];
   // Set by an operation that starts its graph from an event.
   listens?(config: unknown): { event: string; type: string };
+  // The version of what this config uses, such as a model. Each run pins it.
+  pin?(config: unknown): string;
+  // Why this config cannot run on this server, if it cannot.
+  unready?(config: unknown): string | undefined;
   run(
     context: OperationContext,
     call: {
