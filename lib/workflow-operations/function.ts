@@ -102,7 +102,9 @@ function record(definition: DataDefinition, value: unknown) {
   if (stray) throw Error(`${definition.name} has no field "${stray}"`);
   return Object.fromEntries(
     definition.fields.map((field) => {
-      const item = given[field.name] ?? null;
+      const item = Object.hasOwn(given, field.name)
+        ? (given[field.name] ?? null)
+        : null;
       const wrapped =
         item !== null && typeof item === "object" && !Array.isArray(item);
       return [

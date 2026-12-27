@@ -1,10 +1,9 @@
+import { isDeepStrictEqual } from "node:util";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { Workspace } from "../../app/components/graph-studio/model";
 import {
-  baseType,
   dataDefinition,
-  dataRef,
   dataType,
   graphDefinition,
   graphLayout,
@@ -12,7 +11,12 @@ import {
   listeners,
   type Hold,
 } from "../workflow";
-import { grantLimits, handle, type Server } from "../workflow-api";
+import {
+  checkSupplied,
+  grantLimits,
+  handle,
+  type Server,
+} from "../workflow-api";
 import { testData } from "../workflow-server";
 import { guide, guideVersion } from "./guide";
 
@@ -229,15 +233,7 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
             refused +
             ". Ask them to start this run in the app.",
         );
-      const definition = await storage.graph({ graph, revision });
-      // Built-in values record approvals and checked facts. An agent cannot
-      // supply those, only the market to search and its own data.
-      for (const name of Object.keys(inputs)) {
-        let type = definition?.inputs[name]?.type ?? "";
-        while (type !== baseType(type)) type = baseType(type);
-        if (type !== "market" && !dataRef(type))
-          throw Error(`Agents cannot supply the input "${name}"`);
-      }
+      await checkSupplied(server, { graph, revision }, inputs);
       const run = await server.workflow.start({
         graph,
         revision,
@@ -287,6 +283,23 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
       const results = [];
       for (const { graph, revision } of graphs)
         try {
+          // An edited graph does not run again for an event it already handled.
+          const earlier = (await storage.runs()).find(
+            (r) => r.graph === graph && r.event.id === "event-" + eventId,
+          );
+          if (earlier) {
+            if (!isDeepStrictEqual(earlier.event.payload, data))
+              throw Error(
+                "This event id was already used for a different event",
+              );
+            results.push({
+              graph,
+              revision: earlier.revision,
+              run: earlier.id,
+              status: earlier.status,
+            });
+            continue;
+          }
           const needed = await server.workflow.grantsFor({ graph, revision });
           const refused = needed.find((grant) => !allowed.includes(grant));
           if (refused)

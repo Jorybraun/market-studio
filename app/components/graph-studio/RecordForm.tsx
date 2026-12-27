@@ -19,7 +19,7 @@ export function dataOf(type: string, { data }: Workspace) {
 export const toRecord = ({ fields }: DataDefinition, typed: Typed): Json =>
   Object.fromEntries(
     fields.map(({ name, kind }) => {
-      const text = (typed[name] ?? "").trim();
+      const text = (Object.hasOwn(typed, name) ? typed[name] : "").trim();
       const value = !text
         ? null
         : kind === "number"
@@ -49,7 +49,7 @@ export function RecordForm({
       <legend>{label}</legend>
       {definition.fields.map(({ name, kind, description }) => {
         const field = {
-          value: typed[name] ?? "",
+          value: Object.hasOwn(typed, name) ? typed[name] : "",
           onChange: (e: { target: { value: string } }) =>
             onChange({ ...typed, [name]: e.target.value }),
         };

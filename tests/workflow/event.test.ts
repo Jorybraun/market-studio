@@ -85,13 +85,56 @@ it("starts every listening graph once per event, with the event's data", async (
       ...sent,
       data: { title: { value: "Clerk", evidence: [] } },
     }),
-  ).toMatchObject([{ problem: expect.stringContaining("other inputs") }, {}]);
+  ).toMatchObject([
+    { problem: expect.stringContaining("different event") },
+    {},
+  ]);
   expect(
     await call("send_event", { ...sent, eventId: "job-8", data: { title: 1 } }),
   ).toMatchObject([{ problem: expect.stringContaining("Not valid") }, {}]);
   await expect(
     call("send_event", { ...sent, event: "Job removed" }),
   ).rejects.toThrow("No graph listens");
+
+  // A new revision keeps the run it already started for this event.
+  const edited = { ...graph("first"), name: "Edited" };
+  await call("save_graph", { definition: edited, baseRevision: 1 });
+  expect((await call("send_event", sent))[0]).toMatchObject({
+    run: runs[0].run,
+    revision: 1,
+  });
+  // A later listener cannot be given different data under the same ID.
+  await call("save_graph", { definition: graph("third"), baseRevision: 0 });
+  expect(
+    (
+      await call("send_event", {
+        ...sent,
+        data: { title: { value: "Clerk", evidence: [] } },
+      })
+    ).every((r: { problem?: string }) =>
+      r.problem?.includes("different event"),
+    ),
+  ).toBe(true);
+  const needy = graph("needy");
+  needy.inputs = { extra: { type, required: true } };
+  expect((await workflow.check(needy))[0]).toContain("must be optional");
+  const { handle } = await import("../../lib/workflow-api");
+  await expect(
+    handle(
+      server,
+      {
+        op: "start",
+        workspace: crypto.randomUUID(),
+        requestId: crypto.randomUUID(),
+        graph: "outbound",
+        revision: 1,
+        event: "test",
+        inputs: { packet: {} },
+        grants: [],
+      },
+      new AbortController().signal,
+    ),
+  ).rejects.toThrow('cannot be given the input "packet"');
 
   while (await workflow.work());
   const run = (await storage.run(runs[0].run))!;

@@ -34,8 +34,7 @@ ${immutable("workflow_builder_calls", "update", "when old.receipt is not null")}
   `create table workflow_data(data text not null,revision integer not null,digest text not null,definition text not null,created text not null,primary key(data,revision));
 ${immutable("workflow_data", "update")}
 ${immutable("workflow_data", "delete")}`,
-  `alter table workflow_runs add column payload text;
-create trigger workflow_runs_payload before update of payload on workflow_runs begin select raise(abort,'Run pins are immutable'); end;`,
+  `alter table workflow_events add column payload text;`,
 ];
 
 export function migrate(store: Store) {

@@ -167,7 +167,7 @@ test("an agent cannot supply an approved packet or draft over MCP", async () => 
       requestId: crypto.randomUUID(),
       inputs: { packet: {} },
     }),
-  ).rejects.toThrow('cannot supply the input "packet"');
+  ).rejects.toThrow('cannot be given the input "packet"');
   // A list of lists of the agent's own data gets past that check.
   const type = "Item<Item<data:lead@1>[]>[]";
   await run.session.workflow.save(

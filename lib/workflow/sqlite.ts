@@ -83,7 +83,7 @@ type HoldRow = {
   decided_at: string;
 };
 const selectRun =
-  "select r.*,e.type,e.caused_by,e.trace from workflow_runs r join workflow_events e on e.id=r.event";
+  "select r.*,e.type,e.caused_by,e.trace,e.payload from workflow_runs r join workflow_events e on e.id=r.event";
 
 const toRun = (row: RunRow): Run => ({
   id: row.id,
@@ -289,14 +289,21 @@ export class SqliteWorkflowStorage implements WorkflowStorage {
   async createRun(input: NewRun) {
     const { event } = input;
     this.store.tx(() => {
-      const prior = this.store.one<{ type: string; caused_by: string | null }>(
-        "select type,caused_by from workflow_events where id=?",
+      const payload = event.payload === undefined ? null : json(event.payload);
+      const prior = this.store.one<{
+        type: string;
+        caused_by: string | null;
+        payload: string | null;
+      }>(
+        "select type,caused_by,payload from workflow_events where id=?",
         event.id,
       );
       if (
         prior &&
         (prior.type !== event.type ||
-          prior.caused_by !== (event.causedBy ?? null))
+          prior.caused_by !== (event.causedBy ?? null) ||
+          digest(JSON.parse(prior.payload ?? "null")) !==
+            digest(event.payload ?? null))
       )
         throw Error("This event id was already used for a different event");
       if (!prior) {
@@ -311,22 +318,18 @@ export class SqliteWorkflowStorage implements WorkflowStorage {
         if (depth > maxEventDepth)
           throw Error("Event feedback exceeded its depth limit");
         this.store.write(
-          "insert into workflow_events values(?,?,?,?,?,?)",
+          "insert into workflow_events(id,type,caused_by,trace,depth,payload,created) values(?,?,?,?,?,?,?)",
           event.id,
           event.type,
           event.causedBy ?? null,
           cause?.trace ?? event.id,
           depth,
+          payload,
           this.at(),
         );
       }
-      const payload = event.payload === undefined ? null : json(event.payload);
-      const existing = this.store.one<{
-        inputs: string;
-        grants: string;
-        payload: string | null;
-      }>(
-        "select inputs,grants,payload from workflow_runs where event=? and graph=? and revision=?",
+      const existing = this.store.one<{ inputs: string; grants: string }>(
+        "select inputs,grants from workflow_runs where event=? and graph=? and revision=?",
         event.id,
         input.graph,
         input.revision,
@@ -334,15 +337,13 @@ export class SqliteWorkflowStorage implements WorkflowStorage {
       if (existing) {
         if (
           digest(JSON.parse(existing.inputs)) !== digest(input.inputs) ||
-          digest(JSON.parse(existing.grants)) !== digest(input.grants) ||
-          digest(JSON.parse(existing.payload ?? "null")) !==
-            digest(event.payload ?? null)
+          digest(JSON.parse(existing.grants)) !== digest(input.grants)
         )
           throw Error("This event already started a run with other inputs");
         return;
       }
       this.store.write(
-        "insert into workflow_runs(id,event,graph,revision,inputs,as_of,seed,grants,manifest,payload,status,created) values(?,?,?,?,?,?,?,?,?,?,'queued',?)",
+        "insert into workflow_runs(id,event,graph,revision,inputs,as_of,seed,grants,manifest,status,created) values(?,?,?,?,?,?,?,?,?,'queued',?)",
         input.id,
         event.id,
         input.graph,
@@ -352,7 +353,6 @@ export class SqliteWorkflowStorage implements WorkflowStorage {
         input.seed,
         json(input.grants),
         json(input.manifest),
-        payload,
         this.at(),
       );
       this.push(input.id, { cause: "start" });

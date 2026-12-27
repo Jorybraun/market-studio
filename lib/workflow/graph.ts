@@ -145,7 +145,14 @@ export function checkGraph(
     }
   }
 
-  for (const { node } of listeners(graph, catalog).slice(1))
+  const [starts, ...others] = listeners(graph, catalog);
+  if (starts)
+    for (const [name, { required }] of Object.entries(graph.inputs))
+      if (required)
+        issues.push(
+          `Graph: an event starts this graph, so input "${name}" must be optional`,
+        );
+  for (const { node } of others)
     issues.push(`Node "${node}": a graph can start from one event only`);
   for (const node of graph.nodes) {
     const body = node.kind !== "operation" && findGraph(library, node.body);
