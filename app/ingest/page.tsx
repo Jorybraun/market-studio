@@ -640,7 +640,9 @@ export default function DataIngestion() {
         <Link className="brand" href="/" aria-label="Back to Market Studio">
           <Layers size={17} />
         </Link>
-        <strong>Market Studio</strong>
+        <strong>
+          <Link href="/">Market Studio</Link>
+        </strong>
         <span className="workspace-path">
           <span className="slash">/</span> Workflow
         </span>

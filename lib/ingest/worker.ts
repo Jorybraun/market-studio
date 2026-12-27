@@ -3,9 +3,12 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { Store } from "../store";
 import { active, Ingest } from "./store";
+import { GraphRunner } from "./graph-runner";
 import { SignalWatch } from "./watch";
 const state = globalThis as typeof globalThis & {
   ingest?: Ingest;
+  flows?: GraphRunner;
+  advancingGraph?: boolean;
   ingestJob?: { run: number; abort: AbortController };
   watch?: SignalWatch;
   sandbox?: SignalWatch;
@@ -42,11 +45,33 @@ export function wakeWatch() {
 export function interrupt(run: number) {
   if (state.ingestJob?.run === run) state.ingestJob.abort.abort();
 }
+export function flows() {
+  if (!state.flows) {
+    const runner = new GraphRunner(ingest());
+    runner.recover();
+    state.flows = runner;
+  }
+  return state.flows;
+}
 export function wakeIngest() {
-  if (state.ingestJob) return;
+  if (state.ingestJob || state.advancingGraph) return;
   const s = ingest();
   const next = s.runs().find((r) => active.includes(r.status));
-  if (!next) return;
+  if (!next) {
+    const runner = flows();
+    if (!runner.pending()) return;
+    state.advancingGraph = true;
+    runner
+      .advance()
+      .then(() => setTimeout(wakeIngest, 1))
+      .catch(() =>
+        console.error("Workflow interrupted. Check workspace storage."),
+      )
+      .finally(() => {
+        state.advancingGraph = false;
+      });
+    return;
+  }
   const job = (state.ingestJob = {
     run: next.id,
     abort: new AbortController(),
