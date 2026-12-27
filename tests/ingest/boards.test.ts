@@ -478,6 +478,17 @@ it("Count customer staff who use the product as direct user contact", async () =
   ).not.toBeNull();
 });
 
+it("Ignore the location of clients the hire serves remotely", async () => {
+  await feed([
+    {
+      ...job,
+      descriptionPlain:
+        job.descriptionPlain + " Based in London, serving clients in New York.",
+    },
+  ]);
+  expect(store.open(key).packet!.screen.roles[0].conflict).toBeFalsy();
+});
+
 it("checks Greenhouse totals and decodes escaped markup, and includes Lever list duties and notices", () => {
   const gh: Board = { ...board, provider: "Greenhouse" };
   const jobs = [
