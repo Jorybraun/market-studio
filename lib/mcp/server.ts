@@ -232,7 +232,8 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
       // Built-in values record approvals and checked facts. An agent cannot
       // supply those, only the market to search and its own data.
       for (const name of Object.keys(inputs)) {
-        const type = baseType(definition?.inputs[name]?.type ?? "");
+        let type = definition?.inputs[name]?.type ?? "";
+        while (type !== baseType(type)) type = baseType(type);
         if (type !== "market" && !dataRef(type))
           throw Error(`Agents cannot supply the input "${name}"`);
       }

@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { fits } from "../../app/components/graph-studio/AddStep";
 import { typeOptions } from "../../app/components/graph-studio/model";
 import {
   dataDefinition,
@@ -116,6 +117,28 @@ it("offers every saved revision and accepts the longest data name", () => {
   expect(options[0]).toBe("data:lead@2");
   const longest = resultsOf(dataType("a".repeat(64), 100));
   expect(port.safeParse({ type: longest }).success).toBe(true);
+});
+
+it("offers a saved graph only where its ports fit", () => {
+  const ports = (names: string[], required = true) =>
+    Object.fromEntries(names.map((n) => [n, { type: one, required }]));
+  const graph = (inputs: string[], outputs: string[], required?: boolean) =>
+    fits({
+      schemaVersion: 1,
+      id: "g",
+      name: "G",
+      inputs: ports(inputs),
+      outputs: ports(outputs, required),
+      nodes: [],
+      edges: [],
+    });
+  expect(graph(["item"], ["result"])).toEqual(["subgraph", "foreach"]);
+  expect(graph(["item"], ["result", "other"])).toEqual(["subgraph"]);
+  expect(graph(["state"], ["continue", "complete"], false)).toEqual([
+    "subgraph",
+    "loop",
+  ]);
+  expect(graph(["state"], ["result"])).toEqual(["subgraph"]);
 });
 
 it("only returns a person's own data, which must be saved", async () => {

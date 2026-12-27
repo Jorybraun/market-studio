@@ -168,6 +168,28 @@ test("an agent cannot supply an approved packet or draft over MCP", async () => 
       inputs: { packet: {} },
     }),
   ).rejects.toThrow('cannot supply the input "packet"');
+  // A list of lists of the agent's own data gets past that check.
+  const type = "Item<Item<data:lead@1>[]>[]";
+  await run.session.workflow.save(
+    {
+      schemaVersion: 1,
+      id: "batches",
+      name: "Batches",
+      inputs: { batches: { type, required: true } },
+      outputs: {},
+      nodes: [],
+      edges: [],
+    },
+    0,
+  );
+  await expect(
+    run.call("start_run", {
+      graph: "batches",
+      revision: 1,
+      requestId: crypto.randomUUID(),
+      inputs: { batches: [] },
+    }),
+  ).rejects.toThrow("add at least one node");
 });
 
 test("one agent claims a draft and only that claim can report it", async () => {
