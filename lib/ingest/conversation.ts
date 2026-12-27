@@ -44,6 +44,25 @@ export const chatMessage = z.strictObject({
 });
 export type ChatMessage = z.infer<typeof chatMessage>;
 
+export function asksForWebsite(message: string) {
+  return (
+    /\b(?:read|check|inspect|review|look at|visit)\b.{0,24}\b(?:my|our|the)\b.{0,12}\b(?:website|site|web ?page)\b/i.test(
+      message,
+    ) && !/https?:\/\/|(?:[\w-]+\.)+[a-z]{2,}(?:\/|\s|$)/i.test(message)
+  );
+}
+
+export function localAnswers(history: ChatMessage[], seller?: string) {
+  const answers = history.filter(
+    (m) => m.role === "user" && !unsure.test(m.text) && !asksForWebsite(m.text),
+  );
+  const replacedOffer =
+    seller &&
+    history[0]?.role === "assistant" &&
+    history[0].text === firstQuestion();
+  return replacedOffer ? answers.slice(1) : answers;
+}
+
 export const canvasAction = z.strictObject({
   action: z.enum([
     "open",

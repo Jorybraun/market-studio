@@ -4,6 +4,8 @@ import {
   firstQuestion,
   placesCandidates,
   unsure,
+  asksForWebsite,
+  localAnswers,
   type Turn,
 } from "../../ingest/conversation";
 import { isIP } from "node:net";
@@ -666,10 +668,14 @@ async function localInterview(
   answers: string[],
   seller?: string,
 ): Promise<Turn> {
+  const ask = (reply: string) => ({ reply, actions: [] });
+  if (asksForWebsite(answers.at(-1)!))
+    return ask(
+      "Paste the public website address. The app will ask you to approve the exact page before reading it.",
+    );
   const uncertain = unsure.test(answers.at(-1)!);
   const known = answers.filter((answer) => !unsure.test(answer));
   const [offer, work, ...revisions] = seller ? [seller, ...known] : known;
-  const ask = (reply: string) => ({ reply, actions: [] });
   if (!offer)
     return ask(
       "No past customers needed. What could your team deliver for someone tomorrow?",
@@ -764,10 +770,7 @@ export async function converse(
   if (!configured && !generate) {
     if (input.interview)
       return localInterview(
-        [
-          ...history.filter((m) => m.role === "user").map((m) => m.text),
-          message,
-        ],
+        [...localAnswers(history, seller).map((m) => m.text), message],
         seller,
       );
     if (!fresh)
