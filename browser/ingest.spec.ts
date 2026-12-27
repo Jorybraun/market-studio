@@ -453,6 +453,12 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await expect(firm).toContainText("Left · 1 of 2");
     await expect(firm).toContainText("Not observed: team");
     await expect(firm).toContainText("We offer automated");
+    await rules.getByRole("button", { name: "Outside 2" }).click();
+    await expect(page.locator(".saved-evidence article")).toHaveCount(2);
+    await expect(firm).toHaveCount(0);
+    await rules.getByRole("button", { name: "Left 1" }).click();
+    await expect(firm).toContainText("Variant: out (needed 2)");
+    await rules.getByRole("button", { name: "Show all" }).click();
     await rules.getByLabel("Changes only").check();
     await expect(page.locator(".saved-evidence article")).toHaveCount(1);
     await rules.getByLabel("Baseline").selectOption("2");
