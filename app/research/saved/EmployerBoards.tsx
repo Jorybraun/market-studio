@@ -21,11 +21,17 @@ const read = (key: string, poll?: number) =>
   api<BoardPacket>("boardPacket", { key, poll }, path);
 const index = () => api<BoardIndex>("boardIndex", {}, path);
 
-function savedSelection(key: string, role: string, filter: string) {
+function savedSelection(
+  key: string,
+  role: string,
+  filter: string,
+  poll: number,
+) {
   const url = new URL(location.href);
   url.searchParams.set("boards", key);
   url.searchParams.set("role", role);
   url.searchParams.set("filter", filter);
+  url.searchParams.set("poll", String(poll));
   history.replaceState(null, "", url);
 }
 
@@ -420,7 +426,13 @@ export default function EmployerBoards({ plan }: { plan?: number }) {
         const selected =
           items.find((b) => b.key === query.get("boards") && b.receipt) ??
           items.find((b) => b.receipt);
-        const packet = selected && (await read(selected.key));
+        const poll = Number(query.get("poll"));
+        const packet =
+          selected &&
+          (await read(
+            selected.key,
+            Number.isSafeInteger(poll) && poll > 0 ? poll : undefined,
+          ));
         if (cancelled) return;
         setItems(items);
         setData(packet);
@@ -442,10 +454,11 @@ export default function EmployerBoards({ plan }: { plan?: number }) {
     setError("");
     setBusy("Opening packet…");
     try {
-      setData(await read(key, poll));
+      const packet = await read(key, poll);
+      setData(packet);
       setRole(id);
       setFilter("");
-      savedSelection(key, id, "");
+      savedSelection(key, id, "", packet.receipt.id);
     } catch {
       setError("Could not verify this packet. Reload and retry.");
     } finally {
@@ -555,7 +568,7 @@ export default function EmployerBoards({ plan }: { plan?: number }) {
               select={(id, f) => {
                 setRole(id);
                 setFilter(f);
-                savedSelection(data.receipt.account, id, f);
+                savedSelection(data.receipt.account, id, f, data.receipt.id);
               }}
               open={(poll, id) => open(data.receipt.account, poll, id)}
               onSaved={setData}
