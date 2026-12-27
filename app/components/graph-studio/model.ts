@@ -1,0 +1,353 @@
+import { z } from "zod";
+import {
+  graphDefinition,
+  graphLayout,
+  id,
+  type EffectClass,
+  type GraphDefinition,
+  type GraphEdge,
+  type GraphLayout,
+  type GraphNode,
+  type Json,
+  type NodeStatus,
+  type Port,
+  type TraceEvent,
+} from "../../../lib/workflow/contract";
+
+export type SavedGraph = {
+  definition: GraphDefinition;
+  revision: number;
+  layout: GraphLayout;
+  layoutRevision: number;
+};
+export type Draft = { definition: GraphDefinition; layout: GraphLayout };
+
+// The serializable part of an Operation. `config` is its Zod type as JSON Schema.
+export type CatalogEntry = {
+  id: string;
+  revision: number;
+  title: string;
+  description: string;
+  config: z.core.JSONSchema.JSONSchema;
+  defaultConfig: Record<string, Json>;
+  effect: EffectClass;
+  grants: readonly string[];
+};
+export type Hold = {
+  path: readonly string[];
+  attempt: number;
+  reason: string;
+  choices: string[];
+};
+export type RunState = Exclude<NodeStatus, "planned" | "skipped">;
+export type RunSnapshot = {
+  id: string;
+  number: number;
+  graph: string;
+  revision: number;
+  event: { id: string; name: string };
+  grants: string[];
+  state: RunState;
+  trace: TraceEvent[];
+  holds: Hold[];
+};
+export type Workspace = {
+  graphs: SavedGraph[];
+  revisions: Record<string, GraphDefinition>;
+  catalog: CatalogEntry[];
+  // Resolved by the server, keyed by nodeKey().
+  ports: Record<string, Ports>;
+  grants: { id: string; title: string; ready: boolean }[];
+  runs: RunSnapshot[];
+};
+
+// Same shape as graphProposal in lib/agents/graph-builder.
+export type GraphChange =
+  | { type: "rename"; name: string }
+  | {
+      type: "setPorts";
+      inputs: GraphDefinition["inputs"];
+      outputs: GraphDefinition["outputs"];
+    }
+  | { type: "addNode" | "replaceNode"; node: GraphNode }
+  | { type: "removeNode" | "disconnect"; id: string }
+  | { type: "connect"; edge: GraphEdge };
+export type Proposal = {
+  graph: string;
+  baseDigest: string;
+  proposal: {
+    summary: string;
+    assumptions: string[];
+    subgraphs: GraphDefinition[];
+    changes: GraphChange[];
+  };
+  preview: GraphDefinition;
+  ports: Record<string, Ports>;
+};
+
+const workspace = z.uuid();
+const draft = { definition: graphDefinition, layout: graphLayout };
+export const command = z.discriminatedUnion("op", [
+  z.strictObject({ op: z.literal("open"), workspace }),
+  z.strictObject({
+    op: z.literal("check"),
+    workspace,
+    definition: graphDefinition,
+  }),
+  z.strictObject({
+    op: z.literal("save"),
+    workspace,
+    baseRevision: z.int().min(0),
+    baseLayoutRevision: z.int().min(0),
+    ...draft,
+  }),
+  z.strictObject({
+    op: z.literal("propose"),
+    workspace,
+    goal: z.string().trim().min(3).max(500),
+    selected: id.optional(),
+    ...draft,
+  }),
+  z.strictObject({
+    op: z.literal("start"),
+    workspace,
+    requestId: z.uuid(),
+    graph: id,
+    revision: z.int().positive(),
+    event: z.string().trim().min(1).max(120),
+    grants: z.array(id).max(20),
+  }),
+  z.strictObject({ op: z.literal("snapshot"), workspace, run: z.uuid() }),
+  z.strictObject({
+    op: z.literal("decide"),
+    workspace,
+    run: z.uuid(),
+    path: z.array(z.string().max(200)).min(1).max(40),
+    attempt: z.int().positive(),
+    choice: z.string().max(80),
+    note: z.string().max(500),
+  }),
+  z.strictObject({ op: z.literal("stop"), workspace, run: z.uuid() }),
+]);
+export type Command = z.infer<typeof command>;
+
+export type Ports = {
+  inputs: Record<string, Port>;
+  outputs: Record<string, Port>;
+};
+export type Context = Pick<Workspace, "catalog" | "revisions" | "ports">;
+export type Issue = { node?: string; edge?: string; message: string };
+export type Checked = { ports: Record<string, Ports>; issues: Issue[] };
+
+export const graphKey = (graph: string, revision: number) =>
+  graph + "@" + revision;
+
+export const nodeKey = (node: GraphNode) =>
+  node.kind === "operation"
+    ? text([node.kind, node.operation, node.revision, node.config])
+    : text([node.kind, node.body]);
+
+export type Revisions = Record<string, GraphDefinition>;
+
+export function contains(
+  definition: GraphDefinition,
+  graph: string,
+  revisions: Revisions,
+  seen = new Set<string>(),
+): boolean {
+  return definition.nodes.some((n) => {
+    if (n.kind === "operation") return false;
+    if (n.body.graph === graph) return true;
+    const at = graphKey(n.body.graph, n.body.revision);
+    if (seen.has(at) || !revisions[at]) return false;
+    seen.add(at);
+    return contains(revisions[at], graph, revisions, seen);
+  });
+}
+
+export const operationOf = (node: GraphNode | undefined, context: Context) =>
+  node?.kind === "operation"
+    ? context.catalog.find(
+        (o) => o.id === node.operation && o.revision === node.revision,
+      )
+    : undefined;
+
+export const bodyOf = (node: GraphNode | undefined, context: Context) =>
+  node && node.kind !== "operation"
+    ? context.revisions[graphKey(node.body.graph, node.body.revision)]
+    : undefined;
+
+export function portsOf(
+  nodeId: string,
+  definition: GraphDefinition,
+  ports: Record<string, Ports>,
+): Ports {
+  if (nodeId === "input") return { inputs: {}, outputs: definition.inputs };
+  if (nodeId === "output") return { inputs: definition.outputs, outputs: {} };
+  const node = definition.nodes.find((n) => n.id === nodeId);
+  return (node && ports[nodeKey(node)]) ?? { inputs: {}, outputs: {} };
+}
+
+export function reaches(edges: GraphEdge[], from: string, to: string) {
+  const seen = new Set([from]);
+  for (const at of seen) {
+    if (at === to) return true;
+    for (const e of edges) if (e.from.node === at) seen.add(e.to.node);
+  }
+  return false;
+}
+
+export function titleOf(nodeId: string, definition: GraphDefinition) {
+  if (nodeId === "input") return "Graph inputs";
+  if (nodeId === "output") return "Graph outputs";
+  return definition.nodes.find((n) => n.id === nodeId)?.title ?? nodeId;
+}
+
+export const newEdgeId = () => "e-" + crypto.randomUUID().slice(0, 13);
+
+export function connect(
+  definition: GraphDefinition,
+  from: GraphEdge["from"],
+  to: GraphEdge["to"],
+  ports: Record<string, Ports>,
+): { edge: GraphEdge } | { error: string } {
+  const out = portsOf(from.node, definition, ports).outputs[from.port];
+  const into = portsOf(to.node, definition, ports).inputs[to.port];
+  if (!out || !into) return { error: "That port is no longer here." };
+  if (out.type !== into.type)
+    return {
+      error: `${titleOf(to.node, definition)} takes ${into.type}, but ${from.port} gives ${out.type}.`,
+    };
+  if (
+    definition.edges.some(
+      (e) =>
+        e.from.node === from.node &&
+        e.from.port === from.port &&
+        e.to.node === to.node &&
+        e.to.port === to.port,
+    )
+  )
+    return { error: "Those ports are already connected." };
+  if (reaches(definition.edges, to.node, from.node))
+    return {
+      error: "Steps cannot point backwards. Add a loop to repeat them.",
+    };
+  return { edge: { id: newEdgeId(), from, to } };
+}
+
+function stable(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stable);
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([, v]) => v !== undefined)
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .map(([k, v]) => [k, stable(v)]),
+    );
+  return value;
+}
+const text = (value: unknown) => JSON.stringify(stable(value));
+const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : 1);
+
+export const digest = (d: GraphDefinition) =>
+  text({
+    ...d,
+    nodes: [...d.nodes].sort(byId),
+    edges: [...d.edges].sort(byId),
+  });
+
+export function changes(before: Draft, after: Draft) {
+  const program: string[] = [];
+  for (const [name, old, now] of [
+    ["step", before.definition.nodes, after.definition.nodes],
+    ["connection", before.definition.edges, after.definition.edges],
+  ] as [string, { id: string }[], { id: string }[]][]) {
+    const prior = new Map(old.map((x) => [x.id, x]));
+    const kept = new Set(now.map((x) => x.id));
+    for (const [count, verb] of [
+      [now.filter((x) => !prior.has(x.id)).length, "added"],
+      [old.filter((x) => !kept.has(x.id)).length, "removed"],
+      [
+        now.filter((x) => prior.has(x.id) && text(prior.get(x.id)) !== text(x))
+          .length,
+        "edited",
+      ],
+    ] as [number, string][])
+      if (count)
+        program.push(`${count} ${name}${count > 1 ? "s" : ""} ${verb}`);
+  }
+  const details = ({ definition: d }: Draft) =>
+    text([d.name, d.inputs, d.outputs]);
+  if (details(before) !== details(after)) program.push("graph details edited");
+  const moved = Object.keys(after.layout).filter(
+    (k) => before.layout[k] && text(before.layout[k]) !== text(after.layout[k]),
+  ).length;
+  return { program, moved };
+}
+
+// Gives a position to every card that has none, to the right of what feeds it.
+export function place(
+  definition: GraphDefinition,
+  layout: GraphLayout,
+): GraphLayout {
+  const next: GraphLayout = {};
+  const waiting = new Set(["input", ...definition.nodes.map((n) => n.id)]);
+  if (Object.keys(definition.outputs).length) waiting.add("output");
+  for (const key of waiting)
+    if (layout[key]) {
+      next[key] = layout[key];
+      waiting.delete(key);
+    }
+  while (waiting.size) {
+    const sources = (key: string) =>
+      definition.edges.filter((e) => e.to.node === key).map((e) => e.from.node);
+    const key =
+      [...waiting].find((k) => sources(k).every((x) => !waiting.has(x))) ??
+      [...waiting][0];
+    waiting.delete(key);
+    const before = sources(key).flatMap((x) => next[x] ?? []);
+    let { x, y } = before.length
+      ? {
+          x: Math.max(...before.map((p) => p.x)) + 285,
+          y: before[0].y,
+        }
+      : { x: 40, y: 80 };
+    x = Math.round(x);
+    y = Math.round(y);
+    while (
+      Object.values(next).some(
+        (p) => Math.abs(p.x - x) < 240 && Math.abs(p.y - y) < 150,
+      )
+    )
+      y += 190;
+    next[key] = { x, y };
+  }
+  return next;
+}
+
+export const samePath = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((x, i) => x === b[i]);
+
+export const startsWith = (
+  path: readonly string[],
+  prefix: readonly string[],
+) => prefix.every((x, i) => path[i] === x);
+
+export const statusAt = (trace: TraceEvent[], path: readonly string[]) =>
+  trace.findLast((t) => samePath(t.path, path));
+
+// The distinct passes or items seen directly under a loop or foreach card.
+export const runsUnder = (trace: TraceEvent[], path: readonly string[]) => [
+  ...new Set(
+    trace.flatMap((t) =>
+      t.path.length > path.length &&
+      startsWith(t.path, path) &&
+      /^(pass|item):/.test(t.path[path.length])
+        ? [t.path[path.length]]
+        : [],
+    ),
+  ),
+];
+
+export const words = (name: string) =>
+  name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();

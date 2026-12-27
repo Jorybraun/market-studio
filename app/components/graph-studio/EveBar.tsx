@@ -1,0 +1,104 @@
+"use client";
+import { ArrowUp } from "lucide-react";
+import { useState } from "react";
+import type { Proposal } from "./model";
+
+function describe({ proposal, preview }: Proposal) {
+  const nodes = proposal.changes.flatMap((c) =>
+    c.type === "addNode" ? [c.node.title] : [],
+  );
+  const count = (type: string) =>
+    proposal.changes.filter((c) => c.type === type).length;
+  const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  return [
+    nodes.length ? "Adds " + nodes.join(", ") : "",
+    proposal.subgraphs.length
+      ? "Creates graph " + proposal.subgraphs.map((g) => g.name).join(", ")
+      : "",
+    `${plural(count("connect"), "connection")} added, ${count("disconnect")} removed`,
+    count("setPorts")
+      ? "Returns " + Object.keys(preview.outputs).join(", ")
+      : "",
+  ].filter(Boolean);
+}
+
+export function EveBar({
+  proposal,
+  reply,
+  disabled,
+  ask,
+  apply,
+  dismiss,
+}: {
+  proposal: Proposal | null;
+  reply: string;
+  disabled: boolean;
+  ask: (goal: string) => Promise<void>;
+  apply: () => Promise<void>;
+  dismiss: () => void;
+}) {
+  const [goal, setGoal] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <section className="gs-eve" aria-label="Eve">
+      {proposal ? (
+        <div>
+          <strong>{proposal.proposal.summary}</strong>
+          <ul>
+            {[...describe(proposal), ...proposal.proposal.assumptions].map(
+              (x) => (
+                <li key={x}>{x}</li>
+              ),
+            )}
+          </ul>
+          <div className="gs-line">
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                await apply();
+                setBusy(false);
+                setGoal("");
+              }}
+            >
+              Apply
+            </button>
+            <button disabled={busy} onClick={dismiss}>
+              Dismiss
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          {reply && <p role="status">{reply}</p>}
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (goal.trim().length < 3) return;
+              setBusy(true);
+              await ask(goal);
+              setBusy(false);
+            }}
+          >
+            <span>Eve</span>
+            <input
+              aria-label="Ask Eve to change this graph"
+              placeholder="Describe a market plan or a change"
+              value={goal}
+              maxLength={500}
+              onChange={(e) => setGoal(e.target.value)}
+            />
+            <button
+              className="gs-icon"
+              aria-label="Ask Eve"
+              disabled={busy || disabled || goal.trim().length < 3}
+            >
+              <ArrowUp size={14} />
+            </button>
+          </form>
+        </>
+      )}
+    </section>
+  );
+}
