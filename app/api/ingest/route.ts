@@ -5,6 +5,10 @@ import { summarizeCoverage } from "../../../lib/ingest/market";
 import { fixtureOrigin, Skip } from "../../../lib/ingest/net";
 import { plan } from "../../../lib/ingest/plan";
 import {
+  templateCommand,
+  templateLearning,
+} from "../../../lib/ingest/templates";
+import {
   ingest,
   interrupt,
   sandboxWatch,
@@ -28,6 +32,7 @@ const id = z.int().positive(),
 const request = z.discriminatedUnion("op", [
   ...watchCommand.options,
   sandboxCommand,
+  templateCommand,
   conversationRequest.extend({ op: z.literal("converse") }),
   z.strictObject({
     op: z.literal("companyPage"),
@@ -100,6 +105,8 @@ export async function POST(req: Request) {
     if ("config" in q) validateWorkflow(q.config);
     const s = ingest();
     switch (q.op) {
+      case "templates":
+        return Response.json(templateLearning(s, q.version, q.command));
       case "sandbox":
         return Response.json(sandboxWatch().command(q.command));
       case "watch":
