@@ -221,6 +221,13 @@ it("does not credit a coach for software their customers write", async () => {
   expect(store.open(key).packet?.screen.roles[0].checks[1].support).toBeNull();
 });
 
+it("holds UK jobs with a US office requirement", async () => {
+  await feed([
+    { ...job, descriptionPlain: job.descriptionPlain + " Based in New York." },
+  ]);
+  expect(store.open(key).packet?.screen.roles[0].decision).toBe("hold");
+});
+
 it("checks Greenhouse totals and decodes escaped markup, and includes Lever list duties and notices", () => {
   const gh: Board = { ...board, provider: "Greenhouse" };
   const jobs = [
