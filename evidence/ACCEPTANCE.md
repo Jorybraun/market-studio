@@ -4,11 +4,66 @@ Local and real-provider evidence are separate. Details are in [PIPEY_TICKET1.md]
 
 Approved hosts: Companies House, Ashby, Greenhouse, Databricks careers, Artificial Labs, Synthesia. Hard model cap: USD $5.00. LinkedIn is not a first-party signal.
 
-| Class         | Tested revision and UTC window       | Command, environment and scope                                                          | Result, denominators, gaps and private receipt reference                                                                                                       | Independent reviewer and decision |
-| ------------- | ------------------------------------ | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| Class         | Tested revision and UTC window  | Command, environment and scope                                                          | Result, denominators, gaps and private receipt reference                                                                                                       | Independent reviewer and decision |
+| ------------- | ------------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
 | Local         | e395052 on 27 Dec 2026, Node 24 | `vitest` ingest tests; local MCP `save_data`, `check_graph`, `save_graph`, `send_event` | Extraction and robots tests passed. Feedback graph `pipey-feedback@1` routed bounce, reply and no-response. Research graph was not saved: model not connected. | Pending                           |
-| Real-provider | 27 Dec 2026                          | Live HTTPS reads of the approved hosts. No model call.                                  | Six companies checked. Synthesia has no live first-party FDE role. Model spend $0.00 because `AI_GATEWAY_API_KEY` was missing.                                 | Pending                           |
-| Deployed      | —                                    | Not deployed                                                                            | Not attempted                                                                                                                                                  | —                                 |
+| Real-provider | 27 Dec 2026                     | Live HTTPS reads of the approved hosts. No model call.                                  | Six companies checked. Synthesia has no live first-party FDE role. Model spend $0.00 because `AI_GATEWAY_API_KEY` was missing.                                 | Pending                           |
+| Deployed      | —                               | Not deployed                                                                            | Not attempted                                                                                                                                                  | —                                 |
+
+## Scale discovery, 27 Dec 2026
+
+Real-network, no model calls, USD $0.00. The 131-company hand list was used only as an answer key after discovery. It was not an input.
+
+This run cannot produce hundreds of qualified leads. It found **2,512** candidate names, almost all from the sponsor register, and **34** companies with a UK-looking board plus an FDE-type or adjacent title. After a stricter check that the sampled role location itself is UK or EMEA, precision on 30 qualified rows was **22/30**. Recall against the 131 was **56/131** found by any route, and **40/69** of the rows marked `active_fde_jd`. New qualified companies not in the 131: **11**, not 20.
+
+| Route                                         | Attempts   | OK  | Failed | Candidates | What it actually returned                                                                                 |
+| --------------------------------------------- | ---------- | --- | ------ | ---------- | --------------------------------------------------------------------------------------------------------- |
+| Keyless Context.dev search                    | 20 queries | 9   | 11     | 79         | HTTP 429 on 11 queries. Successful queries returned at most 10 hits.                                      |
+| Public FDE feed `hire-pipe.com/fde-jobs.json` | 1          | 1   | 0      | 46         | Feed reported 56 boards checked. This feed is not a Market Studio card.                                   |
+| Home Office sponsor CSV, 24 Dec 2026          | 1          | 1   | 0      | 2,394      | Skilled Worker rows whose organisation name matched a tech/software word. A licence is not an open role.  |
+| Live ATS board read for discovered slugs      | 79         | 67  | 12     | 67         | Ashby, Greenhouse, Lever public JSON. Failures included oversized compressed boards and invalid postings. |
+| Companies House search                        | 0          | 0   | 0      | 0          | `COMPANIES_HOUSE_KEY` was absent.                                                                         |
+| Workable                                      | 0 boards   | 0   | 0      | 0          | Search did not yield a Workable board slug, and the product has no Workable reader.                       |
+
+Qualification used deterministic rules only: the company had some UK or London text, and a live board title matched forward deployed, FDE, deployment engineer, solutions engineer, or field engineer. That rule is too loose. Cohere’s Japan posting, Exa’s San Francisco posting, and Ramp’s New York posting were counted because another posting or the board text mentioned the UK.
+
+Answer-key recall:
+
+- Found by any route: 56 of 131.
+- Missed examples: 9fin, AssemblyAI, Cogna, Attio, BVNK.
+- Found and later qualified: 19 of 131.
+- Sponsor-only hits, such as Artificial Labs, did not by themselves prove an open FDE role.
+
+New qualified companies, all 11:
+
+- hcompany, `https://jobs.ashbyhq.com/hcompany/53ef301a-ba59-4352-b5f0-bb7f3b6dc9df` (Paris, not UK)
+- agon, `https://jobs.ashbyhq.com/agon/fe2b91cf-47a9-4ec1-81cf-401ca0a677af`
+- pagerduty, `https://job-boards.greenhouse.io/pagerduty/jobs/6217049004`
+- addepar1, `https://job-boards.greenhouse.io/addepar1/jobs/8925068002` (Salt Lake City)
+- staffbase, `https://job-boards.greenhouse.io/staffbase/jobs/8907771002`
+- ketch, `https://job-boards.greenhouse.io/ketch/jobs/4547722009`
+- meter, `https://jobs.ashbyhq.com/meter/a5e602e4-4cd8-4593-8529-e7e6d5581f05`
+- Ramp, `https://jobs.ashbyhq.com/ramp/8efd3a0a-fc66-46e2-9415-bffba10e2919` (New York)
+- Legora, `https://jobs.ashbyhq.com/legora/3f80dbce-825a-45f9-8180-f3dcfc153086`
+- Harvey, `https://jobs.ashbyhq.com/harvey/8407b840-8645-471b-8bbf-f4c6c8861a2d` (title was Forward Deployed Investment Professional)
+- Notion, `https://jobs.ashbyhq.com/notion/0439c4a6-7a8e-4ffa-8cfd-28ce373acbd5` (manager title)
+
+There were not 20 new qualified companies to list.
+
+Precision sample of 30: 29 job pages were live and named the role. Palantir’s page read failed with `Private or reserved address` because `jobs.lever.co` resolved to the VM’s synthetic DNS range. 22 of 30 had UK or EMEA in the role title or location. The other failures were non-UK locations.
+
+People layer: **1 of 34** qualified companies had a hiring-manager or “reports to” phrase in the job text. Market Studio has no card that finds a hiring owner. `choose-contact` only picks from a supplied contact list and expects an email. Finding a name and title would need a reader over the job post and company pages, with unknown when no person is named, and no email collection.
+
+Throughput: about 446 seconds for search, the sponsor CSV, 79 board reads, and 30 page checks.
+
+What blocks hundreds of qualified leads:
+
+- The product board watchlist is 7 curated employers, not an open ATS index.
+- Keyless search is capped at 10 results and rate-limited.
+- Sponsor names do not prove an opening.
+- UK qualification has to use the role location, not any UK mention on the board.
+- Large Ashby and Greenhouse boards can exceed the reader’s compressed-response limit.
+- No owner-finding card exists.
 
 # Ticket 09 · UK buy-side acquisition search
 
