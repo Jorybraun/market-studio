@@ -1,3 +1,4 @@
+import { shown } from "../../lib/workflow-operations/function";
 import { researchModelKey } from "../../lib/workflow-operations/dependencies";
 import { researchModelRefs } from "../../lib/workflow-operations/models";
 import { createServer } from "node:http";
@@ -239,6 +240,13 @@ it("reads and independently verifies a fact, then packages it for review", async
   await studio.emit("verify-facts", { company: read.value });
   expect(reader.complete).toHaveBeenCalledTimes(1);
   expect(verifier.complete).toHaveBeenCalledTimes(1);
+
+  // Functions still see the quote after enrichment replaces the observations.
+  expect(
+    shown("company", { ...checked.value, observations: [] }),
+  ).toMatchObject({
+    facts: [{ evidence: [{ quote: expect.any(String) }] }],
+  });
 
   const enriched = { ...cohort.value, members: [checked.value] };
   const wait = await studio.run("review-packet", { cohort: enriched });

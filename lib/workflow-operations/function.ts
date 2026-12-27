@@ -39,38 +39,38 @@ export const outputPorts = z
   .max(12)
   .refine(unique, "Duplicate output name");
 
-const passage = z.object({
+// The saved fact keeps its source after enrichment refreshes the observations.
+const cited = z.object({
   proposal: z.object({ passage: z.object({ excerpt: z.string() }) }),
+  context: z.object({
+    source: z.object({
+      source: z.string(),
+      url: z.string().nullable(),
+      observedAt: z.string(),
+    }),
+  }),
 });
-function citation(company: Company, claim: Claim): Evidence[] {
-  const found = company.observations.find(
-    (o) => o.documentId === claim.documentId,
-  );
-  const fact = passage.safeParse(claim.fact);
-  if (!found || !fact.success) return [];
-  return [
-    {
-      source: found.source,
-      url: found.url,
-      observedAt: found.observed,
-      quote: fact.data.proposal.passage.excerpt,
-    },
-  ];
+function citation({ fact }: Claim): Evidence[] {
+  const parsed = cited.safeParse(fact);
+  if (!parsed.success) return [];
+  const { source, url, observedAt } = parsed.data.context.source;
+  const quote = parsed.data.proposal.passage.excerpt;
+  return [{ source, url, observedAt, quote }];
 }
 function readable(company: Company) {
-  const cited = (status: Claim["status"]) =>
+  const facts = (status: Claim["status"]) =>
     company.claims
       .filter((c) => c.status === status)
       .map((c) => ({
         kind: c.kind,
         value: c.value,
-        evidence: citation(company, c),
+        evidence: citation(c),
       }));
   return {
     accountId: company.accountId,
     ...view(company),
-    facts: cited("supported"),
-    contradicted: cited("contradicted"),
+    facts: facts("supported"),
+    contradicted: facts("contradicted"),
   };
 }
 
