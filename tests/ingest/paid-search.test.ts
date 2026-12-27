@@ -62,23 +62,56 @@ it("counts paid calls across every run in the workspace", () => {
   expect(() => reserve(run())).toThrow("Paid call limit reached");
 });
 
-it("does not repeat a paid search that a restart interrupted", async () => {
-  vi.stubEnv("CONTEXT_DEV_API_KEY", "test-key");
-  vi.stubEnv("STUDIO_CONTEXT_DEV_CALLS", "11");
+// Dies after the next paid call is counted and returns what was saved.
+async function crash(state: State) {
   let saved: State | undefined;
   const context = {
     plan: paidPlan,
     signal: new AbortController().signal,
     reserve: () => {},
-    checkpoint: (state: State) => {
-      saved = structuredClone(state);
-      // The process dies here, after the call is counted.
+    checkpoint: (v: State) => {
+      saved = structuredClone(v);
       throw Error("crash");
     },
   };
-  await expect(collect(paid, open(paid), context)).rejects.toThrow("crash");
-  expect(saved).toMatchObject({
-    cursor: 1,
-    skipped: { "interrupted after sending, may have been charged": 1 },
+  await expect(collect(paid, state, context)).rejects.toThrow("crash");
+  // Any further paid call would crash again.
+  return collect(paid, saved!, context);
+}
+const interrupted = "interrupted after sending, may have been charged";
+
+it("does not repeat a paid search that a restart interrupted", async () => {
+  vi.stubEnv("CONTEXT_DEV_API_KEY", "test-key");
+  vi.stubEnv("STUDIO_CONTEXT_DEV_CALLS", "11");
+  const { state, documents } = await crash(open(paid));
+  expect(documents).toEqual([]);
+  expect(state).toMatchObject({
+    status: "failed",
+    skipped: { [interrupted]: 1 },
   });
+});
+
+it("keeps the search result when a restart interrupts its paid page read", async () => {
+  vi.stubEnv("CONTEXT_DEV_API_KEY", "test-key");
+  vi.stubEnv("STUDIO_CONTEXT_DEV_CALLS", "11");
+  const { state, documents } = await crash({
+    ...open(paid),
+    cursor: 1,
+    sector: 1,
+    results: [
+      {
+        url: "https://adviser.example/",
+        title: "Adviser",
+        description: "Buy-side work",
+        published: null,
+        query: "UK buy-side advisers",
+      },
+    ],
+  });
+  expect(documents).toMatchObject([
+    { kind: "result", title: "Adviser", receipt: { unread: interrupted } },
+  ]);
+  expect(state.status).not.toBe("open");
+  expect(state.status).not.toBe("failed");
+  expect(state.sent).toBeUndefined();
 });

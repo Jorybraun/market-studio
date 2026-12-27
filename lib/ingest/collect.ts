@@ -343,7 +343,12 @@ async function search(
 ): Promise<Step> {
   const base = fixtureOrigin() ?? "https://api.context.dev";
   const queries = searchQueries(c.plan, s);
-  const post = async (path: string, body: object, attempts: number) => {
+  const post = async (
+    path: string,
+    body: object,
+    attempts: number,
+    lead?: Lead,
+  ) => {
     const { res, attempt } = await readWithRetry(
       base + "/v1/" + path,
       {
@@ -353,11 +358,7 @@ async function search(
         reserve: () => {
           c.reserve();
           // Saved before sending, so a restart never repeats a billed call.
-          if (s.account) {
-            const sent = structuredClone(state);
-            bump(sent, "interrupted after sending, may have been charged");
-            c.checkpoint(sent);
-          }
+          if (s.account) c.checkpoint({ ...state, sent: { lead } });
         },
         timeout: 60000,
         body,
@@ -386,6 +387,18 @@ async function search(
     state.credits = (state.credits ?? 0) + (v?.credits_consumed ?? 0);
   };
   state.results ??= [];
+  if (state.sent) {
+    const { lead } = state.sent;
+    const reason = "interrupted after sending, may have been charged";
+    state.sent = undefined;
+    bump(state, reason);
+    return finish({
+      state,
+      documents: lead ? [result(lead, reason)] : [],
+      label: "Paid call interrupted",
+      detail: { url: lead?.url, reason },
+    });
+  }
   // A key may be billed per call, so keyed requests are not repeated automatically.
   const attempts = s.account ? 1 : c.plan.limits.attempts;
   const retry = state.retrySearch?.shift();
@@ -468,6 +481,7 @@ async function search(
       "web/scrape",
       { url: lead.url, formats: { markdown: true } },
       attempts,
+      lead,
     );
     const parsed = scraped.safeParse(data);
     if (!parsed.success) throw new Skip("Unexpected context.dev response");

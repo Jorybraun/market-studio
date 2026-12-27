@@ -424,6 +424,8 @@ export type State = {
   results?: Lead[];
   missedSearch?: SearchMiss[];
   retrySearch?: SearchMiss[];
+  // A paid call that was sent and not yet answered, with the result it reads.
+  sent?: { lead?: Lead };
   reads?: Record<string, number>;
   remote?: { submitted: boolean; runId?: string; polls: number };
   usd?: number;
