@@ -8,6 +8,7 @@ import {
   type Board,
 } from "../registry/employers";
 import { screenBoard, type Screening } from "../research/duties";
+import { boardDecision } from "../research/buyer-checks";
 import {
   diffRoles,
   postings,
@@ -108,6 +109,24 @@ export class BoardStore {
     );
   }
 
+  private lastReviews(account: string, through: number) {
+    return this.s.many<{
+      role: string;
+      poll: number;
+      decision: Review["decision"];
+      hash: string | null;
+    }>(
+      `select role, poll, json_extract(entry,'$.decision') decision, hash
+       from board_reviews r join board_receipts b on r.poll=b.id
+       where r.id in (
+         select max(r.id) from board_reviews r join board_receipts b on r.poll=b.id
+         where b.account=? and r.poll<=? group by r.role
+       )`,
+      account,
+      through,
+    );
+  }
+
   index() {
     return boards
       .map((b) => {
@@ -115,7 +134,21 @@ export class BoardStore {
         const receipt = this.latest(account);
         const packet =
           receipt?.coverage === "complete" ? this.snapshot(receipt) : null;
-        const top = packet?.screen.roles[0];
+        const reviews = new Map(
+          receipt && packet
+            ? this.lastReviews(account, receipt.id).map((r) => [r.role, r])
+            : [],
+        );
+        const roles = packet?.screen.roles ?? [];
+        const top =
+          roles.find(
+            (role) =>
+              boardDecision(
+                role.decision,
+                reviews.get(role.id),
+                receipt?.hash ?? null,
+              ) === "investigate",
+          ) ?? roles[0];
         const post = packet?.roles.find((r) => r.id === top?.id);
         const issue = !receipt
           ? null
@@ -124,8 +157,17 @@ export class BoardStore {
             : stale(receipt)
               ? "Evidence older than seven days"
               : null;
-        const decision = issue ? "hold" : top?.decision;
-        const reason = issue ?? top?.reasons[0];
+        const last = top && reviews.get(top.id);
+        const decision = issue
+          ? "hold"
+          : boardDecision(top?.decision, last, receipt?.hash ?? null);
+        const reason =
+          issue ??
+          (last && last.hash !== receipt?.hash
+            ? "Board evidence changed since review #" + last.poll
+            : last && last.decision !== "investigate"
+              ? "Human review · receipt #" + last.poll
+              : top?.reasons[0]);
         return {
           ...b,
           key: account,
@@ -339,7 +381,8 @@ export class BoardStore {
           : stale(receipt)
             ? "Evidence older than seven days"
             : null;
-    return { history, receipt, basis, packet, reviews, hold };
+    const lastReviews = this.lastReviews(account, receipt.id);
+    return { history, receipt, basis, packet, reviews, hold, lastReviews };
   }
 
   review(input: z.infer<typeof review>) {
@@ -354,6 +397,9 @@ export class BoardStore {
           { error: "This packet changed. Reload before saving." },
           { status: 409 },
         );
+      const last = reviews.findLast((r) => r.role === input.role);
+      if (last?.decision === input.decision && last.note === input.note)
+        return Response.json(this.open(input.key, input.poll));
       this.s.write(
         "insert into board_reviews(poll,role,at,entry) values(?,?,?,?)",
         input.poll,

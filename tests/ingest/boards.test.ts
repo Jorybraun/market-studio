@@ -10,6 +10,7 @@ import {
   type Board,
 } from "../../lib/registry/employers";
 import { Store } from "../../lib/store";
+import { boardChecks, boardDecision } from "../../lib/research/buyer-checks";
 
 const board: Board = {
   employer: "Example",
@@ -132,6 +133,115 @@ it("captures complete snapshots only; a recovery compares with the last good rea
   );
   await feed([job]);
   expect(store.open(key).packet?.events[0].change).toBe("new");
+});
+
+it("replays reviews once and invalidates the old basis when agency evidence changes", async () => {
+  const first = await feed([job]);
+  const input = {
+    op: "boardReview",
+    key,
+    role: job.id,
+    poll: first.id,
+    previous: 0,
+    decision: "investigate",
+    note: "Identify team ownership",
+  } as const;
+  const checks = (poll?: number) => {
+    const data = store.open(key, poll);
+    return boardChecks(
+      data,
+      data.packet!.screen.roles.find((r) => r.id === job.id)!,
+    );
+  };
+  expect(store.review(input).status).toBe(200);
+  expect(store.review({ ...input, previous: 1 }).status).toBe(200);
+  expect(checks().next).toMatch(/owns this hire/);
+  await feed([job]);
+  expect(checks()).toMatchObject({ changed: false, prior: { poll: first.id } });
+  const changed = await feed([
+    { ...job, descriptionPlain: job.descriptionPlain + " No agencies." },
+  ]);
+  expect(checks()).toMatchObject({
+    changed: true,
+    prior: { poll: first.id },
+    next: expect.stringMatching(/Stop on every channel/),
+  });
+  expect(boardDecision("investigate", checks().prior, changed.hash)).toBe(
+    "hold",
+  );
+  expect(checks(first.id).next).toMatch(/current, complete/);
+  expect(store.review({ ...input, previous: 1 }).status).toBe(409);
+  expect(store.open(key).reviews).toHaveLength(0);
+  expect(store.open(key, first.id).reviews).toHaveLength(1);
+  expect(store.review({ ...input, poll: changed.id }).status).toBe(200);
+  expect(checks().next).toMatch(/Stop on every channel/);
+  expect(checks().prior).toBeUndefined();
+});
+
+it("features the remaining investigation when the first role is held", async () => {
+  const target = boards[1];
+  const url = boardUrl(target);
+  const jobs = ["a", "b"].map((id) => ({
+    ...job,
+    id,
+    jobUrl: "https://jobs.ashbyhq.com/" + target.slug + "/" + id,
+  }));
+  response = { status: 200, headers: {}, hops: [], url, body: bytes({ jobs }) };
+  const poll = await store.poll(target, url);
+  expect(store.index()[0].post?.id).toBe("a");
+  store.review({
+    op: "boardReview",
+    key: boardKey(target),
+    poll: poll.id,
+    role: "a",
+    decision: "hold",
+    note: "Check team",
+    previous: 0,
+  });
+  expect(store.index()[0]).toMatchObject({
+    decision: "investigate",
+    post: { id: "b" },
+  });
+});
+
+it("stops both roles when a repeated agency notice has a single citation", async () => {
+  const first = {
+    ...job,
+    descriptionPlain: job.descriptionPlain + " No agencies.",
+  };
+  await feed([
+    first,
+    { ...first, id: "b", jobUrl: "https://jobs.ashbyhq.com/example/b" },
+  ]);
+  const data = store.open(key);
+  expect(data.packet!.screen.agency).toHaveLength(1);
+  for (const role of data.packet!.screen.roles)
+    expect(boardChecks(data, role).next).toContain("Stop on every channel");
+});
+
+it("keeps human stops across reads but never applies them to another role", async () => {
+  const poll = await feed([job]);
+  store.review({
+    op: "boardReview",
+    key,
+    role: job.id,
+    poll: poll.id,
+    previous: 0,
+    decision: "reject",
+    note: "Closed",
+  });
+  await feed([
+    job,
+    { ...job, id: "b", jobUrl: "https://jobs.ashbyhq.com/example/b" },
+  ]);
+  const data = store.open(key);
+  const [a, b] = data.packet!.screen.roles.map((r) => boardChecks(data, r));
+  expect(a.next).toMatch(/Rejected/);
+  expect(boardDecision("investigate", a.prior, data.receipt.hash)).toBe(
+    "reject",
+  );
+  expect(b.prior).toBeUndefined();
+  expect(b.next).toMatch(/owns this hire/);
 });
 
 it("keeps citations bound to one posting and never promotes titles, skills or denials", async () => {

@@ -11,6 +11,8 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { api } from "../../client";
+import { BuyerChecks } from "./BuyerChecks";
+import { boardDecision } from "../../../lib/research/buyer-checks";
 import type { BoardIndex, BoardPacket } from "../../../lib/ingest/board-store";
 import type { Posting } from "../../../lib/ingest/boards";
 import type { Passage } from "../../../lib/research/facts";
@@ -189,17 +191,13 @@ function Review({
   );
 }
 
-function Fit() {
+function Fit({ team }: { team: string | null }) {
   return (
-    <>
-      <p>
-        The UK role combines direct work with users, writing software and
-        running it in production.
-      </p>
-      <p>
-        <b>Still unknown:</b> Would the hiring team pay an external recruiter?
-      </p>
-    </>
+    <p>
+      {team && <b>{team} · </b>}
+      UK role with evidence of customer work, coding and production ownership.
+      Hiring owner and agency permission unverified.
+    </p>
   );
 }
 
@@ -226,7 +224,10 @@ function Packet({
   const post = records.get(check?.id);
   const key = receipt.account;
   const events = receipt.coverage === "complete" ? (packet?.events ?? []) : [];
-  const decision = hold ? "hold" : check?.decision;
+  const review = data.lastReviews.find((r) => r.role === check?.id);
+  const decision = hold
+    ? "hold"
+    : boardDecision(check?.decision, review, receipt.hash);
   const source = { account: key, poll: basis?.id ?? 0 };
   const controls = (
     <div className="site-queue">
@@ -283,7 +284,12 @@ function Packet({
                   · {packet.account.name}
                 </strong>
                 <p>{post.title}</p>
-                {decision === "investigate" && <Fit />}
+                {decision === "investigate" && (
+                  <p>
+                    {post.team ?? "Team unknown"} · {post.location} ·{" "}
+                    {check.count} / 3 duties supported
+                  </p>
+                )}
               </section>
               <details>
                 <summary>Change role · {roles.length} listings</summary>
@@ -333,24 +339,16 @@ function Packet({
                     <Original {...source} role={p.role} quote={p.quote} />
                   </div>
                 ))}
-                {check.reporting && (
-                  <p>Reporting line · “{check.reporting.excerpt}”</p>
+                {decision !== check.decision && (
+                  <small>Original recommendation · {check.decision}</small>
                 )}
-                {decision !== "investigate" && (
-                  <p>
-                    <b>Next check · </b>
-                    {hold
-                      ? "Refresh the board before relying on this role."
-                      : packet.screen.agency.length
-                        ? "Verify supplier terms and the authorised agency route."
-                        : check.conflict
-                          ? "Resolve conflicting scope with the hiring team."
-                          : check.count < 3
-                            ? "Check the missing duties before prioritising this role."
-                            : !check.uk
-                              ? "Confirm UK location."
-                              : "Which team owns the rollout, and can it engage an external recruiter?"}
-                  </p>
+                <BuyerChecks data={data} post={post} check={check} />
+                {check.reporting && (
+                  <Original
+                    {...source}
+                    role={post.id}
+                    quote={check.reporting}
+                  />
                 )}
               </section>
               <section>
@@ -397,7 +395,7 @@ function Packet({
               <Review
                 data={data}
                 role={post.id}
-                decision={decision}
+                decision={decision ?? "hold"}
                 onSaved={onSaved}
               />
             </div>
@@ -604,11 +602,14 @@ export default function EmployerBoards({ close }: { close: () => void }) {
               savedSelection(data.receipt.account, id, f, data.receipt.id);
             }}
             open={(poll, id) => open(data.receipt.account, poll, id)}
-            onSaved={(updated) =>
+            onSaved={(updated) => {
               setData((current) =>
                 current?.receipt.id === updated.receipt.id ? updated : current,
-              )
-            }
+              );
+              index()
+                .then(setItems)
+                .catch(() => setError("Reload to update the watchlist."));
+            }}
           />
         ) : (
           <div className="site-queue">
@@ -630,8 +631,11 @@ export default function EmployerBoards({ close }: { close: () => void }) {
                         ? b.post.dateBasis + " " + b.post.dated.slice(0, 10)
                         : "Seen " + b.receipt?.observed.slice(0, 10)}
                     </small>
-                    <Fit />
-                    <button disabled={!!busy} onClick={() => open(b.key)}>
+                    <Fit team={b.post.team} />
+                    <button
+                      disabled={!!busy}
+                      onClick={() => open(b.key, undefined, b.post?.id)}
+                    >
                       Review {b.employer} evidence
                     </button>
                   </section>
