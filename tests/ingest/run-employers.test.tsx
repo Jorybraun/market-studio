@@ -111,7 +111,7 @@ test("offers a comparison only when another saved market and a replay exist", ()
       employers={[row]}
       open={() => {}}
       markets={[market]}
-      replay={async () => []}
+      replay={async () => ({ employers: [], replayed: [] })}
     />,
   );
   expect(html).toContain("Compare saved market");

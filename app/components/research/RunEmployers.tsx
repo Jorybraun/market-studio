@@ -13,7 +13,7 @@ const link = (row: EmployerResult) =>
   row.sourceUrl.split(/[?#]/)[0] === row.url ? row.sourceUrl : row.url;
 const label = { investigate: "Investigate", hold: "Hold", exclude: "Excluded" };
 const id = (row: EmployerResult | ReplayResult) =>
-  row.document + row.url + row.title + row.employer;
+  JSON.stringify([row.document, row.kind, row.url, row.title, row.employer]);
 const evidenceType = {
   posting: "Public page",
   search: "Search result",
@@ -36,11 +36,15 @@ export function RunEmployers({
   // Other saved versions of this workflow's market, and a replay of the
   // run's saved postings against one of them. Nothing is read again.
   markets?: IngestVersion[];
-  replay?: (version: number) => Promise<ReplayResult[]>;
+  // Both lists come from one evaluation, so a posting that expired since
+  // these results loaded is not counted as a market change.
+  replay?: (
+    version: number,
+  ) => Promise<{ employers: EmployerResult[]; replayed: ReplayResult[] }>;
 }) {
   const [other, setOther] = useState<{
     version?: IngestVersion;
-    rows?: Map<string, ReplayResult>;
+    rows?: Map<string, { now: EmployerResult; then: ReplayResult }>;
     error?: boolean;
   }>({});
   function compare(value: string) {
@@ -48,10 +52,18 @@ export function RunEmployers({
     setOther({ version });
     if (!version || !replay) return;
     replay(version.id)
-      .then((rows) =>
+      .then(({ employers, replayed }) =>
         setOther((now) =>
           now.version === version
-            ? { version, rows: new Map(rows.map((r) => [id(r), r])) }
+            ? {
+                version,
+                rows: new Map(
+                  replayed.map((then, i) => [
+                    id(then),
+                    { now: employers[i], then },
+                  ]),
+                ),
+              }
             : now,
         ),
       )
@@ -61,15 +73,11 @@ export function RunEmployers({
         ),
       );
   }
-  const changed = other.rows
-    ? employers.filter(
-        (row) => other.rows?.get(id(row))?.decision !== row.decision,
-      ).length
-    : 0;
-  const reasons = other.rows
-    ? employers.filter((row) => other.rows?.get(id(row))?.reason !== row.reason)
-        .length
-    : 0;
+  const pairs = [...(other.rows?.values() ?? [])];
+  const changed = pairs.filter(
+    (p) => p.then.decision !== p.now.decision,
+  ).length;
+  const reasons = pairs.filter((p) => p.then.reason !== p.now.reason).length;
   const rows = employers.toSorted(
     (a, b) => order.indexOf(a.decision) - order.indexOf(b.decision),
   );
@@ -113,7 +121,7 @@ export function RunEmployers({
               : other.rows
                 ? changed +
                   " of " +
-                  rows.length +
+                  pairs.length +
                   " decisions and " +
                   reasons +
                   " reasons change under v" +
@@ -159,8 +167,7 @@ export function RunEmployers({
             {row.revision}
           </small>
           <Replayed
-            row={row}
-            other={other.rows?.get(id(row))}
+            pair={other.rows?.get(id(row))}
             revision={other.version?.revision}
           />
           <button onClick={() => open(row.document)}>
@@ -179,15 +186,14 @@ export function RunEmployers({
 }
 
 function Replayed({
-  row,
-  other,
+  pair,
   revision,
 }: {
-  row: EmployerResult;
-  other?: ReplayResult;
+  pair?: { now: EmployerResult; then: ReplayResult };
   revision?: number;
 }) {
-  if (!other) return null;
+  if (!pair) return null;
+  const { now: row, then: other } = pair;
   const same = other.decision === row.decision && other.reason === row.reason;
   return (
     <p className="rule-reason">

@@ -2315,10 +2315,15 @@ function RunReport({
                         v.config.brief.thesis,
                     )}
                     replay={(compareVersion) =>
-                      call<{ comparison: { employers: ReplayResult[] } }>(
-                        "evidence",
-                        { run: run.id, compareVersion },
-                      ).then((r) => r.comparison.employers)
+                      call<{
+                        employers: EmployerResult[];
+                        comparison: { employers: ReplayResult[] };
+                      }>("evidence", { run: run.id, compareVersion }).then(
+                        (r) => ({
+                          employers: r.employers,
+                          replayed: r.comparison.employers,
+                        }),
+                      )
                     }
                   />
                 )}
