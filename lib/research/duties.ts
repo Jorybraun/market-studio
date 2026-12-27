@@ -36,7 +36,7 @@ const policy =
 const scope =
   /\b(?:UK|United Kingdom|Great Britain|England|Scotland|Wales|Northern Ireland|London|Bristol|Manchester|Edinburgh|Cambridge, UK)\b/i;
 const officeConflict =
-  /(?:\b(?:offices? in|based in|work from|located in|relocate to|on[- ]site in)\b(?:(?!\b(?:with|alongside|colleagues?|teams?|customers?|clients?)\b).){0,30}\b(?:NYC|SF|New York|San Francisco|United States|USA)\b|\b(?:offices? in|based in|work from|located in|relocate to|on[- ]site in) (?:(?:(?!\b(?:with|alongside|colleagues?|teams?|customers?|clients?)\b).){0,30}\b(?:in|within|across) )?(?:the )?U\.?S\b|\b(?:US|USA|United States)[- ]only\b)/i;
+  /(?:\b(?:offices? in|based in|work from|located in|relocate to|on[- ]site in)\b(?:(?!\b(?:with|alongside|colleagues?|teams?)\b).){0,30}\b(?:NYC|SF|New York|San Francisco|United States|USA)\b|\b(?:offices? in|based in|work from|located in|relocate to|on[- ]site in) (?:(?:(?!\b(?:with|alongside|colleagues?|teams?)\b).){0,30}\b(?:in|within|across) )?(?:the )?U\.?S\b|\b(?:US|USA|United States)[- ]only\b)/i;
 const handoff =
   /\b(?:hand (?:it |off )?over to|hand off to|handoff to|varies by engagement|pre[- ]sales only|not a coding role|no coding|no production|only (?:a )?prototype)\b/i;
 
@@ -95,7 +95,7 @@ const verifier: ResearchModel = {
     const text = passage.excerpt;
     const duty = claim.value.duties[0];
     const task = [
-      /\b(?:(?:work(?:ing)?|partner|collaborate|sit(?:ting)?|interact|talk|engage|meet|embed(?:ded)?) (?:closely |directly |alongside )?(?:with |alongside )|meet |interview |stay close to |join )(?:(?:our|the|your|\S+['’]s|most|strategic|enterprise|end|technical|key) ){0,5}(?:customers?|clients?|users|people who use)\b(?![- ](?:facing|environments?|systems?|landscape|data|success|services?|staff|support|experience|operations|teams?|engineering|accounts?|sales|solutions|engagement|projects?|implementation|requirements?)\b)/i,
+      /\b(?:(?:work(?:ing)?|partner|collaborate|sit(?:ting)?|interact|talk|engage|meet|embed(?:ded)?) (?:closely |directly |alongside )?(?:with |alongside )|meet |interview |stay close to |join )(?:(?:our|the|your|\S+['’]s|most|strategic|enterprise|end|technical|key) ){0,5}(?:customers?|clients?|users|people who use)\b(?![- ](?:facing|environments?|systems?|landscape|data|success|services?|support|experience|operations|teams?|engineering|accounts?|sales|solutions|engagement|projects?|implementation|requirements?)\b)/i,
       /\b(?:writ(?:e|es|ing)|build(?:ing)?|develop(?:ing)?|implement(?:ing)?|modify|change|adapt|refactor|maintain|ship(?:ping)?)\b.{0,60}\b(?:code(?! review)|software|integrations?|connectors?|apis?|services|applications?|features|python|typescript|data pipelines|interfaces?|AI models)\b/i,
       /\b(?:own|responsible|end[- ]to[- ]end|operate|run(?:ning)?|maintain|support|on[- ]call|monitor|lead deployments)\b.{0,160}\b(?:production|in prod|live|launch|go-live|in service)\b|\bproduction\b.{0,60}\bown it\b/i,
     ][duties.findIndex((d) => d.label === duty)];
