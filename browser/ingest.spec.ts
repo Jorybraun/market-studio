@@ -15,7 +15,7 @@ test.use({ screenshot: "off" });
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
-const skipInterview = (page: Page) => button(page, "Skip interview").click();
+const guide = (page: Page) => button(page, "Guide me").click();
 const history = (page: Page) => page.getByLabel("Plans and run history");
 
 async function newSearch(page: Page, name: string) {
@@ -834,7 +834,6 @@ test("one goal builds editable cards and requires approval before packet review"
     });
     await page.goto("/");
     await expect(history(page)).toBeEnabled();
-    await skipInterview(page);
     const input = page.getByLabel("Your company website or research goal");
     await expect(page.getByRole("textbox")).toHaveCount(1);
     await page.screenshot({ path: info.outputPath("goal.png") });
@@ -856,8 +855,8 @@ test("one goal builds editable cards and requires approval before packet review"
     await expect(button(page, "Save workflow")).toBeVisible();
     await expect(page.getByText("M&A target research")).toHaveCount(0);
     await expect(page.getByRole("textbox")).toHaveCount(0);
-    await expect(page.locator(".react-flow__node")).toHaveCount(6);
-    await expect(page.locator(".react-flow__edge")).toHaveCount(5);
+    await expect(page.locator(".react-flow__node")).toHaveCount(8);
+    await expect(page.locator(".react-flow__edge")).toHaveCount(7);
     await expect(page.getByRole("complementary")).toContainText(/customs/i);
     await page.screenshot({ path: info.outputPath("workflow.png") });
     await page.getByRole("button", { name: /Edit web search/ }).click();
@@ -1044,7 +1043,7 @@ test("a company website needs approval and an edited profile guides the workflow
       return route.continue();
     });
     await page.goto("/ingest?new");
-    const goal = page.getByLabel("Interview answer");
+    const goal = page.getByLabel("Your company website or research goal");
     await goal.fill(origin + "/denied");
     const read = button(page, "Read my website");
     await expect(read).toBeVisible();
@@ -1079,7 +1078,10 @@ test("a company website needs approval and an edited profile guides the workflow
     expect(prompts[0].company).toBe(company);
     expect(prompts[0].goal).toContain(market);
     expect(prompts[0].goal).not.toContain(origin);
-    await expect(page.locator(".react-flow__node")).toHaveCount(6);
+    await expect(page.locator(".react-flow__node")).toHaveCount(8);
+    await expect(
+      page.locator('.react-flow__node[data-id="buyer"]'),
+    ).toContainText("ICP & buyer");
     await expect(
       page
         .getByRole("listitem")
@@ -1106,6 +1108,102 @@ test("a company website needs approval and an edited profile guides the workflow
   }
 });
 
+test("one market choice connects buyer, trigger, holds and editable searches without a grant", async ({
+  page,
+}, info) => {
+  const requests: string[] = [];
+  page.on("request", (req) => {
+    if (req.url().endsWith("/api/ingest")) requests.push(req.postDataJSON().op);
+  });
+  await page.goto("/ingest?new");
+  const card = (id: string) =>
+    page.locator('.react-flow__node[data-id="' + id + '"]');
+  await button(page, "PIPEY · London hiring").click();
+  await expect(page.getByLabel("First segment")).toHaveValue(/London/i);
+  await expect(page.getByText(/TAM unsized/)).toBeVisible();
+  await expect(page.getByLabel("Competing segment")).not.toHaveValue("");
+  await page.screenshot({ path: info.outputPath("market.png") });
+  await card("buyer").click();
+  await expect(page.getByLabel("Work owner")).not.toHaveValue("");
+  await expect(page.getByLabel("Commercial approver")).not.toHaveValue("");
+  await expect(page.getByLabel("Ideal customer profile")).not.toHaveValue("");
+  await page.screenshot({ path: info.outputPath("buyer.png") });
+  await page.getByLabel("Work owner").fill("Customer platform manager");
+  await expect(card("buyer")).toContainText("Customer platform manager");
+  await card("signal").click();
+  await expect(page.getByLabel("Hold for review")).toHaveValue(/agenc/i);
+  await expect(page.getByLabel("Freshness window")).not.toHaveValue("");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({
+    path: info.outputPath("signal-mobile.png"),
+    fullPage: true,
+  });
+  await card("search1").click();
+  const searches = (await page.getByLabel(/Search queries/).inputValue()).split(
+    "\n",
+  );
+  expect(new Set(searches).size).toBeGreaterThanOrEqual(2);
+  await card("buyer").click();
+  await expect(page.getByLabel("Work owner")).toHaveValue(
+    "Customer platform manager",
+  );
+  await button(page, "Done").click();
+  await button(page, "Review sources").click();
+  await button(page, "Save workflow").click();
+  await expect(page.getByLabel("Allow search1 once")).not.toBeChecked();
+  await page.reload();
+  await card("buyer").click();
+  await expect(page.getByLabel("Work owner")).toHaveValue(
+    "Customer platform manager",
+  );
+  expect(requests.filter((op) => op !== "index")).toEqual(["converse", "save"]);
+});
+
+test("a model can revise the buyer without losing manual edits and Undo restores the exact prior card", async ({
+  page,
+}) => {
+  await page.route("**/api/ingest", async (route) => {
+    const req = route.request().postDataJSON();
+    if (req.op === "index")
+      return route.fulfill({
+        json: {
+          versions: [],
+          runs: [],
+          fixture: true,
+          planner: { kind: "managed-agent-v1", model: "fixture" },
+        },
+      });
+    if (req.op !== "converse") return route.abort();
+    if (req.preset === "advisory") return route.continue();
+    const context = JSON.parse(req.canvas);
+    expect(context.brief.thesis.icp).toBe("Fictional advisory partnerships");
+    expect(context.selection).toBe("buyer");
+    return route.fulfill({
+      json: {
+        reply: "Check who runs sourcing.",
+        actions: [
+          { action: "thesis", target: "buyer", values: ["Head of sourcing"] },
+        ],
+      },
+    });
+  });
+  await page.goto("/ingest?new");
+  await button(page, "UK buy-side advisory").click();
+  const buyer = page.locator('.react-flow__node[data-id="buyer"]');
+  await buyer.click();
+  const owner = page.getByLabel("Work owner");
+  const before = await owner.inputValue();
+  const icp = page.getByLabel("Ideal customer profile");
+  await icp.fill("Fictional advisory partnerships");
+  await page.locator("#goal").fill("Make the head of sourcing the owner");
+  await page.locator("#goal").press("Enter");
+  await expect(owner).toHaveValue("Head of sourcing");
+  await expect(icp).toHaveValue("Fictional advisory partnerships");
+  await button(page, "Undo").click();
+  await expect(owner).toHaveValue(before);
+  await expect(icp).toHaveValue("Fictional advisory partnerships");
+});
+
 test("a saved offer starts the local interview at the work question", async ({
   page,
 }) => {
@@ -1115,9 +1213,11 @@ test("a saved offer starts the local interview at the work question", async ({
     .getByLabel("What does your company offer?")
     .fill("We place candidates in technical roles.");
   await button(page, "Save company").click();
+  await guide(page);
   const chat = page.getByRole("log");
   await expect(chat).toContainText("What kind of candidate");
   await page.reload();
+  await guide(page);
   await expect(chat).toContainText("Using your saved company description");
   const field = page.getByLabel("Interview answer");
   await field.fill("forward deployed engineers");
@@ -1137,6 +1237,7 @@ test("a first-customer interview builds testable phrases without a source run", 
       ops.push(r.postDataJSON().op);
   });
   await page.goto("/ingest?new");
+  await guide(page);
   const status = page.locator(".planner-status");
   const field = page.getByLabel("Interview answer");
   const chat = page.getByRole("log");
@@ -1220,6 +1321,7 @@ test("Eve offers the existing website reader inside an established chat", async 
     });
   });
   await page.goto("/ingest?new");
+  await guide(page);
   const field = page.getByLabel("Interview answer");
   await field.fill("We place candidates");
   await field.press("Enter");
@@ -1252,7 +1354,8 @@ test("website approval remains available after skipping the guided questions", a
   page,
 }) => {
   await page.goto("/ingest?new");
-  await skipInterview(page);
+  await guide(page);
+  await button(page, "Skip interview").click();
   const field = page.getByLabel("Your company website or research goal");
   await field.fill("hire-pipe.example");
   await expect(button(page, "Read my website")).toBeVisible();
@@ -1298,6 +1401,7 @@ test("Build with Eve waits through clarification and failure before showing a dr
     });
   });
   await page.goto("/ingest?new");
+  await guide(page);
   const input = page.locator("#goal");
   const canvas = page.locator(".study-canvas");
   await expect(input).toBeEditable();
@@ -1390,7 +1494,6 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
   const model = page.getByLabel("Vercel AI Gateway model");
   const status = page.locator(".planner-status");
   await expect(status).toContainText(luna);
-  await skipInterview(page);
   await expect(model).toHaveValue("");
   await expect(model.locator("option:checked")).toContainText(luna);
   await page
@@ -1427,7 +1530,6 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
     page.getByRole("alert").filter({ hasText: "replace" }),
   ).toContainText("replace");
   await page.goto("/");
-  await skipInterview(page);
   await model.selectOption(sol);
   await page
     .locator("#goal")
@@ -1454,7 +1556,6 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
   ).toEqual([sol, sol]);
   await page.goto("/");
   await expect(model.locator("option:checked")).toContainText(luna);
-  await skipInterview(page);
   await model.selectOption(sol);
   await page
     .getByLabel("What should we research?")
@@ -1468,9 +1569,9 @@ test("rejected goal stays editable without saving or starting a search", async (
   page,
 }) => {
   await page.goto("/ingest?new");
-  const input = page.getByLabel("Interview answer");
+  const input = page.getByLabel("Your company website or research goal");
   await input.fill("Get personal emails for company directors");
-  await button(page, "Send answer").click();
+  await input.press("Enter");
   await expect(page.getByRole("main").getByRole("alert")).toContainText(
     "public company activities",
   );
@@ -1693,7 +1794,6 @@ test("a URL reply goes to Eve instead of reading the seller website", async ({
     });
   });
   await page.goto("/ingest?new");
-  await skipInterview(page);
   const field = page.locator("#goal");
   await field.fill("Add a website");
   await field.press("Enter");
@@ -1772,7 +1872,6 @@ test("Eve asks, edits the shared canvas, opens a card and undoes without losing 
     await page.locator("#goal").fill(text);
     await page.locator("#goal").press("Enter");
   };
-  await skipInterview(page);
   await expect(button(page, "Edit company")).toBeVisible();
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
   await page.screenshot({ path: info.outputPath("home.png") });

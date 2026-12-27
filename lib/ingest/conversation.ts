@@ -3,6 +3,7 @@ import {
   connectors,
   gtmStageId,
   gtmStage,
+  marketThesis,
   plan,
   type Plan,
   webUrl,
@@ -77,6 +78,7 @@ export const canvasAction = z.strictObject({
     "reviewQuestion",
     "name",
     "geography",
+    "thesis",
   ]),
   target: z.string().max(40),
   values: z.array(z.string().trim().min(1).max(500)).max(12),
@@ -88,6 +90,15 @@ export function cardSummary(config: Plan, selection: string) {
   const source = config.sources.find((s) => s.id === selection);
   const stage = activeStages(config).find((s) => s.id === selection);
   const { brief } = config;
+  if (brief.thesis) {
+    const t = brief.thesis;
+    if (selection === "buyer")
+      return { title: "ICP & buyer", detail: t.icp + " · " + t.buyer };
+    if (selection === "signal")
+      return { title: "Signal & holds", detail: t.trigger + " · " + t.window };
+    if (selection === "market")
+      return { title: "Define market", detail: t.segment };
+  }
   if (stage) return { title: stage.title, detail: stage.objective };
   if (source)
     return {
@@ -192,6 +203,7 @@ export function applyCanvasActions(
         if (
           !stage &&
           !source &&
+          !(next.brief.thesis && ["buyer", "signal"].includes(target)) &&
           !["market", "packet", "criteria", "review", "test"].includes(target)
         )
           throw Error("That card is no longer on the canvas.");
@@ -277,6 +289,27 @@ export function applyCanvasActions(
         focus = target;
         break;
       }
+      case "thesis": {
+        if (!next.brief.thesis) throw Error("Draft a market first.");
+        const field = marketThesis.keyof().parse(target);
+        const value = marketThesis.shape[field].parse(single());
+        next = {
+          ...next,
+          brief: {
+            ...next.brief,
+            thesis: {
+              ...next.brief.thesis,
+              [field]: value,
+            },
+          },
+        };
+        focus = ["icp", "buyer", "approver"].includes(field)
+          ? "buyer"
+          : ["segment", "alternative", "rationale"].includes(field)
+            ? "market"
+            : "signal";
+        break;
+      }
       case "name":
         next = { ...next, name: plan.shape.name.parse(single()) };
         focus = "market";
@@ -301,7 +334,10 @@ export function applyCanvasActions(
         ? "Removed " + target
         : action === "add"
           ? "Added " + focus
-          : "Updated " + action.replace("reviewQuestion", "review question"),
+          : "Updated " +
+            (action === "thesis"
+              ? target
+              : action.replace("reviewQuestion", "review question")),
     );
   }
   return { plan: next, focus, changes };

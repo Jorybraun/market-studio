@@ -25,6 +25,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { GatewayModel, Goal, savedCompany } from "../components/research/Goal";
+import { MarketThesis } from "../components/research/MarketThesis";
 import {
   applyCanvasActions,
   cardSummary,
@@ -151,7 +152,7 @@ export default function DataIngestion() {
     text: "",
   });
   const [proposal, setProposal] = useState<Plan>();
-  const [guided, setGuided] = useState(true);
+  const [guided, setGuided] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [undo, setUndo] = useState<{
     plan: Plan;
@@ -271,7 +272,7 @@ export default function DataIngestion() {
     select("");
     setGoal({ text: "" });
     setMessages([]);
-    setGuided(true);
+    setGuided(false);
     setTesting(false);
     setVersion(next?.id ?? 0);
     setRunId(id);
@@ -316,7 +317,11 @@ export default function DataIngestion() {
     if (id === "review" || id === "test") setMode("graph");
   }
 
-  function send(text: string, idea?: IndustryIdea) {
+  function send(
+    text: string,
+    idea?: IndustryIdea,
+    preset?: "pipey" | "advisory",
+  ) {
     if (busy) return;
     const user: ChatMessage = { role: "user", text };
     const history: ChatMessage[] =
@@ -337,7 +342,7 @@ export default function DataIngestion() {
     action(async () => {
       try {
         const common = {
-          company: savedCompany()?.description,
+          company: preset ? undefined : savedCompany()?.description,
           model: plannerModel,
         };
         if (idea && !fresh)
@@ -365,6 +370,7 @@ export default function DataIngestion() {
               }
             : await call<Turn>("converse", {
                 ...common,
+                preset,
                 message: text,
                 history:
                   interview && index.planner?.kind === "local-rules-v1"
@@ -394,7 +400,13 @@ export default function DataIngestion() {
         const result = applyCanvasActions(
           draft ?? config,
           turn.actions,
-          draft ? (interview ? "criteria" : "source-planner") : node,
+          draft
+            ? interview
+              ? "criteria"
+              : draft.brief.thesis
+                ? "market"
+                : "source-planner"
+            : node,
           plannerModel,
         );
         const changed = result.plan !== config;
@@ -925,7 +937,7 @@ export default function DataIngestion() {
                 <Goal
                   proposed={interview && !!proposal}
                   interview={interview}
-                  skipInterview={() => setGuided(false)}
+                  setInterview={setGuided}
                   runtime={index.planner}
                   canPrompt={canPrompt}
                   fresh={fresh}
@@ -953,7 +965,7 @@ export default function DataIngestion() {
                   messages={messages}
                   clear={() => {
                     setProposal(undefined);
-                    setGuided(true);
+                    setGuided(false);
                     setError("");
                     setMessages([]);
                     setGoal({ ...goal, text: "" });
@@ -1512,6 +1524,20 @@ function PlanEditor({
     });
   return (
     <fieldset disabled={disabled} className="form">
+      {brief.thesis &&
+        (["market", "buyer", "signal"] as const).map(
+          (section) =>
+            (!node || node === section) &&
+            brief.thesis && (
+              <MarketThesis
+                key={section}
+                section={section}
+                value={brief.thesis}
+                disabled={disabled}
+                onChange={(thesis) => changeBrief({ thesis })}
+              />
+            ),
+        )}
       {(!node || node === "market") && (
         <>
           <label>
@@ -1789,14 +1815,7 @@ function RunReport({
   const scroll = useRef<HTMLDivElement>(null);
   const source = config.sources.find((s) => s.id === card);
   const specialist = activeStages(config).find((s) => s.id === card);
-  const title = source
-    ? connectors[source.kind].title
-    : (specialist?.title ??
-      (card === "market"
-        ? "Define market"
-        : card === "criteria"
-          ? "Check passages"
-          : "Research packet"));
+  const title = cardSummary(config, card).title;
   const Icon = source
     ? Globe2
     : card === "packet"
@@ -1955,6 +1974,17 @@ function RunReport({
                     : config.brief.question)}
               </p>
               {source && <Scope source={source} config={config} />}
+              {config.brief.thesis &&
+                (card === "market" ||
+                  card === "buyer" ||
+                  card === "signal") && (
+                  <MarketThesis
+                    section={card}
+                    value={config.brief.thesis}
+                    disabled
+                    onChange={() => {}}
+                  />
+                )}
               {card === "market" && (
                 <p>
                   {config.brief.geography === "GB"

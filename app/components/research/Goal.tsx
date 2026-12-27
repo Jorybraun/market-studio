@@ -20,6 +20,7 @@ import {
   PromptInputTextarea,
 } from "../ai-elements/conversation";
 import {
+  asksForWebsite,
   firstQuestion,
   type ChatMessage,
 } from "../../../lib/ingest/conversation";
@@ -88,7 +89,7 @@ export function GatewayModel({
 export function Goal({
   proposed,
   interview,
-  skipInterview,
+  setInterview,
   runtime,
   canPrompt,
   fresh,
@@ -109,7 +110,7 @@ export function Goal({
 }: {
   proposed: boolean;
   interview: boolean;
-  skipInterview: () => void;
+  setInterview: (guided: boolean) => void;
   runtime?: PlannerRuntime;
   canPrompt: boolean;
   fresh: boolean;
@@ -124,7 +125,11 @@ export function Goal({
   clear: () => void;
   value: string;
   change: (goal: string) => void;
-  submit: (text: string, idea?: IndustryIdea) => void;
+  submit: (
+    text: string,
+    idea?: IndustryIdea,
+    preset?: "pipey" | "advisory",
+  ) => void;
   busy: boolean;
   gateway?: ModelChoice;
 }) {
@@ -139,7 +144,11 @@ export function Goal({
     runtime?.kind === "vercel-ai-gateway" ||
     runtime?.kind === "managed-agent-v1";
   const address =
-    (interview || !messages.length) && !focus && !review
+    (interview ||
+      !messages.length ||
+      asksForWebsite(messages.at(-2)?.text ?? "")) &&
+    !focus &&
+    !review
       ? pageAddress(value)
       : undefined;
   const locked = busy || !!pending;
@@ -401,6 +410,54 @@ export function Goal({
                 : "Eve is unavailable. You can still edit the cards manually."}
             </p>
           )}
+          {!unavailable &&
+            fresh &&
+            !focus &&
+            !interview &&
+            !messages.length && (
+              <Message from="assistant">
+                <MessageContent>
+                  <strong>Who could use what you sell?</strong>
+                  <p>
+                    Describe your offer or paste your website. Start with a
+                    market, a likely buyer and evidence that could rule them
+                    out.
+                  </p>
+                  {profile && model && (
+                    <p>Using your saved company description.</p>
+                  )}
+                  <small>
+                    Or open an editable starting point. No searches run.
+                  </small>
+                  <div className="line wrap">
+                    <button
+                      disabled={locked || !!value.trim()}
+                      onClick={() =>
+                        submit(
+                          "Explore PIPEY’s London hiring market",
+                          undefined,
+                          "pipey",
+                        )
+                      }
+                    >
+                      PIPEY · London hiring
+                    </button>
+                    <button
+                      disabled={locked || !!value.trim()}
+                      onClick={() =>
+                        submit(
+                          "Explore UK buy-side advisory",
+                          undefined,
+                          "advisory",
+                        )
+                      }
+                    >
+                      UK buy-side advisory
+                    </button>
+                  </div>
+                </MessageContent>
+              </Message>
+            )}
           {!unavailable && interview && !messages.length && (
             <Message from="assistant">
               <MessageContent>
@@ -509,13 +566,13 @@ export function Goal({
           ) : (
             !focus && (
               <div className="line wrap context-tools">
-                {interview && !messages.length && (
+                {fresh && !messages.length && (
                   <button
                     type="button"
                     disabled={locked}
-                    onClick={skipInterview}
+                    onClick={() => setInterview(!interview)}
                   >
-                    Skip interview
+                    {interview ? "Skip interview" : "Guide me"}
                   </button>
                 )}
                 {(!interview || !messages.length) && companyTools}
@@ -549,7 +606,7 @@ export function Goal({
                         ? "Ask Eve to edit this card…"
                         : messages.length
                           ? "Ask Eve to change a card…"
-                          : "Message Eve…"
+                          : "What do you sell, and to whom?"
               }
               onChange={(e) => {
                 change(e.target.value);

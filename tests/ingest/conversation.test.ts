@@ -97,6 +97,19 @@ it("supports clarification and a validated research draft from an answer", async
         actions: [],
         draft: {
           name: "Freight",
+          thesis: {
+            segment: "UK freight forwarders",
+            alternative: "Customs brokers",
+            rationale:
+              "Verify how often carriers rekey forms before expanding to brokers.",
+            icp: "Forwarders checking import declarations",
+            buyer: "Customs operations manager",
+            approver: "Operations director",
+            trigger: "New customs clerk listing",
+            window: "Open within 30 days",
+            exclusions: "Self-service clearance only",
+            hold: "Conflicting descriptions of manual checks",
+          },
           goal: "Find UK freight operators",
           source: "services",
           query: "UK freight customs checks",
@@ -109,6 +122,24 @@ it("supports clarification and a validated research draft from an answer", async
     },
   );
   expect(turn.draft?.brief.geography).toBe("GB");
+  expect(turn.draft?.brief.thesis?.buyer).toBe("Customs operations manager");
+  const edited = applyCanvasActions(turn.draft!, [
+    { action: "thesis", target: "buyer", values: ["UK trade lead"] },
+  ]);
+  expect(edited.focus).toBe("buyer");
+  expect(edited.plan.brief.thesis?.buyer).toBe("UK trade lead");
+  expect(turn.draft?.brief.thesis?.buyer).toBe("Customs operations manager");
+  expect(canvasContext(edited.plan, "buyer").handoff?.passesTo).toBe(
+    "Signal & holds",
+  );
+  expect(canvasContext(edited.plan, "signal").handoff?.passesTo).toBe(
+    "Source planner",
+  );
+  expect(() =>
+    applyCanvasActions(edited.plan, [
+      { action: "thesis", target: "limits", values: ["unlimited"] },
+    ]),
+  ).toThrow();
   expect(turn.draft?.sources).toHaveLength(1);
   const { plan } = applyCanvasActions(turn.draft!, [
     { action: "add", target: "website", values: [] },
