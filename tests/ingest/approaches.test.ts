@@ -212,6 +212,32 @@ it("joins real-path manual observations to the original template and honors late
   expect(learn().qualified).toBe(0);
 });
 
+it("allows a late record of an approved send before expiry, not a new send after expiry", () => {
+  const { call, learn } = setup();
+  const approved = call({
+    action: "approve",
+    previous: call(draft).id,
+    number,
+  });
+  const later = new Date(Date.now() + 10 * 86400000);
+  vi.useFakeTimers({ now: later });
+  expect(call()).toMatchObject({ blocked: true, canLogPastSend: true });
+  expect(() =>
+    call({
+      ...send,
+      previous: approved.id,
+      sent: later.toISOString().slice(0, 10),
+    }),
+  ).toThrow(/on hold/);
+  const logged = call({ ...send, previous: approved.id });
+  call({
+    ...observe,
+    previous: logged.id,
+    observed: later.toISOString().slice(0, 10),
+  });
+  expect(learn().attempts).toBe(1);
+});
+
 it("keeps fixture approvals, sends and replies entirely outside learning", () => {
   const { call, learn } = setup(true);
   const saved = call(draft);

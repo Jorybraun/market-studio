@@ -148,7 +148,7 @@ function Approach({
               </>
             )}
           </small>
-          {!blocked && !draft.sent && (
+          {(!blocked || state.canLogPastSend) && !draft.sent && (
             <>
               {draft.approved ? (
                 <form
@@ -164,6 +164,7 @@ function Approach({
                     });
                   }}
                 >
+                  {blocked && <b>Past sends only · Do not contact now.</b>}
                   <label>
                     Sent manually (UTC)
                     <input
@@ -213,9 +214,11 @@ function Approach({
                   <button className="primary">Approve this draft</button>
                 </form>
               )}
-              <button type="button" onClick={() => setEdit(true)}>
-                Edit offer
-              </button>
+              {!blocked && (
+                <button type="button" onClick={() => setEdit(true)}>
+                  Edit offer
+                </button>
+              )}
             </>
           )}
           {draft.sent && (

@@ -98,15 +98,17 @@ export function employerApproach(ingest: Ingest, request: Request) {
   s.db.exec(registrySchema);
   return s.tx(() => {
     // Never take a quote, screening decision or fixture flag from the browser.
-    const row = employerResults(ingest, run).employers.find(
-      (e) =>
-        e.document === document &&
-        e.version === version &&
-        e.hash === hash &&
-        e.employer === employer &&
-        e.title === title &&
-        e.kind === "posting",
-    );
+    const posting = (now?: number) =>
+      employerResults(ingest, run, undefined, now).employers.find(
+        (e) =>
+          e.document === document &&
+          e.version === version &&
+          e.hash === hash &&
+          e.employer === employer &&
+          e.title === title &&
+          e.kind === "posting",
+      );
+    const row = posting();
     if (!row) throw Error("Open a saved posting from the original run.");
     const fixture = row.origin === "fixture";
     const kind =
@@ -139,18 +141,21 @@ export function employerApproach(ingest: Ingest, request: Request) {
       [...latestThreads(learning?.evidence ?? []).values()].some(
         (row) => row.number === number && row.template === template,
       );
-    const blocked =
+    const restricted =
       !fixture &&
-      (row.decision !== "investigate" ||
-        researchFor(row.url, row.observed)?.refusal ||
+      (!!researchFor(row.url, row.observed)?.refusal ||
         row.excerpt.includes("@") ||
         suppressed(draft?.number));
+    const blocked = restricted || (!fixture && row.decision !== "investigate");
     const at = new Date().toISOString();
     const today = at.slice(0, 10);
     if (cmd.action !== "view") {
       if (cmd.previous !== id)
         throw Error("This approach changed. Reload to review it.");
-      if (cmd.action !== "observe" && (blocked || draft?.sent))
+      if (
+        cmd.action !== "observe" &&
+        (restricted || (blocked && cmd.action !== "recordSent") || draft?.sent)
+      )
         throw Error("This approach is on hold or already sent.");
       switch (cmd.action) {
         case "draft":
@@ -210,6 +215,13 @@ export function employerApproach(ingest: Ingest, request: Request) {
             throw Error(
               "Check the manual send date against approval and today (UTC).",
             );
+          // A late log can concern a day on which the posting was still current.
+          const earliest = Math.max(
+            Date.parse(draft.approved),
+            Date.parse(cmd.sent),
+          );
+          if (blocked && posting(earliest)?.decision !== "investigate")
+            throw Error("The posting was on hold on that send date.");
           draft.sent = cmd.sent;
           draft.reference = "approach-" + randomUUID();
           break;
@@ -269,6 +281,7 @@ export function employerApproach(ingest: Ingest, request: Request) {
       newRevision:
         !fixture && !draft?.approved && current?.body !== draft?.offer,
       blocked: blocked || suppressed(draft?.number),
+      canLogPastSend: !restricted && !!draft?.approved && !draft.sent,
       observation: latest() ?? draft?.simulation,
     };
   });
