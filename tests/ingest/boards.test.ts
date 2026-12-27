@@ -360,6 +360,18 @@ it("Recognize remote US-only location clauses without treating pronouns as place
   expect(role.decision).toBe("hold");
 });
 
+it("Distinguish experience as a product outcome from prior work", async () => {
+  await feed([
+    {
+      ...job,
+      descriptionPlain:
+        "Build software to improve the customer experience across our products.",
+    },
+  ]);
+  const role = store.open(key).packet!.screen.roles[0];
+  expect(role.checks[1].support).not.toBeNull();
+});
+
 it("checks Greenhouse totals and decodes escaped markup, and includes Lever list duties and notices", () => {
   const gh: Board = { ...board, provider: "Greenhouse" };
   const jobs = [
