@@ -400,6 +400,17 @@ it("uses only bounded structured postings and cites the page rather than an embe
       url,
     },
   ]);
+  const hybrid = {
+    ...posting,
+    jobLocation: { address: { addressLocality: "London, GB · (Hybrid)" } },
+  };
+  const [single] = publishedJobs(
+    '<script type="application/ld+json">' +
+      JSON.stringify(hybrid) +
+      "</script>",
+    url,
+  );
+  expect(screen({}, single).decision).toBe("investigate");
   const incomplete = {
     ...posting,
     jobLocation: [posting.jobLocation, { address: { postalCode: "02139" } }],

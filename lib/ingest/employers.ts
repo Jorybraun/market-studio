@@ -11,7 +11,10 @@ import type { Ingest } from "./store";
 import { boardLead, publishedJobs, type Vacancy } from "./vacancies";
 
 type Decision = "investigate" | "hold" | "exclude";
-export type EmployerResult = Omit<Vacancy, "description" | "expires"> & {
+export type EmployerResult = Omit<
+  Vacancy,
+  "description" | "expires" | "addresses"
+> & {
   mode: "saved";
   run: number;
   version: number;
@@ -168,7 +171,7 @@ function ukLocations(location: string) {
         ? " "
         : label,
     )
-    .split(/[;/|\r\n]+|\bor\b/i)
+    .split(/[·;/|\r\n]+|\bor\b/i)
     .map((entry) => entry.trim())
     .filter(Boolean);
   return entries.length > 0 && entries.every(ukEntry);
@@ -273,8 +276,9 @@ export function assessVacancy(
       ". ";
   }
   const requiresUK = brief.geography === "GB" || uk.test(market);
-  // Each middle-dot component is a separate published address, even if blank.
-  if (requiresUK && !v.location.split("·").every(ukLocations))
+  // A middle dot in published text is not necessarily an address boundary.
+  const addresses = v.addresses ?? [v.location];
+  if (requiresUK && (!addresses.length || !addresses.every(ukLocations)))
     return hold("UK eligibility not established for every listed location");
   if (coverage !== "complete") return hold("Source coverage: " + coverage);
   if (
