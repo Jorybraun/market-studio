@@ -535,6 +535,10 @@ test("research_keyboard_and_phone_journey", async ({ page }) => {
         await fits(dialog(page));
         await expect(dialog(page).locator("mark")).toBeVisible();
         await page.keyboard.press(i === 3 ? "Escape" : "Space");
+        // Native focus returns before the close handler refocuses the opener.
+        await expect(
+          page.locator('dialog[aria-labelledby="original-title"]'),
+        ).toHaveCount(0);
         await expect(citation).toBeFocused();
       }
       if (i < 5) {
