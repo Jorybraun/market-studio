@@ -133,6 +133,28 @@ it("keeps the country requirement separate from a named place", () => {
   expect(screen({ segment }, job).decision).toBe("hold");
 });
 
+it("checks the city even inside a quoted title or a broader region", () => {
+  expect(
+    screen(
+      { segment: '"London FDE"' },
+      { title: "London FDE", location: "Bristol, GB" },
+    ).decision,
+  ).toBe("hold");
+  expect(
+    screen(
+      { segment: '"London FDE"' },
+      { title: "London FDE", location: "London, GB" },
+    ).decision,
+  ).toBe("investigate");
+  const regional = { segment: "London, England FDEs" };
+  expect(screen(regional, { location: "Bristol, England" }).decision).toBe(
+    "hold",
+  );
+  expect(screen(regional, { location: "London, England" }).decision).toBe(
+    "investigate",
+  );
+});
+
 it("does not promote uncertain, stale, negated or restricted evidence", () => {
   for (const changes of [
     {

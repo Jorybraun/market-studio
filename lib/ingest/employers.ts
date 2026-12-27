@@ -145,9 +145,13 @@ export function assessVacancy(
   const market = normalize(t.segment + " " + t.icp);
   // Keep alternatives together, including places outside the common UK
   // city list. A job title can supply the city only with UK-wide metadata.
-  const places = normalize(unquoted(t.segment))
+  const scope = t.segment.replace(
+    /["“]([^"”]+)["”]/g,
+    (_, title: string) => normalize(title).match(city)?.join(" or ") ?? " ",
+  );
+  const places = normalize(scope)
     .replace(role, " ")
-    .split(/\bor\b|[,/]/)
+    .split(/\bor\b|\//)
     .map((part) =>
       tokens(part)
         .split(" ")
