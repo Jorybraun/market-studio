@@ -796,6 +796,108 @@ test("stepping keeps history and source scope open for the same run", async ({
   await expect(scope).toBeVisible();
 });
 
+test("a search agent rebuilds both queries and reads only its newly approved scope", async ({
+  page,
+}, info) => {
+  const origin = process.env.STUDIO_FIXTURE_ORIGIN;
+  test.skip(!origin, "Requires the acquisition fixture");
+  if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))
+    throw Error("Expected loopback");
+  const calls: string[] = [];
+  const url = "https://fictional-rollout.example/jobs";
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const data = JSON.parse(body);
+    calls.push(data.query ?? data.url);
+    res.setHeader("Content-Type", "application/json");
+    if (req.url === "/v1/search")
+      return res.end(
+        JSON.stringify({ results: [{ url, title: "Engineering roles" }] }),
+      );
+    if (req.url === "/v1/web/scrape" && data.url === url)
+      return res.end(
+        JSON.stringify({
+          url,
+          markdown: {
+            success: true,
+            data: "Our engineers work with customers and own deployment.",
+          },
+        }),
+      );
+    res.writeHead(404).end();
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(Number(new URL(origin).port), "127.0.0.1", resolve);
+  });
+  try {
+    await page.goto("/ingest?new");
+    await button(page, "PIPEY · London hiring").click();
+    await expect(page.getByLabel("First segment")).toHaveValue(/London/);
+    await button(page, "Add card").click();
+    await button(page, "Search agent").click();
+    await page.getByLabel("Agent name").fill("Rollout roles");
+    const objective = page.getByLabel("Objective keywords");
+    await objective.fill("London engineers");
+    await page.getByLabel("Supporting terms").fill("customer launches");
+    await page.getByLabel("Contrary terms").fill("demo only");
+    const scope = page.getByRole("complementary");
+    await expect(scope.locator("ol li")).toHaveText([
+      "London engineers customer launches",
+      "London engineers demo only",
+    ]);
+    await button(page, "Done").click();
+    await button(page, "Review sources").click();
+    await button(page, "Save workflow").click();
+    const grant = page.getByLabel("Allow Rollout roles once");
+    await grant.check();
+    await page.locator('.react-flow__node[data-id="search2"]').click();
+    await objective.fill("London integration engineers");
+    const updated = [
+      "London integration engineers customer launches",
+      "London integration engineers demo only",
+    ];
+    await expect(scope.locator("ol li")).toHaveText(updated);
+    for (const id of ["source-planner", "search2", "identity"]) {
+      const card = page.locator(`.react-flow__node[data-id="${id}"]`);
+      await expect(card).toBeInViewport({ ratio: 0.99 });
+      expect((await card.boundingBox())!.width).toBeGreaterThan(210);
+    }
+    await page.screenshot({ path: info.outputPath("search-editor.png") });
+    await button(page, "Done").click();
+    await button(page, "Save workflow").click();
+    await expect(grant).not.toBeChecked();
+    await expect(button(page, "Run approved sources")).toBeDisabled();
+    await page.reload();
+    const review = scope
+      .locator("section")
+      .filter({ hasText: "Rollout roles" });
+    await expect(review.locator("li")).toHaveText(updated);
+    await expect(page.getByLabel("Allow search1 once")).not.toBeChecked();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await grant.scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: info.outputPath("search-grant.png"),
+      fullPage: true,
+    });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    expect(calls).toEqual([]);
+    await grant.check();
+    await button(page, "Run approved sources").click();
+    await expect(
+      page.getByRole("link", { name: "Open research packet" }),
+    ).toBeVisible();
+    expect(calls).toEqual([...updated, url]);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 test("one goal builds editable cards and requires approval before packet review", async ({
   page,
 }, info) => {

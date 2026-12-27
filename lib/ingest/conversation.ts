@@ -1,5 +1,7 @@
 import { z } from "zod";
 import {
+  agentQueries,
+  searchAgent,
   connectors,
   gtmStageId,
   gtmStage,
@@ -89,6 +91,7 @@ export const canvasAction = z.strictObject({
   action: z.enum([
     "open",
     "add",
+    "searchAgent",
     "remove",
     "objective",
     "queries",
@@ -123,7 +126,10 @@ export function cardSummary(config: Plan, selection: string) {
   if (stage) return { title: stage.title, detail: stage.objective };
   if (source)
     return {
-      title: connectors[source.kind].title,
+      title:
+        source.kind === "search" && source.agent
+          ? source.agent.name
+          : connectors[source.kind].title,
       detail:
         source.kind === "search"
           ? source.queries.filter(Boolean).join(" · ") ||
@@ -185,6 +191,7 @@ export function canvasContext(
             id: s.id,
             kind: s.kind,
             queries: s.queries,
+            agent: s.agent,
             exclude: s.exclude,
             results: s.results,
             read: s.read,
@@ -253,7 +260,31 @@ export function applyCanvasActions(
         else throw Error("That card cannot be removed.");
         focus = "";
         break;
-      case "objective":
+      case "searchAgent":
+      case "objective": {
+        if (action === "searchAgent" && target === "new") {
+          const added = addSourceStep(next, "search-agent");
+          next = added.plan;
+          focus = added.nodeId;
+        } else focus = target;
+        const card = next.sources.find((s) => s.id === focus);
+        if (card?.kind === "search" && card.agent && !card.account) {
+          const [name, objective, supporting, contrary] = values;
+          const agent = searchAgent.parse(
+            action === "objective"
+              ? { ...card.agent, objective: single() }
+              : { name, objective, supporting, contrary },
+          );
+          next = {
+            ...next,
+            sources: next.sources.map((s) =>
+              s === card ? { ...card, agent, queries: agentQueries(agent) } : s,
+            ),
+          };
+          break;
+        }
+        if (action === "searchAgent")
+          throw Error("Choose a search agent or create a new one.");
         if (!stage)
           throw Error("Select a specialist card to change its objective.");
         next = updateGtmStage(next, stage.id, {
@@ -261,6 +292,7 @@ export function applyCanvasActions(
         });
         focus = target;
         break;
+      }
       case "queries":
       case "websites": {
         if (
@@ -268,6 +300,10 @@ export function applyCanvasActions(
           source?.kind === "search" &&
           !source.account
         ) {
+          if (source.agent)
+            throw Error(
+              "Edit the search agent’s terms instead of its generated queries.",
+            );
           const queries = z
             .array(z.string().min(3).max(200))
             .min(2)
@@ -355,10 +391,14 @@ export function applyCanvasActions(
         ? "Removed " + target
         : action === "add"
           ? "Added " + focus
-          : "Updated " +
-            (action === "thesis"
-              ? target
-              : action.replace("reviewQuestion", "review question")),
+          : action === "searchAgent"
+            ? (target === "new" ? "Added " : "Updated ") +
+              focus +
+              " search agent"
+            : "Updated " +
+              (action === "thesis"
+                ? target
+                : action.replace("reviewQuestion", "review question")),
     );
   }
   return { plan: next, focus, changes };
