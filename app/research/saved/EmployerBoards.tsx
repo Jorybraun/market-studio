@@ -453,11 +453,21 @@ export default function EmployerBoards({ plan }: { plan?: number }) {
     }
   }
   async function refresh(selection: BoardIndex) {
+    const scope = selection
+      .map((b) => b.employer + " · " + b.provider)
+      .join("\n");
+    if (
+      !window.confirm(
+        "Allow one public job board read per employer? $0. Save listings in this workspace.\n\n" +
+          scope,
+      )
+    )
+      return;
     setError("");
     try {
       for (const item of selection) {
         setBusy("Reading " + item.employer + "…");
-        await api("boardPoll", { key: item.key }, path);
+        await api("boardPoll", { key: item.key, allowed: item.url }, path);
       }
       setItems(await index());
       await open(selection[0].key);

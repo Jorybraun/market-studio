@@ -34,7 +34,7 @@ function feed(jobs: unknown[], status = 200) {
     headers: {},
     hops: [],
   };
-  return store.poll(board);
+  return store.poll(board, boardUrl(board));
 }
 beforeEach(() => {
   vi.stubEnv("STUDIO_FIXTURE_ORIGIN", "");
@@ -53,8 +53,12 @@ it("accepts only named public boards and disables reads in fixture mode", async 
     boardCommand.safeParse({ op: "boardPoll", key: "https://example.test" })
       .success,
   ).toBe(false);
+  await expect(store.poll(board, "")).rejects.toThrow();
+  await expect(
+    store.poll(board, boardUrl({ ...board, slug: "another" })),
+  ).rejects.toThrow();
   vi.stubEnv("STUDIO_FIXTURE_ORIGIN", "http://127.0.0.1:4197");
-  await expect(store.poll(board)).rejects.toThrow();
+  await expect(store.poll(board, boardUrl(board))).rejects.toThrow();
   expect(net.read).not.toHaveBeenCalled();
 });
 

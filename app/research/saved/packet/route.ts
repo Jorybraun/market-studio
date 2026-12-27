@@ -333,7 +333,7 @@ export async function POST(req: Request) {
       if (input.op === "boardIndex") return Response.json(store.index());
       const board = boards.find((b) => boardKey(b) === input.key)!;
       if (input.op === "boardPoll")
-        return Response.json(await store.poll(board));
+        return Response.json(await store.poll(board, input.allowed));
       if (input.op === "boardSource")
         return Response.json(store.source(board, input.poll, input.role));
       if (input.op === "boardReview") return store.review(input);

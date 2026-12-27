@@ -30,7 +30,11 @@ const review = z.strictObject({
 });
 export const boardCommand = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("boardIndex") }),
-  z.strictObject({ op: z.literal("boardPoll"), key }),
+  z.strictObject({
+    op: z.literal("boardPoll"),
+    key,
+    allowed: z.string().max(250),
+  }),
   z.strictObject({
     op: z.literal("boardPacket"),
     key,
@@ -122,8 +126,8 @@ export class BoardStore {
     });
   }
 
-  async poll(board: Board) {
-    if (process.env.STUDIO_FIXTURE_ORIGIN)
+  async poll(board: Board, allowed: string) {
+    if (process.env.STUDIO_FIXTURE_ORIGIN || allowed !== boardUrl(board))
       throw Error("Public sources disabled");
     const account = boardKey(board),
       url = boardUrl(board);
