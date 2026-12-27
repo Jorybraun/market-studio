@@ -148,6 +148,43 @@ it("accepts public email workflow topics but blocks contact details before gener
     await expect(converse(input(query), reply)).rejects.toThrow(/contact data/);
 });
 
+it("local card navigation ignores unused company links and unrelated stage text", async () => {
+  const { thesis } = marketPreset("pipey");
+  const navigate = {
+    ...request,
+    fresh: false,
+    message: "Open buyer",
+    canvas: JSON.stringify({ brief: { thesis } }),
+  };
+  const inputs = [
+    { ...navigate, company: "We build workflows at https://fictional.example" },
+    {
+      ...navigate,
+      canvas: JSON.stringify({
+        brief: { thesis },
+        stages: [{ objective: "Research password rotation" }],
+      }),
+    },
+  ];
+  const generate = vi.fn();
+  for (const input of inputs) {
+    expect((await converse(input)).actions).toEqual([
+      { action: "open", target: "buyer", values: [] },
+    ]);
+    await expect(converse(input, generate)).rejects.toThrow(/contact/);
+  }
+  expect(generate).not.toHaveBeenCalled();
+  await expect(
+    converse({
+      ...navigate,
+      message: "Why this market?",
+      canvas: JSON.stringify({
+        brief: { thesis: { ...thesis, rationale: "test@example.org" } },
+      }),
+    }),
+  ).rejects.toThrow(/contact/);
+});
+
 it("local follow-ups use current assumptions without replacing the plan or running sources", async () => {
   const { draft } = await converse({ ...request, preset: "pipey" });
   if (!draft?.brief.thesis) throw Error("Missing example");

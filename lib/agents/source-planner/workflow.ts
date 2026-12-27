@@ -785,6 +785,13 @@ async function localInterview(
   };
 }
 
+function requirePublicContext(context: object) {
+  if (privateData.test(JSON.stringify(context)))
+    throw Error(
+      "Use public company activities rather than personal or contact data.",
+    );
+}
+
 function localFollowUp(message: string, canvas: unknown): Turn {
   const reply = (text: string) => ({ reply: text, actions: [] });
   if (asksForWebsite(message, true))
@@ -874,17 +881,20 @@ export async function converse(
   generate?: (prompt: string) => Promise<unknown>,
 ): Promise<Turn> {
   const { message, history, company, canvas, model, fresh } = input;
-  const seller =
-    company === undefined ? undefined : companyDescription(company);
-  if (privateData.test(JSON.stringify({ message, history, canvas })))
-    throw Error(
-      "Use public company activities rather than personal or contact data.",
-    );
   if (input.interview && !fresh)
     throw Error("An interview cannot replace an existing workflow.");
   if (input.preset && (!fresh || input.interview))
     throw Error("Start a new workflow before choosing a market.");
   const configured = generate ? undefined : provider(model);
+  const currentCanvas: unknown = JSON.parse(canvas);
+  if (!fresh && !configured && !generate) {
+    const turn = localFollowUp(message, currentCanvas);
+    requirePublicContext({ message, turn });
+    return turn;
+  }
+  const seller =
+    company === undefined ? undefined : companyDescription(company);
+  requirePublicContext({ message, history, canvas });
   const starter = input.preset && marketPreset(input.preset);
   if (starter && !configured && !generate) {
     const { goal, thesis, proposal } = starter;
@@ -909,7 +919,6 @@ export async function converse(
       actions: [],
     };
   }
-  const currentCanvas: unknown = JSON.parse(canvas);
   const context = JSON.stringify({
     starter,
     history,
@@ -923,7 +932,6 @@ export async function converse(
         [...localAnswers(history, seller).map((m) => m.text), message],
         seller,
       );
-    if (!fresh) return localFollowUp(message, currentCanvas);
     if (asksForWebsite(message))
       return {
         reply: "Paste the public website address to approve a one-time read.",
