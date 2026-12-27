@@ -234,7 +234,7 @@ export function assessVacancy(
       ". ";
   }
   const requiresUK = brief.geography === "GB" || uk.test(market);
-  if (requiresUK && !v.location.split(" · ").every(ukAddress))
+  if (requiresUK && !v.location.split(/[·;/|\r\n]+|\bor\b/i).every(ukAddress))
     return hold("UK eligibility not established for every listed location");
   if (coverage !== "complete") return hold("Source coverage: " + coverage);
   if (

@@ -179,6 +179,24 @@ it("keeps the country requirement separate from a named place", () => {
   expect(screen({ segment }, job).decision).toBe("hold");
 });
 
+it("requires UK evidence for each listed location", () => {
+  const segment = "Cambridge FDEs";
+  for (const separator of [" / ", "; ", " · ", " | ", " or ", "\n"]) {
+    expect(
+      screen(
+        { segment },
+        { title: "FDE", location: "Cambridge, MA" + separator + "London UK" },
+      ).decision,
+    ).toBe("hold");
+    expect(
+      screen(
+        { segment },
+        { title: "FDE", location: "Cambridge, GB" + separator + "London UK" },
+      ).decision,
+    ).toBe("investigate");
+  }
+});
+
 it("checks the city even inside a quoted title or a broader region", () => {
   expect(
     screen(
