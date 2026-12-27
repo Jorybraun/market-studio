@@ -8,6 +8,7 @@ import {
   SignalWatch,
   watchCommand,
   watchEmployerCommand,
+  watchReadCommand,
 } from "../../lib/ingest/watch";
 import { hiring, savePosting } from "./watch-fixture";
 
@@ -91,6 +92,59 @@ it("routes a scheduled hiring signal back to one immutable receipt after retries
   );
   savePosting(new Ingest(db));
   expect(watch.employer(signal).hold).toMatch(/Multiple receipts/);
+});
+
+it("binds a one-time grant to the pending citation and rechecks dismissal", () => {
+  vi.stubEnv("STUDIO_FIXTURE_ORIGIN", "");
+  feed(hiring);
+  watch.command(grant);
+  const signal = watch.snapshot().signals[0].id;
+  const cmd = watchReadCommand.parse({
+    op: "watchRead",
+    signal,
+    url: hiring.url,
+    allowed: ["posting"],
+  });
+  expect(watchReadCommand.safeParse({ ...cmd, allowed: [] }).success).toBe(
+    false,
+  );
+  expect(watchReadCommand.safeParse({ ...cmd, config: {} }).success).toBe(
+    false,
+  );
+  expect(() => watch.allowRead({ ...cmd, url: hiring.url + "1" })).toThrow(
+    /exact/,
+  );
+  watch.command({ op: "decide", signal, choice: "dismissed" });
+  expect(watch.allowRead(cmd).hold).toMatch(/closed/);
+  expect(new Ingest(db).runs()).toHaveLength(0);
+});
+
+it("retains one pending read while another run blocks the worker", () => {
+  vi.stubEnv("STUDIO_FIXTURE_ORIGIN", "");
+  const url = hiring.url + "1";
+  feed({ ...hiring, url });
+  watch.command(grant);
+  const signal = watch.snapshot().signals[0].id;
+  const cmd = watchReadCommand.parse({
+    op: "watchRead",
+    signal,
+    url,
+    allowed: ["posting"],
+  });
+  const ingest = new Ingest(db);
+  const other = ingest.start(
+    ingest.run(savePosting(ingest)).version,
+    ["jobs"],
+    false,
+    crypto.randomUUID(),
+  );
+  expect(ingest.run(other).status).toBe("running");
+  expect(() => watch.allowRead(cmd)).toThrow(/open run/);
+  expect(watch.employer(signal).pending?.url).toBe(url);
+  expect(ingest.versions()).toHaveLength(1);
+  ingest.control(other, "stop", 1);
+  expect(watch.allowRead(cmd).read?.status).toBe("running");
+  expect(ingest.versions()).toHaveLength(2);
 });
 
 it("does not offer a link to a receipt outside the canvas run history", () => {

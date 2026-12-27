@@ -141,24 +141,23 @@ export class Ingest {
   }
   save(config: Plan, expected: number) {
     const d = schema.parse(config);
-    return this.s.tx(() => {
-      const last =
-        this.s.one<{ r: number | null }>(
-          "select max(revision) r from ingest_versions where name=?",
-          d.name,
-        )?.r ?? 0;
-      if (expected !== last)
-        throw Error(
-          "A newer version exists. Reopen it or rename this workflow.",
-        );
-      d.revision = last + 1;
-      return this.s.write(
-        "insert into ingest_versions(name,revision,config) values(?,?,?)",
+    return this.s.tx(() => this.insertVersion(d, expected));
+  }
+  private insertVersion(d: Plan, expected?: number) {
+    const last =
+      this.s.one<{ r: number | null }>(
+        "select max(revision) r from ingest_versions where name=?",
         d.name,
-        d.revision,
-        json(d),
-      );
-    });
+      )?.r ?? 0;
+    if (expected !== undefined && expected !== last)
+      throw Error("A newer version exists. Reopen it or rename this workflow.");
+    d.revision = last + 1;
+    return this.s.write(
+      "insert into ingest_versions(name,revision,config) values(?,?,?)",
+      d.name,
+      d.revision,
+      json(d),
+    );
   }
   branches(run: number): Branch[] {
     return this.s
@@ -194,32 +193,41 @@ export class Ingest {
       after,
     );
   }
-  start(version: number, allowed: string[], step: boolean, nonce: string) {
-    const again = this.s.one<{ id: number }>(
-      "select id from ingest_runs where nonce=?",
-      nonce,
-    );
-    if (again) return again.id;
-    const d = this.version(version);
-    const states = d.sources.map((s) => {
-      const state = open(s);
-      const missing = readiness(s);
-      if (!allowed.includes(s.id)) state.status = "not allowed";
-      else if (missing) {
-        state.status = "disconnected";
-        state.issue = missing;
-      }
-      return state;
-    });
-    if (!states.some((s) => s.status === "open"))
-      throw Error("Allow at least one connected source");
+  start(
+    input: number | { config: Plan; signal: string },
+    allowed: string[],
+    step: boolean,
+    nonce: string,
+  ) {
     return this.s.tx(() => {
+      const again = this.s.one<{ id: number }>(
+        "select id from ingest_runs where nonce=?",
+        nonce,
+      );
+      if (again) return again.id;
+      const d =
+        typeof input === "number"
+          ? this.version(input)
+          : schema.parse(input.config);
+      const states = d.sources.map((s) => {
+        const state = open(s);
+        const missing = readiness(s);
+        if (!allowed.includes(s.id)) state.status = "not allowed";
+        else if (missing) {
+          state.status = "disconnected";
+          state.issue = missing;
+        }
+        return state;
+      });
+      if (!states.some((s) => s.status === "open"))
+        throw Error("Allow at least one connected source");
       if (
         this.s.one(
           "select id from ingest_runs where status in ('running','stepping','paused')",
         )
       )
         throw Error("Resume or stop the open run first");
+      const version = typeof input === "number" ? input : this.insertVersion(d);
       const run = this.s.write(
         "insert into ingest_runs(version,status,created,nonce) values(?,?,?,?)",
         version,
@@ -237,6 +245,7 @@ export class Ingest {
       );
       this.event(run, null, "Run started", {
         version,
+        signal: typeof input === "number" ? undefined : input.signal,
         connectors: Object.fromEntries(
           d.sources.map((s) => [s.id, connectors[s.kind].revision]),
         ),

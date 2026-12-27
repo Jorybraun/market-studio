@@ -1,9 +1,14 @@
 import { test, expect } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { join } from "node:path";
 import { Store } from "../lib/store";
 import { Ingest } from "../lib/ingest/store";
-import { hiring, savePosting } from "../tests/ingest/watch-fixture";
+import {
+  fixturePage,
+  hiring,
+  savePosting,
+} from "../tests/ingest/watch-fixture";
 
 test("watch continues with the inspector closed; retries and review survive reload", async ({
   page,
@@ -215,3 +220,95 @@ test("a scheduled hiring signal opens its original fixture receipt without start
     audit.db.close();
   }
 });
+
+for (const width of [1360, 390]) {
+  test(`one granted watch read reaches the held fixture draft at ${width}px`, async ({
+    page,
+  }, info) => {
+    const origin = process.env.STUDIO_FIXTURE_ORIGIN;
+    if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))
+      return test.skip();
+    const path = "/job?role=" + width;
+    const name = "Fictional hires " + width;
+    const event = JSON.stringify({
+      ...hiring,
+      name,
+      number: String(width).padStart(8, "0"),
+      url: origin + path,
+    });
+    const requests: string[] = [];
+    const server = createServer((req, res) => {
+      requests.push(req.url!);
+      if (req.url === "/robots.txt")
+        return res
+          .writeHead(200, { "Content-Type": "text/plain" })
+          .end("User-agent: *\nAllow: /");
+      if (req.url !== path) return res.writeHead(404).end();
+      res
+        .writeHead(200, { "Content-Type": "text/html" })
+        .end(fixturePage().replace(hiring.name, name));
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(Number(new URL(origin).port), "127.0.0.1", resolve),
+    );
+    try {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/ingest?new&watch");
+      const dialog = page.getByRole("dialog");
+      const enable = dialog.getByText("Allow local reads");
+      await expect(enable).toBeVisible();
+      await writeFile(
+        join(
+          info.config.webServer!.env!.STUDIO_DIRECTORY,
+          "company-events.jsonl",
+        ),
+        [event, event].join("\n"),
+      );
+      await enable.click();
+      const item = dialog.getByRole("button", { name: new RegExp(name) });
+      await item.click();
+      const allow = dialog.getByLabel("Allow this page once");
+      const run = dialog.getByRole("button", { name: "Run evidence read" });
+      await expect(allow).not.toBeChecked();
+      await expect(run).toBeDisabled();
+      await expect(
+        dialog.getByText(/Fixture only · Pending evidence read/),
+      ).toBeVisible();
+      expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(
+        true,
+      );
+      await allow.check();
+      await run.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: info.outputPath("watch-grant.png") });
+      expect(requests).toEqual([]);
+      await run.click();
+      const link = dialog.getByRole("link", { name: /Review employer/ });
+      await expect(link).toBeVisible();
+      const href = await link.getAttribute("href");
+      await dialog.getByText("Check now").click();
+      await dialog.getByRole("button", { name: "Pause", exact: true }).click();
+      await expect(dialog.getByText("Paused", { exact: true })).toBeVisible();
+      await page.reload();
+      await expect(item).toHaveCount(1);
+      await item.click();
+      await expect(link).toHaveAttribute("href", href!);
+      await expect(run).toHaveCount(0);
+      const popup = page.waitForEvent("popup");
+      await link.click();
+      const inspector = await popup;
+      await inspector.setViewportSize({ width, height: 844 });
+      await expect(
+        inspector.getByText("Hold · " + name, { exact: true }),
+      ).toBeFocused();
+      await inspector.getByText("PIPEY approach").click();
+      const approach = inspector.locator(".employer-approach");
+      await expect(approach.getByText("Fixture simulation")).toBeVisible();
+      await expect(approach.getByRole("checkbox")).not.toBeChecked();
+      await approach.scrollIntoViewIfNeeded();
+      await inspector.screenshot({ path: info.outputPath("watch-draft.png") });
+      expect(requests).toEqual(["/robots.txt", path]);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+}

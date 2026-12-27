@@ -51,6 +51,8 @@ The board is a provisional employer account, not a legal-entity match. Versioned
 
 For a **Hiring** signal, **Review employer** opens the original run at the saved posting in a new tab. Studio looks for one saved page at the exact citation URL (including query), one job, the same employer name and the same UTC posting day. Missing or ambiguous evidence stays on hold. **Recheck saved postings** only looks in this workspace. It never starts a run or visits a URL. This is a receipt lookup, not verification of the quote or GB identity. Check the original decision, buyer and agency restrictions and review the copy separately. No watch decision approves a draft or contact.
 
+If that hiring page is missing, the signal itself is one **Pending evidence read**. Review the exact URL and PIPEY hiring scope, check **Allow this page once**, then choose **Run evidence read**. Local file permission alone never starts it. The worker checks robots.txt and saves at most that one page, including its query, without following redirects or links. Repeated grants and deliveries reopen the same run. If it fails, check the linked run and its reason rather than starting a duplicate. Once matched, **Review employer** opens the original posting. Fixture mode only accepts page reads on the configured loopback origin.
+
 ## Email template review · manual records only
 
 1. Save a workflow with an **ICP & buyer** card. In that card's Config, open **Email template · manual review**. Save generic subject, body and closing question. Each saved workflow revision owns a separate template history; reopen the original saved plan for late results. Nothing is sent, scheduled or approved for contact.

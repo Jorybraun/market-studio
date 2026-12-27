@@ -27,7 +27,7 @@ function context(source: Source): Context {
 const bare = "https://advisory.example";
 const www = "https://www.advisory.example";
 
-function site(...hosts: string[]): Source {
+function site(...hosts: string[]): Extract<Source, { kind: "website" }> {
   return {
     id: "site",
     kind: "website",
@@ -79,6 +79,23 @@ it("rejects a redirect from www to an ungranted bare host before reading its pol
   expect(read.mock.calls.map(([url]) => url)).toEqual([
     www + "/robots.txt",
     www + "/research",
+  ]);
+});
+
+it("does not follow even a same-site redirect for an exact page grant", async () => {
+  const read = mockSite("Fictional research", bare + "/research/other");
+  const source: Source = {
+    ...site(bare),
+    exactPageOnly: true,
+    pages: 1,
+    depth: 0,
+  };
+  const step = await collect(source, open(source), context(source));
+  expect(step.documents).toEqual([]);
+  expect(step.detail.reason).toBe("Page redirected");
+  expect(read.mock.calls.map(([url]) => url)).toEqual([
+    bare + "/robots.txt",
+    bare + "/research",
   ]);
 });
 

@@ -2,11 +2,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import { marketPreset } from "../agents/source-planner/markets";
 import { append, read, registrySchema, retry } from "../registry/history";
 import { gbAccountId, label, resolverRevision } from "../registry/identity";
 import type { Store } from "../store";
 import { employerResults } from "./employers";
-import { webUrl } from "./plan";
+import { fixtureOrigin } from "./net";
+import { webUrl, type Plan } from "./plan";
 import { act, fictionalFeed, lastExample, outbound, propose } from "./sandbox";
 import type { Ingest } from "./store";
 
@@ -28,7 +30,12 @@ const event = z.strictObject({
   date: z.iso.date().refine((d) => d <= new Date().toISOString().slice(0, 10)),
   url: label
     .max(1000)
-    .refine((u) => webUrl(u)?.protocol === "https:")
+    .refine((u) => {
+      const url = webUrl(u);
+      return (
+        url && (url.protocol === "https:" || url.origin === fixtureOrigin())
+      );
+    })
     .transform((u) => new URL(u).href),
   quote: label.max(1500),
 });
@@ -37,6 +44,12 @@ const signal = z.string().regex(/^signal:[a-f0-9]{64}$/);
 export const watchEmployerCommand = z.strictObject({
   op: z.literal("watchEmployer"),
   signal,
+});
+export const watchReadCommand = z.strictObject({
+  op: z.literal("watchRead"),
+  signal,
+  url: z.string().max(500),
+  allowed: z.tuple([z.literal("posting")]),
 });
 export const watchCommand = z.discriminatedUnion("op", [
   z.strictObject({
@@ -106,6 +119,36 @@ type Receipt = {
 const sha = (data: string | Buffer) =>
   createHash("sha256").update(data).digest("hex");
 const now = () => new Date().toISOString();
+const readKey = (url: string) => "watch:" + sha(url);
+
+function postingPlan(url: string): Plan {
+  const { goal, proposal, thesis } = marketPreset("pipey");
+  return {
+    schemaVersion: 1,
+    kind: "ingestion",
+    revision: 1,
+    name: "Signal watch · PIPEY hiring",
+    brief: {
+      question: goal,
+      geography: "GB",
+      thesis,
+      clues: proposal.clues,
+      against: [proposal.against],
+    },
+    sources: [
+      {
+        id: "posting",
+        kind: "website",
+        exactPageOnly: true,
+        seeds: [url],
+        path: new URL(url).pathname,
+        pages: 1,
+        depth: 0,
+      },
+    ],
+    limits: { attempts: 1, paidCalls: 0 },
+  };
+}
 class SourceError extends Error {}
 
 function source(store: Store) {
@@ -176,10 +219,42 @@ export class SignalWatch {
       "select id,run from ingest_documents where url=? and kind='page' limit 2",
       event.url,
     );
-    if (!pages.length)
+    if (!pages.length) {
+      const existing = this.s.one<{ id: number }>(
+        "select id from ingest_runs where nonce=?",
+        readKey(event.url),
+      );
+      if (existing) {
+        const { status } = this.ingest.run(existing.id);
+        const issue = this.ingest.branches(existing.id)[0]?.state.issue;
+        return {
+          hold:
+            issue ||
+            (status === "running" || status === "stepping"
+              ? "Waiting for the exact saved page."
+              : "No page saved. Check the original evidence run."),
+          read: { run: existing.id, status },
+        };
+      }
+      const url = new URL(event.url);
+      const fixture = fixtureOrigin();
+      if (
+        event.url.length > 500 ||
+        event.url.includes("#") ||
+        url.pathname === "/robots.txt" ||
+        (fixture
+          ? url.origin !== fixture
+          : url.protocol !== "https:" || !!url.port)
+      )
+        return {
+          hold: "No saved page. This citation is outside the one-page reader’s scope.",
+        };
+      // The immutable signal is the pending request. Looking at it never creates a run.
       return {
         hold: "No saved page at this exact URL. A search lead or feed quote is not a job posting.",
+        pending: { url: event.url, fixture: !!fixture },
       };
+    }
     if (pages.length > 1)
       return {
         hold: "Multiple receipts for this URL. Check the original runs before choosing a posting.",
@@ -189,7 +264,10 @@ export class SignalWatch {
     if (!run)
       return { hold: "This receipt is outside the available run history." };
     if (["running", "stepping", "paused"].includes(run.status))
-      return { hold: "Check again after the source run finishes." };
+      return {
+        hold: "Check again after the source run finishes.",
+        read: { run: run.id, status: run.status },
+      };
     // Two roles with the same title and employer can have different duties.
     const postings = employerResults(
       this.ingest,
@@ -241,6 +319,23 @@ export class SignalWatch {
         reason,
       },
     };
+  }
+
+  allowRead(command: z.infer<typeof watchReadCommand>) {
+    const { signal, url, allowed } = watchReadCommand.parse(command);
+    const result = this.employer(signal);
+    if (result.pending) {
+      if (url !== result.pending.url)
+        throw Error("Recheck the exact signal URL.");
+      this.ingest.start(
+        { config: postingPlan(url), signal },
+        allowed,
+        false,
+        readKey(url),
+      );
+      return this.employer(signal);
+    }
+    return result;
   }
 
   private save<T>(kind: string, id: string, value: T) {
