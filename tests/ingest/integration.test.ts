@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, expect, it } from "vitest";
 import type { Collected } from "../../lib/ingest/collect";
+import { employerResults } from "../../lib/ingest/employers";
+import { marketPreset } from "../../lib/agents/source-planner/markets";
 import { initialPlan, type Plan, type Source } from "../../lib/ingest/plan";
 import { Ingest } from "../../lib/ingest/store";
 import { Store } from "../../lib/store";
@@ -105,6 +107,107 @@ function drive(run: number) {
 function pageRequests() {
   return requests.filter((path) => path !== "/robots.txt");
 }
+
+it("binds employer evidence to the original run and grants even after a market edit", async () => {
+  const query = "London deployment engineers";
+  const url = "https://jobs.ashbyhq.com/fictional/role";
+  pages.set(query, JSON.stringify({ results: [{ url, title: "London FDE" }] }));
+  pages.set(
+    "/role",
+    `<script type="application/ld+json">${JSON.stringify({
+      "@type": "JobPosting",
+      hiringOrganization: { name: "Fictional" },
+      title: "London FDE",
+      jobLocation: { address: { addressCountry: "GB" } },
+      description: "Ship production code",
+      datePosted: "2025-03-01",
+    })}</script>`,
+  );
+  const config = initialPlan();
+  config.sources = [
+    {
+      kind: "search",
+      id: "find",
+      queries: [query],
+      results: 1,
+      read: 0,
+      exclude: [],
+      account: false,
+    },
+    site("role", "/role"),
+    site("unapproved", "/process"),
+  ];
+  const legacy = ingest.save(config, 0);
+  const oldRun = ingest.start(legacy, ["find"], false, crypto.randomUUID());
+  await drive(oldRun);
+  config.brief.thesis = marketPreset("pipey")!.thesis;
+  const version = ingest.save(config, 1);
+  const run = ingest.start(
+    version,
+    ["find", "role"],
+    false,
+    crypto.randomUUID(),
+  );
+  await drive(run);
+  config.brief.thesis = marketPreset("advisory")!.thesis;
+  const next = ingest.save(config, 2);
+  reopen();
+  expect(employerResults(ingest, oldRun).employers).toEqual([]);
+  const { employers, comparison } = employerResults(ingest, run, next);
+  expect(employers).toMatchObject([
+    {
+      agentId: "find",
+      kind: "search",
+      employer: "fictional",
+      coverage: "limited",
+      sourceUrl: url,
+    },
+    {
+      agentId: "role",
+      kind: "posting",
+      employer: "Fictional",
+      coverage: "complete",
+      sourceUrl: origin + "/role",
+    },
+  ]);
+  for (const item of employers) {
+    expect(item).toMatchObject({
+      run,
+      version,
+      revision: 2,
+      mode: "saved",
+      origin: "fixture",
+      decision: "hold",
+      reason: expect.stringContaining("Fixture"),
+    });
+    expect(ingest.detail(item.document)).toMatchObject({
+      hash: item.hash,
+      observed: item.observed,
+      url: item.sourceUrl,
+    });
+  }
+  expect(comparison).toMatchObject({
+    mode: "replay",
+    version: next,
+    revision: 3,
+    employers: employers.map((row) => ({
+      ...row,
+      mode: "replay",
+      evaluatedVersion: next,
+    })),
+  });
+  expect(searchCalls).toEqual([query, query]);
+  expect(requests).not.toContain("/process");
+  expect(requests).toHaveLength(4);
+  const unrelated = ingest.save({ ...config, name: "Other" }, 0);
+  expect(() => employerResults(ingest, run, unrelated)).toThrow(
+    /same workflow/,
+  );
+  ingest.s.db.exec(
+    "drop trigger ingest_blobs_update; update ingest_blobs set body=x'00'",
+  );
+  expect(() => employerResults(ingest, run)).toThrow(/Altered job evidence/);
+});
 
 it("ingest_enforces_source_grants_before_dispatch", async () => {
   const publicSite = site("public", "/advisory");

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { readiness } from "../../../lib/ingest/collect";
+import { employerResults } from "../../../lib/ingest/employers";
 import { readCompanyPage } from "../../../lib/ingest/company";
 import { summarizeCoverage } from "../../../lib/ingest/market";
 import { fixtureOrigin, Skip } from "../../../lib/ingest/net";
@@ -80,7 +81,11 @@ const request = z.discriminatedUnion("op", [
     run: id,
     after: z.int().nonnegative(),
   }),
-  z.strictObject({ op: z.literal("evidence"), run: id }),
+  z.strictObject({
+    op: z.literal("evidence"),
+    run: id,
+    compareVersion: id.optional(),
+  }),
   z.strictObject({ op: z.literal("document"), id }),
 ]);
 export async function POST(req: Request) {
@@ -151,6 +156,7 @@ export async function POST(req: Request) {
         return Response.json(s.events(q.run, q.after));
       case "evidence":
         return Response.json({
+          ...employerResults(s, q.run, q.compareVersion),
           documents: s.documents(q.run),
           companies: s.companies(q.run),
           firms: s.firms(q.run),
