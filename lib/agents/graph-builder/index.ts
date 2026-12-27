@@ -59,7 +59,7 @@ const system = [
   "Every operation emits on one output port. Connect unknown, failure and hold routes explicitly.",
   'A loop needs a body graph with output ports "continue" and "complete", and a maxIterations limit.',
   'Loop feedback goes to the body\'s input port "state". Both loop outputs are optional.',
-  'To run a graph for each company, use a foreach. Its input port is "items" and its output port is "results".',
+  'To run a graph for each company, use a foreach. Its input port is "items" and its output port is "results". The body takes "item" of type T and returns "result" of type R. The card takes Item<T>[] and returns ItemResult<R>[], which includes failed items.',
   "Put repeated or self-contained sections in subgraphs. Reference a new subgraph at revision 1.",
   "Start from the market the goal describes: industries, geography, company attributes, exclusions and evidence rules.",
   "List every assumption the operator should check. Never invent facts, results or permissions.",
