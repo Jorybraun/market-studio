@@ -380,6 +380,18 @@ it("Keep coordinated verbs with their object", async () => {
   expect(role.checks[1].support).not.toBeNull();
 });
 
+it("Match complete internal team nouns rather than prefixes", async () => {
+  await feed([
+    {
+      ...job,
+      descriptionPlain:
+        "Work directly with customers supporting their rollout.",
+    },
+  ]);
+  const role = store.open(key).packet!.screen.roles[0];
+  expect(role.checks[0].support).not.toBeNull();
+});
+
 it("checks Greenhouse totals and decodes escaped markup, and includes Lever list duties and notices", () => {
   const gh: Board = { ...board, provider: "Greenhouse" };
   const jobs = [
