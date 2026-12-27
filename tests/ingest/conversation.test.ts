@@ -332,8 +332,11 @@ it("interviews a first-time seller without counting uncertainty as a buyer or ev
   ]);
 });
 
-it("keeps website review services as an offer rather than requesting a URL", async () => {
-  const message = "We review the website for accessibility.";
+it.each([
+  "We review the website for accessibility.",
+  "Review orders placed through the website",
+  "Check the website for billing errors",
+])("keeps %s as an offer rather than requesting a URL", async (message) => {
   const turn = await converse({ ...request, interview: true, message });
   expect(turn.reply).toBe(firstQuestion(message));
 });

@@ -47,12 +47,21 @@ export type ChatMessage = z.infer<typeof chatMessage>;
 export function asksForWebsite(message: string) {
   if (/https?:\/\/|(?:[\w-]+\.)+[a-z]{2,}(?:\/|\s|$)/i.test(message))
     return false;
-  const request = message.trim().replace(/^(?:hey\s+)?eve[,:]?\s+/i, "");
-  const direct =
-    /^(?:(?:can|could|will|would)\s+you\s+)?(?:please\s+)?(?:(?:take|have)\s+a\s+)?(?:quick(?:ly)?\s+)?(?:read|check|inspect|review|look|visit|scan|browse)\b/i;
+  const request = message
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/^(?:hey )?eve[,:]? /, "")
+    .replace(/^(?:can|could|will|would) you /, "")
+    .replace(/^(?:please )?(?:quickly )?/, "");
+  const command = request.match(
+    /^(?:read|check(?: out)?|inspect|review|(?:(?:take|have) a (?:quick )?)?look at|visit|scan|browse) (.+)$/,
+  );
   return (
-    direct.test(request) &&
-    /\b(?:my|our|the)\b.{0,16}\b(?:website|site|web ?page)\b/i.test(request)
+    !!command &&
+    /^(?:my|our|the) (?:(?:company|public) )*(?:website|site|web ?page)(?:,? please)?[?!.]*$/.test(
+      command[1],
+    )
   );
 }
 
