@@ -116,6 +116,11 @@ it("rejects cross-run, stale, fixture and untraceable results and does not infer
   expect(
     summarize(...invalid.map((fields) => ({ ...result, ...fields }))),
   ).toMatchObject({ labels: [], skipped: invalid.length });
+  const replay = { ...result, mode: "replay", evaluatedVersion: 2 };
+  expect(summarize(result, replay as EmployerResult)).toMatchObject({
+    counts: { investigate: 1, hold: 0, exclude: 0 },
+    skipped: 1,
+  });
   delete plan.brief.thesis;
   expect(summarize(result).labels).toEqual([]);
 });

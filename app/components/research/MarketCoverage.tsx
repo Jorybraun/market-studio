@@ -1,6 +1,10 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
-import type { IngestRun, Plan, Source } from "../../../lib/ingest/plan";
+import type {
+  IngestRun,
+  IngestVersion,
+  Source,
+} from "../../../lib/ingest/plan";
 import {
   marketCoverage,
   type MarketEvidence,
@@ -14,16 +18,17 @@ const decisions = {
 
 export function MarketCoverage({
   run,
-  config,
+  savedVersion,
   data,
   coverage,
 }: {
   run: IngestRun;
-  config: Plan;
+  savedVersion: IngestVersion;
   data: MarketEvidence;
   coverage: { source: Source; status: string }[];
 }) {
   const [expanded, setExpanded] = useState(false);
+  const { config } = savedVersion;
   const {
     accounts,
     unresolvedNumbers,
