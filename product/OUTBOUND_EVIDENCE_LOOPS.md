@@ -83,6 +83,14 @@ For PIPEY, record **pass / fail / unknown**, reason, citation, reviewer and time
 
 Immediately before manual handoff, recheck current evidence, suppression, permission, duplicate touches and approval revision. If unavailable, hold. **Only Jory sends manually**, outside the research product. Copying a draft is not a send. Record an actual send only against independent confirmation; uncertain execution requires reconciliation, never retry. Every follow-up needs fresh review.
 
+### When the employer has never heard of PIPEY
+
+[Dra’s “How To Get Clients From Outbound When No One Knows You Exist”](https://x.com/draprints/status/2136904163975995501) (opening and §§3–6, supplied text) promotes the agency’s outreach service and software. Its message volumes, one-in-three connection acceptance estimate and client counts are unverified seller claims, not PIPEY benchmarks.
+
+**Keep the clarity test.** Can the reader tell why this role, who Jory is and what he wants? For the fictional London role, cite the production integration work, identify PIPEY as an FDE recruiter and ask whether outside help is welcome. If asked for proof before a first placement, be candid. Offer to show how the job requirements translate into screening questions, not an invented track record or a candidate profile.
+
+**Reject “Don’t research anyone yet.”** Defer optional personalisation, never role, owner, permission or suppression checks. Do not sequence email and LinkedIn by default. Compare drafts on explicit employer interest and later mandates, not raw replies: a correction or opt-out is also a reply.
+
 ## 5. Classify what happened, not just sentiment
 
 Keep delivery, human intent, restriction and commercial stage separate. Link each event to the attempt and thread, with observed time, evidence reference, reviewer, scope and next action. Deduplicate receipts; append corrections. A stop overrides every other label, including interest. Ambiguous replies pause the thread for human review.
