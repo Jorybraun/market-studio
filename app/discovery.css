@@ -359,6 +359,27 @@ aside,
   display: grid;
   gap: 12px;
 }
+.site-queue {
+  display: grid;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.site-queue h3 {
+  margin: 0;
+}
+.site-queue label {
+  flex: 1;
+  min-width: 0;
+}
+.site-queue select {
+  width: 100%;
+}
+.saved-evidence .site-queue small {
+  margin: 0;
+}
+.site-queue [role="status"]:empty {
+  display: none;
+}
 .inspector-scroll .rule-comparison h3 {
   margin-top: 0;
 }
