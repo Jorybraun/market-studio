@@ -202,12 +202,15 @@ export const outreach = z.strictObject({
   draft: message.nullable(),
   // The digest of the exact message a person approved.
   approved: hash.nullable(),
-  sent: z.array(z.strictObject({ message: hash, receipt: z.string() })),
+  sent: z.array(
+    z.strictObject({ draft: hash, message: hash, receipt: z.string() }),
+  ),
   status: z.enum([
     "ready",
     "noContact",
     "doNotContact",
     "rejected",
+    "sendFailed",
     "waiting",
     "noReply",
     "replied",

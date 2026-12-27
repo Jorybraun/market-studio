@@ -40,7 +40,7 @@ export function createOperationCatalog(
     ...routingOperations,
     ...statisticsOperations,
     ...packetOperations,
-    ...outboundOperations(dependencies),
+    ...outboundOperations,
   ];
   const catalog = new Map<string, Operation>();
   for (const operation of operations) {

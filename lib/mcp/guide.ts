@@ -1,0 +1,53 @@
+export const guideVersion = 1;
+
+// What an agent must know to build a good graph without reading this repository.
+export const guide = `# Market Studio builder guide, version ${guideVersion}
+
+Market Studio finds companies in a market, researches them with evidence, qualifies them, and prepares approved email drafts. It never sends email. You build the graph. The server runs exactly what was saved.
+
+## Go-to-market basics
+
+- **Market:** a rule that says who counts: industries, geography, company attributes and exclusions. It is not a list. Write the exclusions as carefully as the industries.
+- **Source:** where a record came from, such as a register, a website or a supplied list. Companies found are source coverage, not the size of the market.
+- **Channel:** how companies are found or reached. Compare channels by the qualified companies they produce, not by raw count.
+- **Signal:** a dated, observable event or trait that may mean a company has the problem now. A signal is a hypothesis until later outcomes support it. Hiring is one signal among many.
+- **Company:** one legal entity. Keep brands, parents and subsidiaries apart until evidence links them. Do not merge on a similar name.
+- **Fact:** a claim with an exact quote, source and date. A second model must check it. Missing evidence means unknown, never no.
+- **Qualification:** evidence of a fitting problem, a likely owner, a reason to act now and a way to buy. Apply fixed rules first. Use a model only for judgement, with an unknown route.
+- **Contact:** a person whose public professional role fits the problem. Never guess an address.
+- **Draft:** one relevant reason, quoted from verified evidence, and one easy question. Do not claim to know their internal problems.
+
+## Working order
+
+1. Call list_operations and list_graphs. Reuse a graph before writing a new one.
+2. Agree the market, the exclusions and what a good result looks like.
+3. Build small graphs, then join them: define, find, resolve, research, verify, qualify, review, draft.
+4. Call get_operation for the exact settings and ports of each step you use.
+5. Call check_graph until it reports no issues, then save_graph. Saving never runs anything.
+6. Ask the person to look at the graph in the app. Start a run when they want one.
+7. Change one rule at a time and compare the companies that joined or left.
+
+## Graph rules
+
+- An edge joins an output port to an input port of the same type. Node "input" is the graph's inputs and "output" its outputs.
+- Each step emits on one port. Connect every route, including unknown and failure.
+- Reuse a graph with a subgraph, loop or foreach node that pins its ID and revision. Save the child first. A parent keeps the old revision until you change its pin.
+- Ordinary cycles are invalid. Use a loop: its body takes "state" and returns "continue" or "complete".
+- A foreach body takes "item" and returns "result". The node takes "items" and returns "results".
+- Put a review step before anything a person must own. Only a person can answer reviews and approvals, in the app.
+
+## A good graph
+
+- Every included company can be traced to a rule and evidence.
+- Unknown and failed companies stay visible.
+- Rules and prompts are settings on a step, so a person can edit them on the canvas.
+- Judge it against a list a person checked: precision, recall, identity errors, citation accuracy, unknowns and cost.
+
+## Sending drafts
+
+1. list_drafts shows drafts a person approved. 
+2. claim_draft with your own unique claimId gives you the text. Only one claim succeeds. Repeat the same claimId if you lose the reply.
+3. Send that exact text from the account you already control.
+4. record_send with "sent" and the provider's message ID, or "failed" if it certainly was not sent. If you cannot tell, do not send again. Tell the person.
+5. record_reply when they answer. That stops the follow-ups.
+`;

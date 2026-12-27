@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { defineOperation } from "./define";
-import { need, type OperationDependencies } from "./dependencies";
 import { digest, type Outreach } from "./values";
 
 const email = z.email().max(254);
@@ -260,6 +259,68 @@ const approve = defineOperation({
   },
 });
 
+const handOff = defineOperation({
+  id: "hand-off-draft",
+  title: "Hand off the approved draft",
+  description:
+    "Give the approved draft to one outside agent or person, who sends it from their own account and reports back. Market Studio never sends it.",
+  config: z.strictObject({ doNotContact: optOuts }),
+  defaultConfig: { doNotContact: [] },
+  inputs: state,
+  outputs: { sent: "outreach", failed: "outreach", blocked: "outreach" },
+  effect: "pure",
+  choices: () => ["claimed", "sent", "failed"],
+  policy: {
+    ...pure,
+    authority: "event",
+    trace: "Claimed, then sent or failed. Not the text.",
+  },
+  run({ context, config, inputs: { outreach }, decision }) {
+    const { draft, approved, sent, company } = outreach;
+    if (!draft || approved !== digest(draft))
+      throw Error("This exact message was not approved");
+    if (!decision && doNotContact(draft.to, config.doNotContact))
+      return {
+        port: "blocked",
+        value: { ...outreach, status: "doNotContact" },
+        summary: company + ": do not contact",
+      };
+    const draftId = digest([context.runId, context.path]);
+    if (!decision)
+      return {
+        reason: "Ready for a sending agent: " + company,
+        choices: ["claimed"],
+        payload: { ...draft, draftId },
+      };
+    if (decision.choice === "claimed")
+      return {
+        reason: "Claimed. Waiting to hear whether it was sent to " + company,
+        choices: ["sent", "failed"],
+        payload: { ...draft, draftId },
+      };
+    if (decision.choice === "failed")
+      return {
+        port: "failed",
+        value: { ...outreach, status: "sendFailed" },
+        summary: company + ": sending failed",
+      };
+    return {
+      port: "sent",
+      value: {
+        ...outreach,
+        draft: null,
+        approved: null,
+        sent: [
+          ...sent,
+          { draft: draftId, message: approved, receipt: decision.note },
+        ],
+        status: "waiting",
+      },
+      summary: `${company}: message ${sent.length + 1} sent`,
+    };
+  },
+});
+
 const wait = defineOperation({
   id: "wait-for-reply",
   title: "Wait for a reply",
@@ -278,7 +339,7 @@ const wait = defineOperation({
       return {
         reason: `Waiting up to ${config.days} days for a reply from ${outreach.company}`,
         choices: ["replied", "noReply"],
-        payload: null,
+        payload: { draftId: outreach.sent.at(-1)!.draft },
         timer: {
           afterMs: Math.round(config.days * 86_400_000),
           choice: "noReply",
@@ -328,78 +389,13 @@ const report = defineOperation({
   },
 });
 
-export const outboundOperations = (dependencies: OperationDependencies) => [
+export const outboundOperations = [
   prepare,
   chooseContact,
   checkContact,
   draft,
   approve,
-  defineOperation({
-    id: "send-message",
-    title: "Send the approved message",
-    description:
-      "Send exactly what was approved, once. It checks the do-not-contact list again before sending.",
-    config: z.strictObject({ doNotContact: optOuts }),
-    defaultConfig: { doNotContact: [] },
-    inputs: state,
-    outputs: { sent: "outreach", blocked: "outreach" },
-    effect: "write",
-    grants: ["message.send"],
-    policy: {
-      authority: "code",
-      budget: "One message per approval.",
-      retry: {
-        automatic: false,
-        reason: "A lost reply may have been sent. A person must resolve it.",
-      },
-      sideEffect: "Sends one message to one person.",
-      trace: "The message digest and provider receipt.",
-      requires: ["sendMessage"],
-    },
-    async run({ context, config, inputs: { outreach } }) {
-      const { draft, approved, sent } = outreach;
-      if (!draft || approved !== digest(draft))
-        throw Error("This exact message was not approved");
-      if (doNotContact(draft.to, config.doNotContact))
-        return {
-          port: "blocked",
-          value: { ...outreach, status: "doNotContact" },
-          summary: outreach.company + ": do not contact",
-        };
-      const send = need(dependencies.sendMessage, "a sending channel");
-      const { receipt } = await context.effect(
-        {
-          key: "send",
-          grant: "message.send",
-          maxCostMicros: 0,
-          input: { message: approved, to: draft.to },
-        },
-        async (signal) => {
-          const result = await send({
-            ...draft,
-            idempotencyKey: digest([context.runId, context.path, approved]),
-            signal,
-          });
-          return {
-            value: { receipt: result.receipt },
-            costMicros: result.costMicros,
-            receipt: result.receipt,
-          };
-        },
-      );
-      return {
-        port: "sent",
-        value: {
-          ...outreach,
-          draft: null,
-          approved: null,
-          sent: [...sent, { message: approved, receipt }],
-          status: "waiting",
-        },
-        summary: `${outreach.company}: message ${sent.length + 1} sent`,
-      };
-    },
-  }),
+  handOff,
   wait,
   report,
 ];

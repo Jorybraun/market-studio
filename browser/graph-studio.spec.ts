@@ -1,3 +1,5 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { expect, test, type Page } from "@playwright/test";
 
 async function open(page: Page, graph: string) {
@@ -55,10 +57,37 @@ test("the server runs the saved revision and an edited industry changes the comp
   await expect(review).not.toContainText("Alder Search");
 });
 
-test("a full campaign sends only after approval and stops on a reply", async ({
+test("an agent edits the graph over MCP and sends only the draft a person approved", async ({
   page,
+  baseURL,
 }) => {
+  const client = new Client({ name: "browser-test", version: "1" });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL("/api/mcp", baseURL), {
+      requestInit: {
+        headers: {
+          authorization: "Bearer browser-test-token-browser-test-token",
+        },
+      },
+    }),
+  );
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const result = await client.callTool({ name, arguments: args });
+    const [{ text }] = result.content as { text: string }[];
+    if (result.isError) throw Error(text);
+    return text;
+  };
+  const saved = JSON.parse(await call("get_graph", { graph: "campaign" }));
+  await call("save_graph", {
+    definition: { ...saved.definition, name: "Campaign from an agent" },
+    baseRevision: saved.revision,
+    layout: saved.layout,
+  });
+
   await open(page, "campaign");
+  await expect(
+    page.getByLabel("Graph", { exact: true }).locator("option:checked"),
+  ).toHaveText("Campaign from an agent");
   await run(page);
   await page.getByRole("button", { name: "Link exact numbers" }).click();
   await expect(page.getByLabel("Companies to review")).toBeVisible();
@@ -66,9 +95,17 @@ test("a full campaign sends only after approval and stops on a reply", async ({
   await expect(page.getByLabel("Message to approve")).toContainText(
     "Question for Alder Search",
   );
+  expect(JSON.parse(await call("list_drafts"))).toEqual([]);
   await page.getByRole("button", { name: /^approved$/i }).click();
-  await page.getByLabel("Note").fill("Call me");
-  await page.getByRole("button", { name: /^replied$/i }).click();
+  await expect(
+    page.getByText(/^Ready for a sending agent/).first(),
+  ).toBeVisible();
+
+  const [{ draftId }] = JSON.parse(await call("list_drafts"));
+  const claim = { draftId, claimId: "browser-claim", agent: "Mailer" };
+  await call("claim_draft", claim);
+  await call("record_send", { ...claim, outcome: "sent", receipt: "msg-1" });
+  await call("record_reply", { draftId, agent: "Mailer", reply: "Call me" });
   await expect(page.getByText("replied: 1")).toBeVisible();
 });
 

@@ -112,4 +112,14 @@ npm run build
 STUDIO_TEST_DATA=1 STUDIO_DIRECTORY=.studio/test-data npm start
 ```
 
-Open http://127.0.0.1:4180. Companies, contacts, model answers and the message sender are stand-ins. No provider is called and nothing is sent. Use a separate directory from your real workspace.
+Open http://127.0.0.1:4180. Companies, contacts and model answers are stand-ins. No provider is called. Use a separate directory from your real workspace.
+
+## Let agents build graphs over MCP
+
+Set `STUDIO_MCP_TOKEN` to a random value of at least 32 characters before starting the app. Then connect a local agent to `http://127.0.0.1:4180/api/mcp` (Streamable HTTP) with the header `Authorization: Bearer <token>`.
+
+The agent should call `read_guide` first. It can then read the step list, check and save graphs, start and stop runs, and collect approved drafts. It cannot answer a review or approve a draft. Those stay in the app.
+
+On live data, an agent can start only runs that need no permissions. To allow more, list them in `STUDIO_MCP_GRANTS`, for example `companies-house.read,source.read`. Adding `model.call` lets each run spend up to $1.
+
+Market Studio never sends email. The agent claims an approved draft, sends it from its own account, then reports the result and any reply. Each draft can be claimed once.

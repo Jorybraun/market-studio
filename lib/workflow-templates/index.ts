@@ -396,7 +396,7 @@ const contactOnce = graph(
       ],
     }),
     operation("approve", "Approve the message", "approve-message"),
-    operation("send", "Send the approved message", "send-message", {
+    operation("handoff", "Hand off the approved draft", "hand-off-draft", {
       doNotContact: [],
     }),
     operation("wait", "Wait for a reply", "wait-for-reply", { days: 4 }),
@@ -406,10 +406,11 @@ const contactOnce = graph(
     "draft.drafted > approve.outreach",
     "draft.finished > output.complete",
     "draft.unknown > output.complete",
-    "approve.approved > send.outreach",
+    "approve.approved > handoff.outreach",
     "approve.rejected > output.complete",
-    "send.sent > wait.outreach",
-    "send.blocked > output.complete",
+    "handoff.sent > wait.outreach",
+    "handoff.blocked > output.complete",
+    "handoff.failed > output.complete",
     "wait.replied > output.complete",
     "wait.noReply > output.continue",
   ],

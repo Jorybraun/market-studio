@@ -84,11 +84,6 @@ export function testDependencies(
 ): OperationDependencies {
   return {
     ingest,
-    // Records nothing and contacts nobody.
-    sendMessage: async ({ idempotencyKey }) => ({
-      receipt: "test-" + idempotencyKey.slice(0, 12),
-      costMicros: 0,
-    }),
     searchRegister: async (market, sic, start, size) => {
       const found = companies.filter(
         (c) =>

@@ -118,6 +118,8 @@ Fixtures verify deterministic failure and recovery. They do not count toward liv
 
 The first slice ends at a reviewed research packet and agent eval report.
 
+After the packet, the operator may also prepare contact lists and email drafts. A person approves each draft. An outside agent then claims it over MCP, sends it from its own account and reports the outcome. Market Studio holds no email credentials.
+
 It has no:
 
 - automatic outreach or prospect contact;
