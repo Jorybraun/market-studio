@@ -21,8 +21,7 @@ export function BuyerChecks(props: Props) {
     ? props.result.kind === "posting" &&
       props.result.origin === "live" &&
       researchFor(props.result.url, props.result.observed)
-    : !props.data.hold &&
-      props.data.basis &&
+    : props.data.basis &&
       researchFor(props.post.url, props.data.basis.observed);
   const next = workflow
     ? props.result.decision === "exclude"
