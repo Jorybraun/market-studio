@@ -10,31 +10,31 @@ It uses real public data and real model calls. Fixtures exist only for determini
 
 [Product](product/PRODUCT_BRIEF.md) · [Architecture](docs/ARCHITECTURE.md). Linear owns status. This manifest owns scope, interfaces and acceptance.
 
-| Issue | Delivery slice |
-| --- | --- |
-| PIP-311 | 01 · Keep the local discovery and replay baseline |
-| PIP-312 | 02 · Acquire dated evidence from approved sources |
-| PIP-313 | 02a · Run market-to-evidence discovery without a CSV |
-| PIP-314 | 03 · Resolve legal entities and freeze the observed cohort |
-| PIP-316 | 04 · Enrich the cohort and preserve source receipts |
-| PIP-315 | 05 · Propose bounded source plans with Eve |
-| PIP-317 | 06 · Extract typed facts and independently verify citations |
-| PIP-318 | 07 · Evaluate and gate agent versions on frozen labels |
-| PIP-319 | 08 · Review company research packets and counterevidence |
-| PIP-320 | 09 · Prove the real end-to-end research workflow |
+| Issue   | Delivery slice                                                  |
+| ------- | --------------------------------------------------------------- |
+| PIP-311 | 01 · Keep the local discovery and replay baseline               |
+| PIP-312 | 02 · Acquire dated evidence from approved sources               |
+| PIP-313 | 02a · Run market-to-evidence discovery without a CSV            |
+| PIP-314 | 03 · Resolve legal entities and freeze the observed cohort      |
+| PIP-316 | 04 · Enrich the cohort and preserve source receipts             |
+| PIP-315 | 05 · Propose bounded source plans with Eve                      |
+| PIP-317 | 06 · Extract typed facts and independently verify citations     |
+| PIP-318 | 07 · Evaluate and gate agent versions on frozen labels          |
+| PIP-319 | 08 · Review company research packets and counterevidence        |
+| PIP-320 | 09 · Prove the real end-to-end research workflow                |
 | PIP-321 | 10 · Validate candidate signals against verified later outcomes |
 
 ### Ticket 02a · First hour
 
 Start from a question, not a CSV. Existing CSV discovery is a separate regression baseline. The integration owner wires the ingestion API, worker and route; the operator owner edits `app/ingest/page.tsx`, ingestion styles and `browser/ingest.spec.ts`. The foundation owner handles Ticket 02 below.
 
-| Minutes | Delivery and stop condition |
-| --- | --- |
-| 0–10 | Pin Node 24 and check the existing discovery baseline. Validate the question, clues, counterexamples and source scope. |
-| 10–25 | Run only explicitly allowed keyless search and named sites. If the search quota fails, keep the failure; do not switch to a paid account. |
-| 25–40 | Persist original bytes, digest, URL, observation time, source and checkpoint in one transaction. Reopen after interruption. |
-| 40–50 | Drill from website to exact passages and any printed numbers. Multiple numbers are review candidates, not a verified legal entity. |
-| 50–60 | Verify a denied source, partial run, restart and offline replay; compare an original page to its stored receipt. Run type, test, production build and browser checks. |
+| Minutes | Delivery and stop condition                                                                                                                                           |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0–10    | Pin Node 24 and check the existing discovery baseline. Validate the question, clues, counterexamples and source scope.                                                |
+| 10–25   | Run only explicitly allowed keyless search and named sites. If the search quota fails, keep the failure; do not switch to a paid account.                             |
+| 25–40   | Persist original bytes, digest, URL, observation time, source and checkpoint in one transaction. Reopen after interruption.                                           |
+| 40–50   | Drill from website to exact passages and any printed numbers. Multiple numbers are review candidates, not a verified legal entity.                                    |
+| 50–60   | Verify a denied source, partial run, restart and offline replay; compare an original page to its stored receipt. Run type, test, production build and browser checks. |
 
 **Proof:** Record revision, grants, results and gaps on PIP-313. A named-site read cannot pass the unseeded search gate. No agent or predictive claim is required in this hour. Unresolved: live access to quota-limited search and separately granted provider calls. Confidence: high in the local path; live coverage depends on source access.
 
@@ -67,6 +67,22 @@ The first customer workflow is Algo Soup researching UK acquisition-search firms
 8. Freeze a cohort and rerun the same agent versions against it.
 9. Compare an agent candidate with the current version on held-out labelled cases.
 10. Export a research packet. No outreach, qualification score or sales prediction is in this slice.
+
+## Graph-native studio rebuild
+
+The saved graph revision is the executable market plan. The server compiles and runs it. The canvas and Eve edit the same definition. The supplied PIPEY diagrams are an expressive example, not a fixed schema or product shell.
+
+| Order | Slice                                            | Owner       | Write paths                                                                             | Acceptance gate                                                                                                                                                                    |
+| ----- | ------------------------------------------------ | ----------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G1    | Typed graph, subgraph and bounded-loop contracts | foundation  | `lib/workflow/**`, `tests/workflow/**`, additive migrations                             | A saved parent graph calls a pinned reusable subgraph, pauses at an interrupt, completes a bounded loop, resumes after restart and replays without calls.                          |
+| G2    | GTM operation catalog                            | operations  | `lib/workflow-operations/**`, `tests/workflow-operations/**`                            | Each existing capability exposes schemas, named routes, grants, budget, retry and effect metadata without choosing the next node.                                                  |
+| G3    | Graph-native canvas                              | UI          | `app/graph-studio/**`, `app/components/graph-studio/**`, `browser/graph-studio.spec.ts` | The operator edits typed connections, nested graphs and loops. Layout edits do not change the program revision. Live state comes from the server trace.                            |
+| G4    | Eve graph compiler                               | agent       | `lib/agents/graph-builder/**`, `tests/agents/graph-builder.test.ts`                     | Eve compiles a goal from the operation catalog and proposes visible, valid graph patches. She cannot run, grant or spend.                                                          |
+| G5    | End-to-end research graph                        | integration | shared API, worker and navigation files                                                 | The normal entry point runs market definition through reviewed packet using the saved graph, with old runs available as read-only history.                                         |
+| G6    | Runtime controls and trace                       | integration | shared runtime, storage and API files                                                   | Durable idempotency keys, leases, budgets, grants, timeouts, cancellation, structured failures and one nested trace are enforced server-side.                                      |
+| G7    | Release evidence                                 | integration | `browser/**`, `evidence/ACCEPTANCE.md`, shared test wiring                              | Editing one rule changes the server route on frozen input and explains list membership changes. Restart, offline replay, failure isolation and the complete operator journey pass. |
+
+G1 is the bottom of the stack. G2 and the G3 prototype may proceed against the G1 interface. G4 follows the operation catalog. G5 and G6 integrate landed heads. G7 is last. The first release still stops at the reviewed research packet.
 
 ## Core records
 
