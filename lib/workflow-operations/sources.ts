@@ -434,7 +434,18 @@ export function sourceOperations(dependencies: OperationDependencies) {
           },
         };
       };
-      const listings = ingest.companies(input.run).map((c) =>
+      const found = ingest.companies(input.run);
+      const numbers = new Map<number, Set<string>>();
+      for (const c of found)
+        numbers.set(
+          c.document,
+          (numbers.get(c.document) ?? new Set()).add(c.number),
+        );
+      // A page printing several numbers does not say which company it is.
+      const clear = found.filter(
+        (c) => c.basis === "register" || numbers.get(c.document)!.size === 1,
+      );
+      const listings = clear.map((c) =>
         listing(
           {
             company_name: c.name,

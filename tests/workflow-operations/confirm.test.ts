@@ -153,3 +153,65 @@ test("pages that share a site or a company are looked up once", async () => {
     "site:https://alias.example",
   ]);
 });
+
+test("a page printing several numbers names no company", async () => {
+  const page = (id: number) => ({
+    id,
+    kind: "page",
+    source: "search1",
+    url: `https://site${id}.example/page`,
+    observed: now,
+  });
+  const company = (document: number, number: string) => ({
+    document,
+    number,
+    name: "Page",
+    basis: "number on page",
+    sic: "",
+    status: "",
+    region: "",
+  });
+  const catalog = createOperationCatalog({
+    ingest: {
+      documents: () => [page(1), page(2)],
+      companies: () => [
+        company(1, "01111111"),
+        company(1, "02222222"),
+        company(2, "03333333"),
+      ],
+      site: (url: string) => new URL(url).hostname,
+    } as never,
+  });
+  const market = await catalog.get("define-market@1")!.run(context, {
+    config: {
+      name: "M",
+      question: "Which companies?",
+      jurisdiction: "GB",
+      industries: ["70229"],
+    },
+    inputs: {},
+  });
+  if (market.type !== "emit") throw Error("No market");
+  const result = await catalog.get("companies-from-sources@1")!.run(context, {
+    config: {},
+    inputs: {
+      run: {
+        run: 1,
+        version: 1,
+        status: "complete",
+        market: market.value,
+        coverage: [],
+      } as never,
+    },
+  });
+  if (result.type !== "emit") throw Error("No companies");
+  expect(result.value).toMatchObject({
+    listings: [
+      { document: 2, row: { registration_number: "03333333" } },
+      {
+        document: 1,
+        row: { company_name: "site1.example", registration_number: "" },
+      },
+    ],
+  });
+});
