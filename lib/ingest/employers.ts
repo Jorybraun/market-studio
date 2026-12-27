@@ -54,7 +54,7 @@ const contains = (text: string, phrase: string) =>
 const role =
   /\b(?:(?:senior|junior|lead|principal|staff|graduate) )?(?:forward deployed|solutions?|deployment|implementation|applied ai|software|security|devops|data|sales) (?:engineer|architect|developer)\b/g;
 const city =
-  /\b(?:london|edinburgh|manchester|bristol|birmingham|leeds|glasgow|cardiff|belfast)\b/g;
+  /\b(?:london|cambridge|oxford|edinburgh|manchester|bristol|birmingham|leeds|glasgow|cardiff|belfast)\b/g;
 const uk =
   /\b(?:uk|gb|united kingdom|england|scotland|wales|northern ireland)\b/i;
 const agency =
@@ -152,6 +152,11 @@ export function assessVacancy(
   const places = normalize(scope)
     .replace(role, " ")
     .split(/\bor\b|\//)
+    .flatMap((part) => {
+      // Keep regions attached unless the comma separates named cities.
+      const names = part.split(",").filter((name) => name.trim());
+      return names.every((name) => name.match(city)) ? names : [part];
+    })
     .map((part) =>
       tokens(part)
         .split(" ")

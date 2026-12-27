@@ -116,6 +116,13 @@ it("screens the same posting against saved segment, ICP and exclusions", () => {
   expect(screen(alternatives, { location: "Bristol, GB" }).decision).toBe(
     "hold",
   );
+  for (const location of ["London, GB", "Manchester, GB", "Cambridge, GB"])
+    expect(
+      screen(
+        { segment: "London, Manchester or Cambridge FDEs" },
+        { title: "FDE", location },
+      ).decision,
+    ).toBe("investigate");
   const senior = { segment: "London employers hiring Senior FDEs" };
   expect(
     screen(senior, { title: "Senior FDE", location: "London, GB" }).decision,
