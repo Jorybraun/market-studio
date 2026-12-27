@@ -149,27 +149,32 @@ export function assessVacancy(
     /["“]([^"”]+)["”]/g,
     (_, title: string) => normalize(title).match(city)?.join(" or ") ?? " ",
   );
+  const placeName = (part: string) =>
+    tokens(part)
+      .split(" ")
+      .filter(
+        (word) =>
+          word &&
+          !generic.has(stem(word)) &&
+          !/^(?:software|in|for|a|an|the|and|based|with|at|either)$/.test(word),
+      )
+      .join(" ");
   const places = normalize(scope)
     .replace(role, " ")
     .split(/\bor\b|\//)
     .flatMap((part) => {
-      // Keep regions attached unless the comma separates named cities.
-      const names = part.split(",").filter((name) => name.trim());
-      return names.every((name) => name.match(city)) ? names : [part];
+      // Only bare city names form a comma list. Keep districts and regions scoped.
+      const names = part.split(",").map(placeName).filter(Boolean);
+      if (names.every((name) => name.match(city)?.[0] === name)) return names;
+      return [
+        names
+          .filter(
+            (name, i) =>
+              !names.slice(0, i).some((parent) => contains(parent, name)),
+          )
+          .join(" "),
+      ];
     })
-    .map((part) =>
-      tokens(part)
-        .split(" ")
-        .filter(
-          (word) =>
-            word &&
-            !generic.has(stem(word)) &&
-            !/^(?:software|in|for|a|an|the|and|based|with|at|of|either)$/.test(
-              word,
-            ),
-        )
-        .join(" "),
-    )
     .filter(Boolean);
   const icpCities = normalize(t.icp).match(city) ?? [];
   for (const cities of [places, icpCities]) {

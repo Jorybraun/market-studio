@@ -172,6 +172,13 @@ it("checks the city even inside a quoted title or a broader region", () => {
       { title: "London FDE", location: "London, GB" },
     ).decision,
   ).toBe("investigate");
+  const district = { segment: "City of London, London FDEs" };
+  expect(
+    screen(district, { location: "Westminster, London, GB" }).decision,
+  ).toBe("hold");
+  expect(screen(district, { location: "City of London, GB" }).decision).toBe(
+    "investigate",
+  );
   const regional = { segment: "London, England FDEs" };
   expect(screen(regional, { location: "Bristol, England" }).decision).toBe(
     "hold",
