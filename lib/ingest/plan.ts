@@ -47,15 +47,47 @@ const phrase = z
   .min(3)
   .max(120)
   .refine((v) => keywords(v).length > 0, "Use a more specific clue");
-const search = z.strictObject({
-  id,
-  kind: z.literal("search"),
-  queries: z.array(z.string().trim().min(3).max(200)).max(8),
-  results: z.int().min(1).max(10),
-  read: z.int().min(0).max(40),
-  exclude: z.array(z.string().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/)).max(30),
-  account: z.boolean(),
-});
+const term = phrase
+  .max(99)
+  .regex(/^(?!.*https?:\/\/).+$/i, "Use search terms, not URLs");
+export const searchAgent = z
+  .strictObject({
+    name,
+    objective: term,
+    supporting: term,
+    contrary: term,
+  })
+  .refine(
+    (a) => a.supporting.toLowerCase() !== a.contrary.toLowerCase(),
+    "Use different supporting and contrary terms",
+  );
+export type SearchAgent = z.infer<typeof searchAgent>;
+
+export function agentQueries(agent: SearchAgent) {
+  return [agent.supporting, agent.contrary].map((terms) =>
+    [agent.objective.trim(), terms.trim()].join(" ").trim(),
+  );
+}
+
+const search = z
+  .strictObject({
+    id,
+    kind: z.literal("search"),
+    agent: searchAgent.optional(),
+    queries: z.array(z.string().trim().min(3).max(200)).max(8),
+    results: z.int().min(1).max(10),
+    read: z.int().min(0).max(40),
+    exclude: z.array(z.string().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/)).max(30),
+    account: z.boolean(),
+  })
+  .refine(
+    (s) =>
+      !s.agent ||
+      (!s.account &&
+        s.queries.length === 2 &&
+        agentQueries(s.agent).every((query, i) => query === s.queries[i])),
+    "Review the search agent’s exact queries before saving",
+  );
 const monid = z.strictObject({
   id,
   kind: z.literal("monid"),
