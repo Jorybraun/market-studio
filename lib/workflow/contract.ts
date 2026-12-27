@@ -141,6 +141,10 @@ export type Operation = {
   grants: readonly string[];
   // The grants this config uses, when they depend on it. A subset of `grants`.
   needs?(config: unknown): readonly string[];
+  // The version of what this config uses, such as a model. Each run pins it.
+  pin?(config: unknown): string;
+  // Why this config cannot run on this server, if it cannot.
+  unready?(config: unknown): string | undefined;
   run(
     context: OperationContext,
     call: {

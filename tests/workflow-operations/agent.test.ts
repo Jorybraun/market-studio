@@ -151,6 +151,60 @@ it("refuses values without evidence, other tools and other sites", async () => {
   expect(run.readPage).not.toHaveBeenCalled();
 });
 
+it("sends an answer with nothing supported to unanswered", async () => {
+  const run = setup([{ action: "answer", output: "lead", value: {} }]);
+  expect(await run.studio.emit("agent", {}, config)).toMatchObject({
+    port: "unanswered",
+    value: { reason: "Found no supported value" },
+  });
+});
+
+it("reports a model that is not connected before a run", () => {
+  const agent = setup([]).catalog.get("agent@1")!;
+  expect(agent.unready!(config)).toBeUndefined();
+  expect(agent.unready!({ ...config, model: "other/model" })).toBe(
+    "the model other/model is not connected",
+  );
+  expect(agent.pin!(config)).not.toBe(
+    agent.pin!({ ...config, model: "other/model" }),
+  );
+});
+
+it("says how many companies a capped search matched", async () => {
+  const studio = harness(
+    createOperationCatalog({
+      searchRegister: async () => ({
+        rows: [
+          {
+            company_name: "Alder",
+            registration_number: "1",
+            jurisdiction: "GB",
+            status: "active",
+            industry_code: "70229",
+            region: "Leeds",
+            source_ref: "https://register.example/1",
+            observed_at: "2026-06-01T00:00:00.000Z",
+          },
+        ],
+        original: [],
+        total: 340,
+        params: "",
+        attempt: 1,
+      }),
+    }),
+  );
+  const result = await studio.emit(
+    "tool",
+    {},
+    {
+      tool: "search-companies-house",
+      settings: [{ name: "industry", value: "70229" }],
+    },
+  );
+  expect(result.value.total).toBe(340);
+  expect(result.summary).toContain("1 of 340 documents");
+});
+
 it("stops before a call that could pass the spending limit", async () => {
   // An unreported cost counts as the most the call could have cost.
   const run = setup([{}, {}, {}, {}], { cost: null, worst: 4000 });
@@ -200,6 +254,10 @@ it("runs a tool with a value from its input", async () => {
   expect(await run("broken.example")).toMatchObject({
     port: "nothing",
     value: { problem: "Page unavailable" },
+  });
+  expect(await run("no such site")).toMatchObject({
+    port: "nothing",
+    value: { problem: expect.stringContaining("url") },
   });
   expect(readPage).toHaveBeenCalledTimes(2);
 });

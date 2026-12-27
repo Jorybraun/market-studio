@@ -232,6 +232,8 @@ export const documents = z.strictObject({
   tool: z.string(),
   request: z.record(z.string(), z.string()),
   documents: z.array(document).max(100),
+  // How many matches the source reported, or null when it does not say.
+  total: z.int().nonnegative().nullable(),
   // Why the source could not be read, or null.
   problem: z.string().max(300).nullable(),
 });

@@ -13,6 +13,8 @@ import { typeSchema } from "./types";
 import type { Documents, PortType, SourceDocument } from "./values";
 
 type Request = Record<string, string>;
+// `total` is how many matches the source reported, which can be more.
+type Found = { documents: SourceDocument[]; total: number | null };
 export type Tool = {
   id: string;
   title: string;
@@ -21,7 +23,7 @@ export type Tool = {
   args: z.ZodType<Request>;
   // Whether a test of the site applies, and to which address.
   site?: (args: Request) => string;
-  read(args: Request, signal: AbortSignal): Promise<SourceDocument[]>;
+  read(args: Request, signal: AbortSignal): Promise<Found>;
 };
 
 const maxText = 40_000;
@@ -41,21 +43,24 @@ export const installedTools = (dependencies: OperationDependencies): Tool[] => [
         url,
         signal,
       );
-      return [
-        {
-          source: new URL(page.url).hostname,
-          url: page.url,
-          observedAt: new Date().toISOString(),
-          text: page.text.slice(0, maxText),
-        },
-      ];
+      return {
+        documents: [
+          {
+            source: new URL(page.url).hostname,
+            url: page.url,
+            observedAt: new Date().toISOString(),
+            text: page.text.slice(0, maxText),
+          },
+        ],
+        total: null,
+      };
     },
   },
   {
     id: "search-companies-house",
     title: "Search Companies House",
     description:
-      "Find up to 20 active UK companies by SIC industry code, and optionally by region.",
+      "Find up to 20 active UK companies by SIC industry code, and optionally by region. total is how many matched.",
     grant: "companies-house.read",
     args: z.strictObject({
       industry: z
@@ -68,7 +73,7 @@ export const installedTools = (dependencies: OperationDependencies): Tool[] => [
         dependencies.searchRegister,
         "Companies House company search",
       );
-      const { rows } = await search(
+      const { rows, total } = await search(
         legacyMarket({
           name: "Tool search",
           question: "Tool search",
@@ -87,7 +92,7 @@ export const installedTools = (dependencies: OperationDependencies): Tool[] => [
         true,
         () => !signal.aborted,
       );
-      return rows.map((row) => ({
+      const documents = rows.map((row) => ({
         source: "Companies House",
         url: row.source_ref || null,
         observedAt: row.observed_at,
@@ -99,6 +104,7 @@ export const installedTools = (dependencies: OperationDependencies): Tool[] => [
           "Address: " + row.region,
         ].join("\n"),
       }));
+      return { documents, total };
     },
   },
 ];
@@ -121,7 +127,7 @@ export async function readWith(
       input: { tool: tool.id, args: request },
     },
     async (signal): Promise<EffectResult<Json>> => {
-      let found: SourceDocument[] = [];
+      let found: Found = { documents: [], total: null };
       let problem: string | null = null;
       try {
         found = await tool.read(args, signal);
@@ -132,9 +138,9 @@ export async function readWith(
         ).slice(0, 300);
       }
       return {
-        value: toJson({ tool: tool.id, request, documents: found, problem }),
+        value: toJson({ tool: tool.id, request, ...found, problem }),
         costMicros: 0,
-        receipt: { tool: tool.id, documents: found.length, problem },
+        receipt: { tool: tool.id, documents: found.documents.length, problem },
       };
     },
   )) as unknown as Documents;
@@ -144,6 +150,11 @@ export const invalidArgs = (error: z.ZodError) => {
   const [{ path, message }] = error.issues;
   return (path.join(".") || "arguments") + ": " + message;
 };
+
+const count = ({ documents, total }: Documents) =>
+  total !== null && total > documents.length
+    ? `${documents.length} of ${total} documents`
+    : documents.length + " documents";
 
 // Fills "{lead.website}" from an input. Undefined when that value is unknown.
 function fill(template: string, input: Record<string, Json>) {
@@ -223,28 +234,34 @@ export function toolOperations(dependencies: OperationDependencies) {
           const settings = config.settings
             .filter((s) => s.value.trim())
             .map((s) => [s.name, fill(s.value, input)] as const);
+          const nothing = (problem: string) => ({
+            port: "nothing" as const,
+            value: {
+              tool: tool.id,
+              request: {},
+              documents: [],
+              total: null,
+              problem,
+            },
+            summary: `${tool.title}: ${problem}`,
+          });
           const unknown = settings.find(([, value]) => value === undefined);
-          if (unknown)
-            return {
-              port: "nothing" as const,
-              value: {
-                tool: tool.id,
-                request: {},
-                documents: [],
-                problem: `The value for ${unknown[0]} is unknown`,
-              },
-              summary: `${tool.title}: ${unknown[0]} is unknown`,
-            };
+          if (unknown) return nothing(`The value for ${unknown[0]} is unknown`);
           const args = tool.args.safeParse(Object.fromEntries(settings));
-          if (!args.success)
-            throw Error(`${tool.title}: ${invalidArgs(args.error)}`);
+          if (!args.success) {
+            const problem = invalidArgs(args.error);
+            // Bad data is an outcome. A bad setting is a mistake to fix.
+            if (config.settings.some((s) => s.value.includes("{")))
+              return nothing(problem.slice(0, 300));
+            throw Error(`${tool.title}: ${problem}`);
+          }
           const value = await readWith(context, "read", tool, args.data);
           return {
             port: value.documents.length
               ? ("found" as const)
               : ("nothing" as const),
             value,
-            summary: `${tool.title}: ${value.problem ?? value.documents.length + " documents"}`,
+            summary: `${tool.title}: ${value.problem ?? count(value)}`,
           };
         },
       },
