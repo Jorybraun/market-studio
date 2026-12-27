@@ -53,8 +53,10 @@ export function resolveListings(
     const seen = instant.safeParse(row.observed_at);
     if (
       seen.success &&
-      // A register read happens during the run. A supplied date cannot.
-      (basis === "register" || Date.parse(seen.data) <= Date.parse(asOf))
+      // Register reads and saved pages happen during the run. A supplied date cannot.
+      (basis === "register" ||
+        listing.document !== null ||
+        Date.parse(seen.data) <= Date.parse(asOf))
     )
       return [sourceCompany(listing, index)];
     invalid.push({

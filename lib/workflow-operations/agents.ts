@@ -384,7 +384,11 @@ export function agentOperations(dependencies: OperationDependencies) {
         ]);
         const claim = { ...target, id, kind, reader, verifier };
         const call = journaled(context, "read:" + id, model);
-        const fact = await readFact(researchInput(company, claim), call.model);
+        const fact = {
+          ...(await readFact(researchInput(company, claim), call.model)),
+          // The run's fixed time, so a replay gives the same result.
+          createdAt: context.asOf,
+        };
         call.check();
         claims.push({
           ...claim,
@@ -446,11 +450,14 @@ export function agentOperations(dependencies: OperationDependencies) {
           "verify:" + claim.id,
           researchModel(claim.verifier),
         );
-        const check = await verifyFact(
-          researchInput(company, claim),
-          claim.fact as unknown as FactObservation,
-          call.model,
-        );
+        const check = {
+          ...(await verifyFact(
+            researchInput(company, claim),
+            claim.fact as unknown as FactObservation,
+            call.model,
+          )),
+          checkedAt: context.asOf,
+        };
         call.check();
         claims.push({ ...claim, status: check.verdict, check: toJson(check) });
       }
