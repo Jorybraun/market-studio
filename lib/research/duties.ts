@@ -30,7 +30,7 @@ const duties = [
 const negative =
   /\b(?:never|no|not|without|won['’]t|don['’]t|doesn['’]t|isn['’]t|cannot|can['’]t|rather than|instead of)\b/i;
 const weak =
-  /\b(?:experience (?:in|with|of)|years? of|ability to|nice to have|a plus|optional|ideally|might|may|could|comfortable|familiarity with|previously|preferably|passion for|skills? in|looking for|other teams?|our customers (?:can|use)|we (?:build|work|write|develop|own|ship))\b/i;
+  /\b(?:experience|years? of|ability to|nice to have|a plus|optional|ideally|might|may|could|comfortable|familiarity with|previously|preferably|passion for|skills? in|looking for|other teams?|our customers (?:can|use)|we (?:build|work|write|develop|own|ship))\b/i;
 const policy =
   /\b(?:no (?:recruitment |recruiting |staffing )?agencies|unsolicited (?:cvs?|resumes?|résumés?|applications?|submissions?)|(?:agency|agencies).{0,100}(?:submissions|resumes|cvs|fees?|reliance|reduce|not accept|not consider|only|permission|terms)|(?:reduc\w*|not accept|won['’]t accept|do not work with|no fees?|reliance|unsolicited|approved|preferred suppliers?).{0,90}(?:agencies|agency|recruiters?)|unsolicited.{0,150}(?:fees?|payment))\b/i;
 const scope =
@@ -75,9 +75,9 @@ const verifier: ResearchModel = {
     const passage: Passage = claim.passage;
     const text = passage.excerpt;
     const duty = claim.value.duties[0];
-    const risk = negative.test(text);
+    const risk = negative.test(text.split(/[,;] (?:then|but|not just)\b/i)[0]);
     const task = [
-      /(?:with|alongside|close to|join|interview|meet|embedded|customer meetings).{0,75}(?:customers?|clients?|users|people who use)|(?:customers?|clients?).{0,35}(?:teams?|leadership|meetings|alongside)/i,
+      /\b(?:(?:work(?:ing)?|partner|collaborate|sit(?:ting)?|interact|talk|embed(?:ded)?) (?:closely |directly |alongside )?(?:with |alongside )|meet |interview |stay close to |join )(?:(?:our|the|your|\S+['’]s|most|strategic|enterprise|end|technical|key) ){0,5}(?:customers?|clients?|users|people who use)\b(?![- ](?:facing|environment|systems|landscape|data))/i,
       /\b(?:writ(?:e|es|ing)|build(?:ing)?|develop(?:ing)?|implement(?:ing)?|modify|change|adapt|refactor|maintain|ship(?:ping)?)\b.{0,60}\b(?:code(?! review)|software|integrations?|connectors?|apis?|services|applications?|features|python|typescript|data pipelines|interfaces?|AI models)\b/i,
       /\b(?:own|responsible|end[- ]to[- ]end|operate|run(?:ning)?|maintain|support|on[- ]call|monitor|lead deployments)\b.{0,160}\b(?:production|in prod|live|launch|go-live|in service)\b|\bproduction\b.{0,60}\bown it\b/i,
     ][duties.findIndex((d) => d.label === duty)];
@@ -90,11 +90,14 @@ const verifier: ResearchModel = {
         .at(-1) ?? "";
     const ambiguous =
       weak.test(text) ||
+      /\?|directly or through|(?:customers?|clients?)['’]s (?:IT landscape|systems|data)|\b(?:company|lab|organisation|platform|product|startup) (?:that |is )?(?:build|develop|ship|operat|serv)|\b(?:our team|our engineers|a change in|the team|other engineers)\b/i.test(
+        text,
+      ) ||
       !task?.test(text) ||
       /\b(?:nice to have|qualifications|requirements|experience|skills|you might be a fit if you)[: ]*$/i.test(
         prefix,
       );
-    if (risk && task?.test(text))
+    if (risk && !ambiguous)
       return JSON.stringify({
         verdict: "contradicted",
         reason: "negation",
@@ -162,6 +165,8 @@ type Receipt = {
   url: string;
   hash: string | null;
   observed: string;
+  coverage: "complete";
+  issue: null;
 };
 export async function screenBoard(
   board: Board,

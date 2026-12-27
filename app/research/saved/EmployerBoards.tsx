@@ -405,7 +405,7 @@ function Packet({
   );
 }
 
-export default function EmployerBoards() {
+export default function EmployerBoards({ plan }: { plan?: number }) {
   const [items, setItems] = useState<BoardIndex>([]);
   const [data, setData] = useState<BoardPacket>();
   const [role, setRole] = useState("");
@@ -477,7 +477,11 @@ export default function EmployerBoards() {
           <Layers size={18} />
           <a href="/research">Research</a> / Employer boards
         </div>
-        <a href="/ingest">Workspace</a>
+        {plan ? (
+          <a href={"/ingest?plan=" + plan}>Return to workflow</a>
+        ) : (
+          <a href="/ingest">Workspace</a>
+        )}
       </header>
       <div className={styles.shell}>
         <small>PIPEY / UK · FORWARD DEPLOYED ENGINEERING</small>

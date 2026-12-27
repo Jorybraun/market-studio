@@ -298,7 +298,10 @@ export class BoardStore {
         id: number;
         at: string;
         entry: string;
-      }>("select id,at,entry from board_reviews where poll=? order by id", receipt.id)
+      }>(
+        "select id,at,entry from board_reviews where poll=? order by id",
+        receipt.id,
+      )
       .map(
         ({ id, at, entry }): Review => ({
           ...review.parse(JSON.parse(entry)),
