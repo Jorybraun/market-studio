@@ -290,14 +290,21 @@ function hiringScope(goal: string) {
     !keywords(match[2]).length
   )
     return;
-  const segment = match[1].replace(/\brecruiting\b/i, "hiring");
+  const terms =
+    /\b(?:permanent|temporary|contract|full[- ]time|part[- ]time|fixed[- ]term)\b/gi;
+  const employment = match[1].match(terms) ?? [];
+  const segment = match[1]
+    .replace(/\brecruiting\b/i, "hiring")
+    .replace(terms, "")
+    .replace(/\s+/g, " ")
+    .trim();
   const duty = match[2].trim();
   const parts = duty.split(/\s*(?:[,;]\s*(?:and\s+)?|\s+and\s+)/i);
   const clues =
     parts.length <= 4 && parts.every((p) => p.length >= 3 && keywords(p).length)
       ? parts
       : [duty];
-  return { segment, duty, clues };
+  return { segment, duty, clues, icp: [...employment, duty].join(" and ") };
 }
 
 function rules(goal: string) {
@@ -993,7 +1000,7 @@ export async function converse(
         : "Compare firms already using " + draft.brief.against[0],
       rationale:
         "Test the described work against the alternative before assuming a need.",
-      icp: hiring?.duty ?? message.replace(searchRequest, "").slice(0, 240),
+      icp: hiring?.icp ?? message.replace(searchRequest, "").slice(0, 240),
       buyer: "Unknown · check who owns this workflow",
       approver: "Unknown · verify who controls the budget",
       trigger: "New or updated page describing " + draft.brief.clues[0],

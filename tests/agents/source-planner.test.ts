@@ -710,14 +710,25 @@ test("goal builds bounded public sources, counterqueries and a packet question w
   expect(draft).not.toHaveProperty("allowed");
 });
 
-test.each([undefined, "pipey" as const, "multiple duties"] as const)(
+test.each([
+  [undefined, "forward deployed engineers to ship customer integrations"],
+  ["pipey", "forward deployed engineers to ship customer integrations"],
+  [
+    "multiple duties",
+    "forward deployed engineers who own deployment and ship customer integrations",
+  ],
+  [
+    "permanent",
+    "permanent forward deployed engineers to ship customer integrations",
+  ],
+] as const)(
   "hiring draft %s screens duties, not internal review questions, on a fixed posting",
-  async (mode) => {
+  async (mode, role) => {
     const preset = mode === "pipey" ? mode : undefined;
     const message =
-      mode === "multiple duties"
-        ? "Find London employers recruiting forward deployed engineers who own deployment and ship customer integrations"
-        : "Find London employers hiring forward deployed engineers to ship customer integrations";
+      "Find London employers " +
+      (mode === "multiple duties" ? "recruiting " : "hiring ") +
+      role;
     const { draft } = await converse({
       fresh: true,
       canvas: "{}",
@@ -752,17 +763,21 @@ test.each([undefined, "pipey" as const, "multiple duties"] as const)(
       )[0];
     const text =
       "Work with customers, write production code and own deployment. Ship customer integrations.";
-    const original = posting(text);
+    const original = posting(text + " Permanent position.");
     const screen = (job = original, brief = draft.brief) =>
       assessVacancy(brief, job, date, "complete", Date.parse(date));
     expect(screen()).toMatchObject({
       decision: "investigate",
       excerpt: expect.stringContaining(
-        mode ? "own deployment" : "Ship customer integrations",
+        preset || mode === "multiple duties"
+          ? "own deployment"
+          : "Ship customer integrations",
       ),
     });
     expect(screen(posting("Deliver demos.")).decision).toBe("hold");
-    if (mode)
+    if (mode === "permanent")
+      expect(screen(posting(text)).decision).toBe("hold");
+    if (preset || mode === "multiple duties")
       expect(
         screen(
           posting(
@@ -770,7 +785,7 @@ test.each([undefined, "pipey" as const, "multiple duties"] as const)(
           ),
         ).decision,
       ).toBe("hold");
-    else
+    if (!mode)
       expect(screen(posting(text + " Role filled."))).toMatchObject({
         decision: "hold",
         reason: "Contrary clue: role filled",
