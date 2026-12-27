@@ -71,6 +71,35 @@ const digest = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export const stopId = (account: string) => "template-stop:" + account;
 
+export function hasOtherThread(
+  ingest: Ingest,
+  latest: Map<string, Evidence>,
+  number: string,
+  template: string,
+  reference?: string,
+) {
+  if (
+    [...latest.values()].some(
+      (row) =>
+        row.reference !== reference &&
+        row.template === template &&
+        row.number === number,
+    )
+  )
+    return true;
+  // Until its first observation, a manual send exists only in the inspector.
+  const sends = ingest.s.many<{ reference: string }>(
+    `select payload ->> '$.reference' as reference from registry_entries
+     where kind glob 'approach:*' and payload ->> '$.action' = 'recordSent'
+       and payload ->> '$.template' = ? and payload ->> '$.number' = ?`,
+    template,
+    number,
+  );
+  return sends.some(
+    (send) => send.reference !== reference && !latest.has(send.reference),
+  );
+}
+
 function record(
   ingest: Ingest,
   version: number,
@@ -107,12 +136,7 @@ function record(
       (prior.sent !== cmd.sent || (!stop && cmd.observed < prior.observed))) ||
     (!stop &&
       !suppressed &&
-      [...latest.values()].some(
-        (row) =>
-          row !== prior &&
-          row.template === cmd.template &&
-          row.account === account,
-      ))
+      hasOtherThread(ingest, latest, cmd.number, cmd.template, cmd.reference))
   )
     throw Error("Check the latest observation for this account and template.");
   if (correcting && !cmd.correction)

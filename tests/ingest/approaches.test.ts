@@ -238,6 +238,44 @@ it("allows a late record of an approved send before expiry, not a new send after
   expect(learn().attempts).toBe(1);
 });
 
+it("reserves a company and template for a logged send before its first reply", () => {
+  const { call, ingest, version, learn } = setup();
+  const first = call({ action: "approve", previous: call(draft).id, number });
+  const template = first.draft!.template!;
+  const other = { employer: "Contoso" };
+  const second = call(
+    {
+      action: "approve",
+      previous: call({ ...draft, template }, other).id,
+      number,
+    },
+    other,
+  );
+  const sent = call({ ...send, previous: first.id });
+  expect(() => call({ ...send, previous: second.id }, other)).toThrow(
+    /existing thread/,
+  );
+  const edited = call({ ...draft, template, previous: second.id }, other);
+  expect(() =>
+    call({ action: "approve", previous: edited.id, number }, other),
+  ).toThrow(/thread/);
+  expect(() =>
+    templateLearning(ingest, version, {
+      action: "record",
+      number,
+      template,
+      reference: "other",
+      manual: true,
+      sent: today,
+      observed: today,
+      outcome: "example",
+    }),
+  ).toThrow(/latest observation/);
+  expect(learn().attempts).toBe(0);
+  call({ ...observe, previous: sent.id });
+  expect(learn().attempts).toBe(1);
+});
+
 it("keeps fixture approvals, sends and replies entirely outside learning", () => {
   const { call, learn } = setup(true);
   const saved = call(draft);

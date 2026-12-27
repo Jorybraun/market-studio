@@ -9,6 +9,7 @@ import { latestThreads } from "./template-outcomes";
 import {
   applyTemplate,
   companyNumber,
+  hasOtherThread,
   manualOutcome,
   stopId,
   templateCopy,
@@ -138,8 +139,12 @@ export function employerApproach(ingest: Ingest, request: Request) {
     const suppressed = (number?: string) =>
       !!number && !!read(s, stopId(gbAccountId(number)!));
     const alreadyRecorded = (number: string, template: string | null) =>
-      [...latestThreads(learning?.evidence ?? []).values()].some(
-        (row) => row.number === number && row.template === template,
+      !!template &&
+      hasOtherThread(
+        ingest,
+        latestThreads(learning?.evidence ?? []),
+        number,
+        template,
       );
     const restricted =
       !fixture &&
@@ -199,7 +204,7 @@ export function employerApproach(ingest: Ingest, request: Request) {
             }
             if (alreadyRecorded(cmd.number, draft.template))
               throw Error(
-                "This company already has an outcome for this template. Review its thread first.",
+                "This company already has a thread for this template. Review its send or outcome first.",
               );
             draft.number = cmd.number;
           }
@@ -209,7 +214,7 @@ export function employerApproach(ingest: Ingest, request: Request) {
           if (!draft?.approved) throw Error("Approve this exact draft first.");
           if (draft.number && alreadyRecorded(draft.number, draft.template))
             throw Error(
-              "Review the existing outcome for this company and template.",
+              "Review the existing thread for this company and template.",
             );
           if (cmd.sent < draft.approved.slice(0, 10) || cmd.sent > today)
             throw Error(
