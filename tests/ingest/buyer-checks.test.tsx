@@ -5,6 +5,8 @@ import { initialPlan } from "../../lib/ingest/plan";
 import type { SavedEmployer } from "../../lib/research/buyer-checks";
 
 const result: SavedEmployer = {
+  mode: "saved",
+  origin: "fixture",
   version: 9,
   revision: 1,
   url: "https://example.test/opening",

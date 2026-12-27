@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { api } from "../../client";
 import { BuyerChecks } from "./BuyerChecks";
+import { boardDecision } from "../../../lib/research/buyer-checks";
 import type { BoardIndex, BoardPacket } from "../../../lib/ingest/board-store";
 import type { Posting } from "../../../lib/ingest/boards";
 import type { Passage } from "../../../lib/research/facts";
@@ -223,7 +224,10 @@ function Packet({
   const post = records.get(check?.id);
   const key = receipt.account;
   const events = receipt.coverage === "complete" ? (packet?.events ?? []) : [];
-  const decision = hold ? "hold" : check?.decision;
+  const review = data.lastReviews.find((r) => r.role === check?.id);
+  const decision = hold
+    ? "hold"
+    : boardDecision(check?.decision, review, receipt.hash);
   const source = { account: key, poll: basis?.id ?? 0 };
   const controls = (
     <div className="site-queue">
@@ -335,6 +339,9 @@ function Packet({
                     <Original {...source} role={p.role} quote={p.quote} />
                   </div>
                 ))}
+                {decision !== check.decision && (
+                  <small>Original recommendation · {check.decision}</small>
+                )}
                 <BuyerChecks data={data} post={post} check={check} />
                 {check.reporting && (
                   <Original
@@ -388,7 +395,7 @@ function Packet({
               <Review
                 data={data}
                 role={post.id}
-                decision={decision}
+                decision={decision ?? "hold"}
                 onSaved={onSaved}
               />
             </div>

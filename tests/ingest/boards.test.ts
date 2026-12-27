@@ -10,7 +10,7 @@ import {
   type Board,
 } from "../../lib/registry/employers";
 import { Store } from "../../lib/store";
-import { boardChecks } from "../../lib/research/buyer-checks";
+import { boardChecks, boardDecision } from "../../lib/research/buyer-checks";
 
 const board: Board = {
   employer: "Example",
@@ -166,6 +166,9 @@ it("replays reviews once and invalidates the old basis when agency evidence chan
     prior: { poll: first.id },
     next: expect.stringMatching(/Stop on every channel/),
   });
+  expect(boardDecision("investigate", checks().prior, changed.hash)).toBe(
+    "hold",
+  );
   expect(checks(first.id).next).toMatch(/current, complete/);
   expect(store.review({ ...input, previous: 1 }).status).toBe(409);
   expect(store.open(key).reviews).toHaveLength(0);
@@ -193,6 +196,9 @@ it("keeps human stops across reads but never applies them to another role", asyn
   const data = store.open(key);
   const [a, b] = data.packet!.screen.roles.map((r) => boardChecks(data, r));
   expect(a.next).toMatch(/Rejected/);
+  expect(boardDecision("investigate", a.prior, data.receipt.hash)).toBe(
+    "reject",
+  );
   expect(b.prior).toBeUndefined();
   expect(b.next).toMatch(/owns this hire/);
 });

@@ -19,8 +19,10 @@ export function BuyerChecks(props: Props) {
   const board = !workflow && boardChecks(props.data, props.check);
   const notes = workflow
     ? props.result.kind === "posting" &&
+      props.result.origin === "live" &&
       researchFor(props.result.url, props.result.observed)
-    : props.data.basis &&
+    : !props.data.hold &&
+      props.data.basis &&
       researchFor(props.post.url, props.data.basis.observed);
   const next = workflow
     ? props.result.decision === "exclude"
@@ -62,24 +64,32 @@ export function BuyerChecks(props: Props) {
           </>
         )}
         {notes && notes.refusal
-          ? "Prior agency refusal. Stop unless this vacancy is explicitly opened to agencies."
+          ? "Stop all channels unless this vacancy is explicitly opened to agencies."
           : "No current agency permission verified for this hire."}
       </p>
-      {notes &&
-        notes.citations.map((c) => (
-          <small key={c.url}>
-            <a href={c.url} target="_blank" rel="noreferrer">
-              {c.label} ↗
-            </a>
-            {" · "}
-            {c.context}
-          </small>
-        ))}
+      {notes && (
+        <>
+          <p>{notes.summary}</p>
+          <details>
+            <summary>
+              Separate research · 27 Dec 2026 · {notes.citations.length} sources
+            </summary>
+            {notes.citations.map((c) => (
+              <p key={c.url}>
+                <a href={c.url} target="_blank" rel="noreferrer">
+                  {c.label} ↗
+                </a>
+                {" · "}
+                {c.context}
+                {c.observed && <small>Read {c.observed}</small>}
+              </p>
+            ))}
+          </details>
+        </>
+      )}
       <p>
         <b>Next check · </b>
-        {notes && notes.refusal
-          ? "Require an explicit exception for this search. No channel bypass."
-          : next}
+        {next}
       </p>
       <details>
         <summary>No outbound proposal · channel unverified</summary>

@@ -8,6 +8,7 @@ import {
   type Board,
 } from "../registry/employers";
 import { screenBoard, type Screening } from "../research/duties";
+import { boardDecision } from "../research/buyer-checks";
 import {
   diffRoles,
   postings,
@@ -146,16 +147,20 @@ export class BoardStore {
           receipt &&
           top &&
           this.lastReviews(account, receipt.id).find((r) => r.role === top.id);
-        const restriction =
-          last && last.decision !== "investigate" ? last : null;
         const decision = issue
           ? "hold"
-          : (restriction?.decision ?? top?.decision);
+          : boardDecision(
+              top?.decision,
+              last ?? undefined,
+              receipt?.hash ?? null,
+            );
         const reason =
           issue ??
-          (restriction
-            ? "Human review · receipt #" + restriction.poll
-            : top?.reasons[0]);
+          (last && last.hash !== receipt?.hash
+            ? "Board evidence changed since review #" + last.poll
+            : last && last.decision !== "investigate"
+              ? "Human review · receipt #" + last.poll
+              : top?.reasons[0]);
         return {
           ...b,
           key: account,
