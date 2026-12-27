@@ -19,8 +19,11 @@ const define: Operation = {
   title: "Define market",
   description: "Industries, geography and exclusions",
   config: z.strictObject({ industries: z.array(z.string()) }),
-  inputs: {},
-  outputs: { market: { type: "Market", required: true } },
+  defaultConfig: { industries: [] },
+  ports: () => ({
+    inputs: {},
+    outputs: { market: { type: "Market", required: true } },
+  }),
   effect: "pure",
   grants: [],
   run,
