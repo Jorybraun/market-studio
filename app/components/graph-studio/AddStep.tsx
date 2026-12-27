@@ -15,11 +15,23 @@ import {
 
 export type Container = Exclude<GraphNode["kind"], "operation">;
 
-const fits = (g: GraphDefinition): Container[] => [
-  "subgraph",
-  ...(g.inputs.state ? (["loop"] as const) : []),
-  ...(g.inputs.item && g.outputs.result ? (["foreach"] as const) : []),
-];
+// The same rules the server applies to a loop or foreach body.
+export function fits({ inputs, outputs }: GraphDefinition): Container[] {
+  const { continue: next, complete, result } = outputs;
+  const routes = Object.keys(outputs).length;
+  const loop =
+    inputs.state &&
+    next?.type === inputs.state.type &&
+    !next.required &&
+    complete?.required === false &&
+    routes === 2;
+  const foreach = inputs.item && !inputs.items && result && routes === 1;
+  return [
+    "subgraph",
+    ...(loop ? (["loop"] as const) : []),
+    ...(foreach ? (["foreach"] as const) : []),
+  ];
+}
 const uses: Record<Container, string> = {
   subgraph: "Run once",
   loop: "Repeat",
