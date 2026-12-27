@@ -1,6 +1,7 @@
 "use client";
 import { ArrowRight, Plus, X } from "lucide-react";
 import type { z } from "zod";
+import industryNames from "../../../lib/sic.json";
 import type {
   GraphDefinition,
   GraphEdge,
@@ -73,6 +74,9 @@ function Field({
                 onChange={(e) => set(i, e.target.value)}
               />
             )}
+            {name === "industries" && typeof r === "string" && (
+              <small>{industryNames[r as keyof typeof industryNames]}</small>
+            )}
             <button
               className="gs-icon"
               aria-label={`Remove ${label.toLowerCase()} ${i + 1}`}
@@ -127,7 +131,8 @@ function Field({
         />
       ) : (schema.maxLength ?? 0) >= 400 ? (
         <textarea
-          rows={3}
+          rows={(schema.maxLength ?? 0) > 4000 ? 14 : 3}
+          spellCheck={(schema.maxLength ?? 0) <= 4000}
           value={String(value ?? "")}
           onChange={(e) => onChange(e.target.value)}
         />
@@ -351,6 +356,7 @@ export function Config({
   edit,
   onOpen,
   onSelect,
+  onExtractFunction,
 }: {
   definition: GraphDefinition;
   context: Context;
@@ -361,6 +367,7 @@ export function Config({
   edit: Edit;
   onOpen: (node: string) => void;
   onSelect: (selection: Selection) => void;
+  onExtractFunction: (node: GraphNode & { kind: "operation" }) => Promise<void>;
 }) {
   const node =
     selected?.type === "node"
@@ -399,6 +406,11 @@ export function Config({
   );
   const operation = operationOf(node, context);
   const body = bodyOf(node, context);
+  const resolved = node ? portsOf(node.id, definition, context.ports) : null;
+  const names = (ports: Record<string, { type: string }>) =>
+    Object.entries(ports)
+      .map(([name, port]) => `${words(name)} (${port.type})`)
+      .join(", ") || "Nothing";
   const types = [
     ...new Set([
       "campaign-request",
@@ -450,9 +462,50 @@ export function Config({
                 }
               />
             </label>
-            {node.kind === "operation" && operation && (
+            {node.kind === "operation" && operation && resolved && (
               <>
-                <p className="gs-note">{operation.description}</p>
+                <section
+                  className="gs-explain"
+                  aria-label="How this step works"
+                >
+                  <h4>How this step works</h4>
+                  <dl>
+                    <dt>Uses</dt>
+                    <dd>{names(resolved.inputs)}</dd>
+                    <dt>Does</dt>
+                    <dd>{operation.description}</dd>
+                    <dt>Returns</dt>
+                    <dd>{names(resolved.outputs)}</dd>
+                    <dt>Runs as</dt>
+                    <dd>
+                      {operation.effect === "model"
+                        ? "AI agent"
+                        : operation.effect === "read"
+                          ? "Built-in source connector"
+                          : operation.effect === "write"
+                            ? "External action"
+                            : "Built-in code"}
+                    </dd>
+                  </dl>
+                </section>
+                <section className="gs-explain" aria-label="Technical contract">
+                  <h4>Technical contract</h4>
+                  <dl>
+                    <dt>Operation</dt>
+                    <dd>
+                      {operation.id}@{operation.revision}
+                    </dd>
+                    <dt>Effect</dt>
+                    <dd>{operation.effect}</dd>
+                    <dt>Access</dt>
+                    <dd>
+                      {operation.grants.length
+                        ? operation.grants.join(", ")
+                        : "none"}
+                    </dd>
+                  </dl>
+                </section>
+                <h4>Settings</h4>
                 {Object.entries(operation.config.properties ?? {}).map(
                   ([name, schema]) => (
                     <Field
@@ -475,7 +528,19 @@ export function Config({
               </>
             )}
             {node.kind !== "operation" && (
-              <section>
+              <section className="gs-explain">
+                <h4>How this step works</h4>
+                <dl>
+                  <dt>Uses</dt>
+                  <dd>{resolved ? names(resolved.inputs) : "Unknown"}</dd>
+                  <dt>Does</dt>
+                  <dd>
+                    Runs every step inside {body?.name ?? node.body.graph} r
+                    {node.body.revision}.
+                  </dd>
+                  <dt>Returns</dt>
+                  <dd>{resolved ? names(resolved.outputs) : "Unknown"}</dd>
+                </dl>
                 <h4>Runs</h4>
                 <div className="gs-line">
                   <span>
@@ -643,6 +708,11 @@ export function Config({
         )}
         {operation && operation.grants.length > 0 && (
           <p className="gs-note">Needs access: {operation.grants.join(", ")}</p>
+        )}
+        {node?.kind === "operation" && node.operation === "custom-function" && (
+          <button onClick={() => void onExtractFunction(node)}>
+            Save as reusable function
+          </button>
         )}
         {node && (
           <button

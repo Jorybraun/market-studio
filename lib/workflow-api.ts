@@ -198,6 +198,7 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
       const result = await buildGraph(
         {
           goal: c.goal,
+          selected: c.selected,
           current: { revision: 0, definition: c.definition },
           library: library.filter((g) => g.definition.id !== c.definition.id),
           catalog,

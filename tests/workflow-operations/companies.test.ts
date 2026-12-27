@@ -424,3 +424,51 @@ it("rejects invalid input before any provider call", async () => {
   ).rejects.toThrow();
   expect(studio.calls).toHaveLength(calls);
 });
+
+it("runs operator code on checked company fields in a sandbox", async () => {
+  const { studio, cohort } = await frozen();
+  const result = await studio.emit(
+    "custom-function",
+    { cohort: cohort.value },
+    {
+      name: "Keep consultancies",
+      code: `
+        if (!company.industries.length)
+          return { keep: null, reason: "No industry evidence" };
+        return company.industries.includes("70229")
+          ? { keep: true, reason: "Management consultancy" }
+          : { keep: false, reason: "Different industry" };
+      `,
+    },
+  );
+  expect(result.summary).toBe("2 kept, 1 excluded, 0 held");
+  expect(names(result.value.members)).toEqual(["Alder Search", "Birch Search"]);
+  expect(result.value.excluded.at(-1)).toMatchObject({
+    name: "Cedar Funds",
+    rule: "Keep consultancies",
+    reason: "Different industry",
+  });
+  expect(result.value.rules.at(-1)).toMatchObject({
+    name: "Keep consultancies",
+  });
+});
+
+it("stops a broken or unbounded custom function instead of losing companies", async () => {
+  const { studio, cohort } = await frozen();
+  await expect(
+    studio.run(
+      "custom-function",
+      { cohort: cohort.value },
+      { name: "Broken", code: "while (true) {}" },
+    ),
+  ).rejects.toThrow(
+    /Broken failed on Alder Search: (The code took too long|interrupted)/,
+  );
+  await expect(
+    studio.run(
+      "custom-function",
+      { cohort: cohort.value },
+      { name: "Bad answer", code: "return true;" },
+    ),
+  ).rejects.toThrow("return { keep, reason }");
+});

@@ -437,9 +437,9 @@ it("refuses an agent that is missing or not the pinned version", async () => {
   await expect(
     studio.run("decide-company", { company }, { versionHash: hash }),
   ).rejects.toThrow("not the pinned version");
-  await expect(studio.run("decide-company", { company })).rejects.toThrow(
-    "Not connected",
-  );
+  await expect(
+    studio.run("decide-company", { company }, { versionHash: "0".repeat(64) }),
+  ).rejects.toThrow("Not connected");
   expect(model.complete).not.toHaveBeenCalled();
 });
 

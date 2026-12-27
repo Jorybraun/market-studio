@@ -29,6 +29,8 @@ export interface GraphBuilderModel {
 export type BuildRequest = {
   goal: string;
   current: SavedGraph;
+  // The step the operator has selected on the canvas.
+  selected?: string;
   // Saved graphs that may be pinned as a subgraph or loop body.
   library: readonly SavedGraph[];
   catalog: OperationCatalog;
@@ -60,6 +62,8 @@ const system = [
   'A loop needs a body graph with output ports "continue" and "complete", and a maxIterations limit.',
   'Loop feedback goes to the body\'s input port "state". Both loop outputs are optional.',
   'To run a graph for each company, use a foreach. Its input port is "items" and its output port is "results". The body takes "item" of type T and returns "result" of type R. The card takes Item<T>[] and returns ItemResult<R>[], which includes failed items.',
+  'If "selected" is a step, the operator is pointing at it. Words like "this" or "it" mean that step. Change it with replaceNode, keep its ID, and leave other steps alone unless asked.',
+  'When the goal asks for logic no other operation covers, use "custom-function": write its code from the operation description, and give the step a title and config name that say what it does. If the company data it needs is not in that description, say so in the assumptions and hold those companies with keep: null.',
   "Put repeated or self-contained sections in subgraphs. Reference a new subgraph at revision 1.",
   "Start from the market the goal describes: industries, geography, company attributes, exclusions and evidence rules.",
   "List every assumption the operator should check. Never invent facts, results or permissions.",
@@ -71,6 +75,9 @@ function context(request: BuildRequest) {
   return {
     goal: request.goal,
     graph: request.current.definition,
+    selected:
+      request.current.definition.nodes.find((n) => n.id === request.selected) ??
+      null,
     library: request.library.map(({ revision, definition: g }) => ({
       graph: g.id,
       revision,

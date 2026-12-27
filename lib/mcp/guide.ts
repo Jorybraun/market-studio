@@ -1,4 +1,4 @@
-export const guideVersion = 1;
+export const guideVersion = 2;
 
 // What an agent must know to build a good graph without reading this repository.
 export const guide = `# Market Studio builder guide, version ${guideVersion}
@@ -40,6 +40,7 @@ Market Studio finds companies in a market, researches them with evidence, qualif
 
 - Every included company can be traced to a rule and evidence.
 - Unknown and failed companies stay visible.
+- When no built-in step fits, use custom-function. Its description says what the code receives and returns.
 - Rules and prompts are settings on a step, so a person can edit them on the canvas.
 - Judge it against a list a person checked: precision, recall, identity errors, citation accuracy, unknowns and cost.
 

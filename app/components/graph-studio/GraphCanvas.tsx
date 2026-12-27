@@ -176,7 +176,7 @@ function describe(node: GraphNode, context: Context) {
     return {
       kind,
       icon,
-      line: configLine(node.config) || (operation?.description ?? ""),
+      line: node.brief || operation?.description || configLine(node.config),
     };
   }
   const name = `${bodyOf(node, context)?.name ?? node.body.graph} r${node.body.revision}`;

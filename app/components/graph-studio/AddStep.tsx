@@ -53,6 +53,17 @@ export function AddStep({
       !contains(d, graph, workspace.revisions) &&
       matches(d.name),
   );
+  const functions = graphs.filter(({ definition: d }) => {
+    const [node] = d.nodes;
+    return (
+      d.nodes.length === 1 &&
+      node.kind === "operation" &&
+      node.operation === "custom-function" &&
+      d.inputs.cohort?.type === "cohort" &&
+      d.outputs.cohort?.type === "cohort"
+    );
+  });
+  const flows = graphs.filter((g) => !functions.includes(g));
   if (!open)
     return (
       <button className="gs-add" onClick={() => setOpen(true)}>
@@ -110,8 +121,20 @@ export function AddStep({
             <small>{o.description}</small>
           </button>
         ))}
-      {graphs.length > 0 && <h4>Your graphs</h4>}
-      {graphs.map((g) => (
+      {functions.length > 0 && <h4>Your functions</h4>}
+      {functions.map((g) => (
+        <div key={g.definition.id} className="gs-reuse">
+          <b>{g.definition.name}</b>
+          <button
+            aria-label={`Add function: ${g.definition.name}`}
+            onClick={() => pick(() => addGraph(g, "subgraph"))}
+          >
+            Add function
+          </button>
+        </div>
+      ))}
+      {flows.length > 0 && <h4>Your graphs</h4>}
+      {flows.map((g) => (
         <div key={g.definition.id} className="gs-reuse">
           <b>{g.definition.name}</b>
           {fits(g.definition).map((kind) => (

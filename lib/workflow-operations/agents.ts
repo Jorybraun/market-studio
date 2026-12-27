@@ -202,15 +202,19 @@ export function agentOperations(dependencies: OperationDependencies) {
     };
   }
 
+  const availableDecisionVersions = [
+    ...(dependencies.decisionModels?.keys() ?? []),
+  ];
   const decide = defineOperation({
     id: "decide-company",
-    title: "Bounded agent decision",
+    title: "Agent",
     description:
-      "Ask a pinned agent, such as Jev, to choose one of your routes. A choice below your minimum probability takes the unknown route.",
+      "Send one company and its verified facts to a pinned agent. The editable prompt asks what to decide, and the named routes define its typed company outputs. If no route reaches the minimum probability, the company leaves by unknown.",
     config: z.strictObject({
       name: z.string().regex(/^[a-z][a-zA-Z0-9]{0,39}$/),
       agent: z.string().min(1).max(80),
       versionHash: z.string().regex(/^[a-f0-9]{64}$/),
+      prompt: z.string().trim().min(3).max(4000),
       question: z.string().trim().min(3).max(1000),
       choices,
       // Tune this on labelled examples for the pinned version.
@@ -220,7 +224,9 @@ export function agentOperations(dependencies: OperationDependencies) {
       name: "fit",
       agent: "jev",
       // Choose a connected version before running.
-      versionHash: "0".repeat(64),
+      versionHash: availableDecisionVersions[0] ?? "0".repeat(64),
+      prompt:
+        "Decide only from the verified facts supplied for this company. Do not fill evidence gaps.",
       question: "Does the evidence show that this company fits the market?",
       choices: [
         { route: "fits", meaning: "The evidence shows a fit" },
@@ -260,7 +266,8 @@ export function agentOperations(dependencies: OperationDependencies) {
       options.unknown =
         "The evidence is missing, conflicting or insufficient to choose.";
       const request = {
-        instructions: decisionInstructions,
+        instructions:
+          decisionInstructions + "\n\nTask instructions:\n" + config.prompt,
         question: config.question,
         options,
         evidence: toJson(evidenceFor(company)),

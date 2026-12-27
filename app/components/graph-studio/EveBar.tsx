@@ -12,6 +12,9 @@ function describe({ proposal, preview }: Proposal) {
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
   return [
     nodes.length ? "Adds " + nodes.join(", ") : "",
+    ...proposal.changes.flatMap((c) =>
+      c.type === "replaceNode" ? ["Changes " + c.node.title] : [],
+    ),
     proposal.subgraphs.length
       ? "Creates graph " + proposal.subgraphs.map((g) => g.name).join(", ")
       : "",
@@ -26,6 +29,7 @@ export function EveBar({
   proposal,
   reply,
   disabled,
+  about,
   ask,
   apply,
   dismiss,
@@ -33,6 +37,7 @@ export function EveBar({
   proposal: Proposal | null;
   reply: string;
   disabled: boolean;
+  about?: string;
   ask: (goal: string) => Promise<void>;
   apply: () => Promise<void>;
   dismiss: () => void;
@@ -72,6 +77,11 @@ export function EveBar({
       ) : (
         <>
           {reply && <p role="status">{reply}</p>}
+          {busy ? (
+            <p role="status">Eve is working…</p>
+          ) : (
+            about && <p>Changing “{about}”</p>
+          )}
           <form
             onSubmit={async (e) => {
               e.preventDefault();
@@ -84,7 +94,11 @@ export function EveBar({
             <span>Eve</span>
             <input
               aria-label="Ask Eve to change this graph"
-              placeholder="Describe a market plan or a change"
+              placeholder={
+                about
+                  ? "Say what this step should do"
+                  : "Describe a market plan or a change"
+              }
               value={goal}
               maxLength={500}
               onChange={(e) => setGoal(e.target.value)}

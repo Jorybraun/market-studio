@@ -113,7 +113,7 @@ const findCompanies = graph(
   { market: required("market") },
   { cohort: optional("cohort"), incomplete: optional("cohort") },
   [
-    operation("register", "Search the company register", "discover-companies"),
+    operation("register", "Search Companies House", "discover-companies"),
     {
       kind: "subgraph",
       id: "signals",
@@ -260,6 +260,8 @@ const qualifyCompany = graph(
       name: "qualification",
       agent: "jev",
       versionHash: jevVersionHash,
+      prompt:
+        "Decide whether this company performs buy-side acquisition search for clients. Use verified service evidence only.",
       question:
         "Does the evidence show that this company finds acquisition targets for clients?",
       choices: [

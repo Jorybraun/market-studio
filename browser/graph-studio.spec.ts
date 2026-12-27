@@ -109,18 +109,106 @@ test("an agent edits the graph over MCP and sends only the draft a person approv
   await expect(page.getByText("replied: 1")).toBeVisible();
 });
 
-test("the server refuses an invalid graph", async ({ page }) => {
+test("an unfinished graph can be saved but not run", async ({ page }) => {
   await open(page, "outbound");
   const opened = await post(page, { op: "open" });
   const saved = opened.body.graphs.find(
     (g: { definition: { id: string } }) => g.definition.id === "outbound",
   );
-  const result = await post(page, {
+  const save = await post(page, {
     op: "save",
     baseRevision: saved.revision,
     baseLayoutRevision: saved.layoutRevision,
     definition: { ...saved.definition, edges: [] },
     layout: saved.layout,
   });
-  expect(result.status).toBe(422);
+  expect(save.status).toBe(200);
+  const start = await post(page, {
+    op: "start",
+    requestId: crypto.randomUUID(),
+    graph: "outbound",
+    revision: save.body.revision,
+    event: "test",
+    grants: [],
+  });
+  expect(start.status).toBe(422);
+  expect(start.body.error).toContain("connect");
+});
+
+test("a person can create and keep an unfinished custom graph", async ({
+  page,
+}) => {
+  await open(page, "market-plan");
+  await page.getByRole("button", { name: "New graph" }).click();
+  await expect(
+    page.getByLabel("Graph", { exact: true }).locator("option:checked"),
+  ).toHaveText("New graph");
+  await page.getByRole("button", { name: "Add step" }).click();
+  await page
+    .getByRole("region", { name: "Add a step" })
+    .getByRole("button", { name: /^Function/ })
+    .click();
+  await expect(page.getByLabel("Code")).toHaveValue(/keep: true/);
+  await page
+    .getByLabel("Code")
+    .fill(
+      'return { keep: company.status === "active", reason: company.status };',
+    );
+  await page.getByRole("button", { name: "Add step" }).click();
+  const menu = page.getByRole("region", { name: "Add a step" });
+  await menu.getByLabel("Search steps").fill("Agent");
+  await menu.getByRole("button", { name: /^Agent/ }).click();
+  await expect(page.getByLabel("Prompt")).toHaveValue(
+    /Decide only from the verified facts/,
+  );
+  await expect(page.getByLabel("Question")).toHaveValue(
+    /Does the evidence show/,
+  );
+  await expect(
+    page.getByRole("textbox", { name: "agent", exact: true }),
+  ).toHaveValue("jev");
+  await page
+    .locator(".react-flow__node", { hasText: "Function" })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "Save as reusable function" }).click();
+  await expect(page.locator(".gs-notice")).toContainText("Your functions");
+  await page.getByRole("button", { name: /^Save r/ }).click();
+  await expect(page.getByLabel("Save state")).toHaveText("Saved r2");
+  await page.reload();
+  await page
+    .getByLabel("Graph", { exact: true })
+    .selectOption({ label: "New graph" });
+  await expect(
+    page.getByLabel("Graph", { exact: true }).locator("option:checked"),
+  ).toHaveText("New graph");
+  await expect(
+    page.locator(".react-flow__node", { hasText: "Function" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Add step" }).click();
+  const functions = page.getByRole("region", { name: "Add a step" });
+  await functions.getByLabel("Search steps").fill("Function");
+  await expect(
+    functions.getByRole("button", { name: "Add function: Function" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Run", exact: true }),
+  ).toBeDisabled();
+});
+
+test("a step shows its source, behavior and technical contract", async ({
+  page,
+}) => {
+  await open(page, "find-companies");
+  await page
+    .locator(".react-flow__node", { hasText: "Search Companies House" })
+    .click();
+  const how = page.getByRole("region", { name: "How this step works" });
+  await expect(how).toContainText("Uses");
+  await expect(how).toContainText("market");
+  await expect(how).toContainText("Using Companies House");
+  await expect(how).toContainText("company-list");
+  const contract = page.getByRole("region", { name: "Technical contract" });
+  await expect(contract).toContainText("discover-companies@1");
+  await expect(contract).toContainText("companies-house.read");
 });

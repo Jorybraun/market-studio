@@ -53,7 +53,7 @@ export function marketOperations(dependencies: OperationDependencies) {
     id: "discover-companies",
     title: "Find companies by industry",
     description:
-      "Read registered companies for each market industry from Companies House.",
+      "Using Companies House, find UK companies whose SIC industry and legal status match the market. Stop at the per-industry limit, then return the company list and any incomplete coverage.",
     config: z.strictObject({
       connectorRevision: z.int().positive().default(1),
       maxPerIndustry: z.int().min(1).max(1000).default(200),

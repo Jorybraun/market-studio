@@ -489,6 +489,59 @@ export function GraphStudio() {
             },
     );
   };
+  const extractFunction = async (node: GraphNode & { kind: "operation" }) => {
+    const id = "function-" + crypto.randomUUID().slice(0, 8);
+    const bodyNode = { ...node, id: "function" };
+    const body: GraphDefinition = {
+      schemaVersion: 1,
+      id,
+      name: node.title,
+      inputs: { cohort: { type: "cohort", required: true } },
+      outputs: { cohort: { type: "cohort", required: true } },
+      nodes: [bodyNode],
+      edges: [
+        {
+          id: "wire-1",
+          from: { node: "input", port: "cohort" },
+          to: { node: "function", port: "cohort" },
+        },
+        {
+          id: "wire-2",
+          from: { node: "function", port: "cohort" },
+          to: { node: "output", port: "cohort" },
+        },
+      ],
+    };
+    try {
+      const saved = await store({
+        definition: body,
+        layout: place(body, {}),
+      });
+      commit({
+        definition: {
+          ...definition,
+          nodes: definition.nodes.map((current) =>
+            current.id === node.id
+              ? {
+                  id: node.id,
+                  title: node.title,
+                  brief: node.brief,
+                  kind: "subgraph" as const,
+                  body: { graph: id, revision: saved.revision },
+                }
+              : current,
+          ),
+        },
+        layout,
+      });
+      setNotice({
+        text: `Saved ${body.name} r${saved.revision} under Your functions. Save this graph to keep the reference.`,
+      });
+    } catch (error) {
+      fail(error);
+    }
+  };
+
   const createGraph = async (kind: Container | "plan") => {
     const port = (type: string, required = true) => ({ type, required });
     const start = { subgraph: "value", loop: "state", foreach: "item" };
@@ -844,6 +897,7 @@ export function GraphStudio() {
               proposal={previewing}
               reply={reply}
               disabled={locked}
+              about={definition.nodes.find((n) => n.id === node)?.title}
               ask={ask}
               apply={apply}
               dismiss={() => setProposal(null)}
@@ -924,6 +978,7 @@ export function GraphStudio() {
                 edit={edit}
                 onOpen={openNode}
                 onSelect={setSelected}
+                onExtractFunction={extractFunction}
               />
             ) : run && run.graph === root ? (
               viewing ? (

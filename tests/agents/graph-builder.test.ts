@@ -142,3 +142,20 @@ test("removing_a_step_removes_its_connections", () => {
     "already in use",
   );
 });
+
+test("eve knows which step the operator selected", async () => {
+  const current = applyPatch(empty, [{ type: "addNode", node: market }]);
+  const model = replies(proposal);
+  await buildGraph(
+    request({
+      current: { revision: 4, definition: current },
+      selected: "market",
+    }),
+    model,
+  );
+  const sent = JSON.parse(model.complete.mock.calls[0][0].input);
+  expect(sent.selected).toEqual(market);
+  expect(model.complete.mock.calls[0][0].system).toContain(
+    'Words like "this" or "it" mean that step',
+  );
+});
