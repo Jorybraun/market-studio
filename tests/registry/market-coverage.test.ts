@@ -87,6 +87,18 @@ it("partitions names across matches, exclusions and holds, abstaining on conflic
   });
 });
 
+it("does not count board slugs or let a duplicate lead override a screened posting", () => {
+  const { result, summarize } = saved();
+  const summary = summarize(
+    result,
+    { ...result, kind: "search", employer: "alder-search", decision: "hold" },
+    { ...result, kind: "link", decision: "hold" },
+  );
+  expect(summary.leads).toBe(2);
+  expect(summary.labels).toHaveLength(1);
+  expect(summary.counts).toEqual({ investigate: 1, exclude: 0, hold: 0 });
+});
+
 it("rejects cross-run, stale, fixture and untraceable results and does not infer a missing ICP", () => {
   const { result, summarize, plan } = saved();
   const invalid: Partial<EmployerResult>[] = [

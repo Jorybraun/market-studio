@@ -56,6 +56,7 @@ export function marketCoverage(
   const groups = new Map<string, EmployerResult[]>();
   const thesis = plan.brief.thesis;
   let skipped = 0;
+  let leads = 0;
   for (const row of evidence.employers ?? []) {
     const doc = documents.get(row.document);
     const key = nameKey(row.employer);
@@ -78,6 +79,12 @@ export function marketCoverage(
       skipped++;
       continue;
     }
+    // A board slug or index lead is not a screened posting, even if its
+    // label matches a posting we also saved.
+    if (row.kind !== "posting") {
+      leads++;
+      continue;
+    }
     const rows = groups.get(key) ?? [];
     rows.push(row);
     groups.set(key, rows);
@@ -95,6 +102,7 @@ export function marketCoverage(
     unresolvedNumbers,
     labels,
     counts,
+    leads,
     skipped,
     fixtures: evidence.documents.filter((d) => d.origin === "fixture").length,
   };

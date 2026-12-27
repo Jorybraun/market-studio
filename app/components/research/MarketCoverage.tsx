@@ -24,8 +24,15 @@ export function MarketCoverage({
   coverage: { source: Source; status: string }[];
 }) {
   const [expanded, setExpanded] = useState(false);
-  const { accounts, unresolvedNumbers, labels, counts, fixtures, skipped } =
-    useMemo(() => marketCoverage(run, config, data), [run, config, data]);
+  const {
+    accounts,
+    unresolvedNumbers,
+    labels,
+    counts,
+    fixtures,
+    skipped,
+    leads,
+  } = useMemo(() => marketCoverage(run, config, data), [run, config, data]);
   const { thesis, geography, question } = config.brief;
   const complete = coverage.filter((c) => c.status === "complete").length;
   const Chevron = expanded ? ChevronUp : ChevronDown;
@@ -67,7 +74,10 @@ export function MarketCoverage({
           </div>
         </div>
       ) : (
-        <small>ICP unknown · No employer evidence to assess.</small>
+        <small>ICP unknown · No employer postings to assess.</small>
+      )}
+      {leads > 0 && (
+        <small>Lead observations outside the ICP screen: {leads}</small>
       )}
       {fixtures > 0 && <small>Fixture documents omitted: {fixtures}</small>}
       {skipped > 0 && (
