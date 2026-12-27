@@ -312,8 +312,8 @@ function rules(goal: string) {
       source: "careers",
       query: goal.replace(searchRequest, "").slice(0, 120),
       clues: hiring.clues,
-      against: "role filled",
-      counterQuery: hiring.segment + ' "role filled"',
+      against: "applications closed",
+      counterQuery: hiring.segment + ' "applications closed"',
       check:
         "Does a current posting require this duty: " +
         hiring.duty +
@@ -993,7 +993,7 @@ export async function converse(
     draft.brief.thesis = marketThesis.parse({
       segment: draft.name,
       alternative: hiring
-        ? "Check whether the role has already been filled"
+        ? "Check whether applications have closed"
         : "Compare firms already using " + draft.brief.against[0],
       rationale:
         "Test the described work against the alternative before assuming a need.",

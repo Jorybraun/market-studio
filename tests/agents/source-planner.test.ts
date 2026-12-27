@@ -790,9 +790,14 @@ test.each([
         ).decision,
       ).toBe("hold");
     if (!mode)
-      expect(screen(posting(text + " Role filled."))).toMatchObject({
+      expect(
+        screen(posting(text + " The role will be filled on a rolling basis."))
+          .decision,
+      ).toBe("investigate");
+    if (!mode)
+      expect(screen(posting(text + " Applications closed."))).toMatchObject({
         decision: "hold",
-        reason: "Contrary clue: role filled",
+        reason: "Contrary clue: applications closed",
       });
     expect(screen(posting(text + " No agencies."))).toMatchObject({
       decision: "hold",
