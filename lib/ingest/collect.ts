@@ -72,9 +72,24 @@ export function open(s: Source): State {
     sector: 0,
   };
 }
+const paidDisabled =
+  "Paid sources disabled: this workflow has a zero-call budget";
+// Paid search runs only when the operator sets a call limit that covers every
+// search and page this source could request. Paid calls are never retried.
+function paidIssue(s: Source): string | undefined {
+  if (s.kind === "monid") return paidDisabled;
+  if (s.kind !== "search" || !s.account) return;
+  const limit = Number(process.env.STUDIO_CONTEXT_DEV_CALLS || 0);
+  if (!Number.isInteger(limit) || limit < 1) return paidDisabled;
+  if (!process.env.CONTEXT_DEV_API_KEY)
+    return "Add CONTEXT_DEV_API_KEY on the server";
+  const calls = s.queries.length + s.read;
+  if (calls > limit)
+    return `This search could make ${calls} paid calls, above the limit of ${limit}`;
+}
 export function readiness(s: Source): string | undefined {
-  if (s.kind === "monid" || (s.kind === "search" && s.account))
-    return "Paid sources disabled: this workflow has a zero-call budget";
+  const paid = paidIssue(s);
+  if (paid) return paid;
   if (s.kind === "registry" && !process.env.COMPANIES_HOUSE_KEY)
     return "Add COMPANIES_HOUSE_KEY on the server";
 }
@@ -871,14 +886,12 @@ export async function collect(
   c: Context,
 ): Promise<Step> {
   const state = structuredClone(previous);
-  if (
-    c.plan.limits.paidCalls === 0 &&
-    (s.kind === "monid" || (s.kind === "search" && s.account))
-  ) {
+  const paid = paidIssue(s);
+  if (paid) {
     const unknown = state.remote?.submitted && !state.remote.runId;
     const reason = unknown
       ? "Charge unknown. Reconcile the submitted request before any new run."
-      : "Paid sources disabled: this workflow has a zero-call budget";
+      : paid;
     fail(state, reason);
     return {
       state,

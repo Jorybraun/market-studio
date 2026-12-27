@@ -311,7 +311,7 @@ export function sourceOperations(dependencies: OperationDependencies) {
     policy: {
       authority: "code",
       budget:
-        "Each source stops at its own request limit. Paid sources are disabled.",
+        "Each source stops at its own request limit. Paid search needs an operator call limit.",
       retry: {
         automatic: false,
         reason:
