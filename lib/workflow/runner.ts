@@ -3,6 +3,7 @@ import { MemorySaver } from "@langchain/langgraph-checkpoint";
 import { getEnvironmentVariable } from "@langchain/core/utils/env";
 import {
   graphDefinition,
+  grantsOf,
   operationKey,
   type EffectResult,
   type GraphDefinition,
@@ -483,7 +484,7 @@ class LiveHost implements Host {
       path,
       this.signal,
       this.effectTimeoutMs,
-      operation.effect === "pure" ? [] : operation.grants,
+      operation.effect === "pure" ? [] : grantsOf(operation, config),
     );
     let result: OperationResult;
     try {

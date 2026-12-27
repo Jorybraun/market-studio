@@ -9,6 +9,7 @@ import { cohortOperations } from "./cohorts";
 import { toJson, type CatalogOperation, type OperationPolicy } from "./define";
 import type { OperationDependencies } from "./dependencies";
 import { marketOperations } from "./markets";
+import { configurableAgents } from "./agent";
 import { agentOperations } from "./agents";
 import { enrichmentOperations } from "./enrichment";
 import { customOperations } from "./custom";
@@ -18,11 +19,13 @@ import { outboundOperations } from "./outbound";
 import { packetOperations } from "./packet";
 import { routingOperations } from "./routing";
 import { sourceOperations } from "./sources";
+import { toolOperations } from "./tools";
 import { statisticsOperations } from "./statistics";
 import { portTypes } from "./values";
 
 export type { OperationDependencies } from "./dependencies";
 export type { OperationPolicy } from "./define";
+export type { AgentModel } from "./agent";
 export { portTypes } from "./values";
 export {
   decisionInstructions,
@@ -42,7 +45,9 @@ export function createOperationCatalog(
     ...agentOperations(dependencies),
     ...routingOperations,
     ...statisticsOperations,
+    ...configurableAgents(dependencies),
     ...functionOperations(dependencies.findData),
+    ...toolOperations(dependencies),
     ...customOperations,
     ...packetOperations,
     ...confirmOperations(dependencies),

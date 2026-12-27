@@ -55,6 +55,7 @@ export type OperationSpec<
   outputs: O | ((config: z.output<C>) => O);
   effect: EffectClass;
   grants?: string[];
+  needs?: (config: z.output<C>) => string[];
   // Answers a person may give when this operation waits.
   choices?: (config: z.output<C>) => string[];
   policy: Omit<OperationPolicy, "requires"> & { requires?: string[] };
@@ -110,6 +111,9 @@ export function defineOperation<
     defaultConfig: toJson(spec.defaultConfig) as Record<string, Json>,
     effect,
     grants: spec.grants ?? [],
+    ...(spec.needs && {
+      needs: (value: unknown) => spec.needs!(parse(value)),
+    }),
     policy: { requires: [], ...spec.policy },
     ports(value) {
       const { inputs, outputs } = resolve(parse(value));

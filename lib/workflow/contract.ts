@@ -139,6 +139,8 @@ export type Operation = {
   };
   effect: EffectClass;
   grants: readonly string[];
+  // The grants this config uses, when they depend on it. A subset of `grants`.
+  needs?(config: unknown): readonly string[];
   run(
     context: OperationContext,
     call: {
@@ -149,6 +151,11 @@ export type Operation = {
     },
   ): Promise<OperationResult>;
 };
+
+export function grantsOf(operation: Operation, config: unknown) {
+  const parsed = operation.needs && operation.config.safeParse(config);
+  return parsed?.success ? operation.needs!(parsed.data) : operation.grants;
+}
 
 export type OperationCatalog = ReadonlyMap<string, Operation>;
 export const operationKey = (operation: string, revision: number) =>

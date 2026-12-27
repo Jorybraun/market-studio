@@ -4,7 +4,12 @@ import type { GraphBuilderModel } from "../graph-builder";
 import type { PlannerModel } from "../source-planner";
 import type { provider } from "../source-planner/workflow";
 import { digest } from "../../workflow-operations/values";
-import { gatewayReceipt, requireWithinLimits, type Price } from "./limits";
+import {
+  gatewayReceipt,
+  requireWithinLimits,
+  withSchema,
+  type Price,
+} from "./limits";
 
 export type Endpoint = NonNullable<ReturnType<typeof provider>>;
 export type Connection = {
@@ -56,9 +61,8 @@ export async function send(
   call: Call,
 ): Promise<CallReceipt & { text: string }> {
   const { model } = endpoint;
-  const withSchema =
-    call.system + "\nJSON Schema: " + JSON.stringify(call.schema);
-  requireWithinLimits({ ...call, input: withSchema + call.input, price });
+  const described = withSchema(call.system, call.schema);
+  requireWithinLimits({ ...call, input: described + call.input, price });
   call.signal.throwIfAborted();
   const signal = AbortSignal.any([
     call.signal,
@@ -68,7 +72,7 @@ export async function send(
     const gateway = createGateway({ apiKey: endpoint.apiKey, fetch: request });
     const result = await generateText({
       model: gateway(model),
-      instructions: call.strict ? call.system : withSchema,
+      instructions: call.strict ? call.system : described,
       prompt: call.input,
       ...(!call.raw && {
         output: call.strict
@@ -98,7 +102,7 @@ export async function send(
     body: JSON.stringify({
       model,
       messages: [
-        { role: "system", content: withSchema },
+        { role: "system", content: described },
         { role: "user", content: call.input },
       ],
       response_format: { type: "json_object" },

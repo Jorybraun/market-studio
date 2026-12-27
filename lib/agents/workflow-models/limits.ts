@@ -6,6 +6,23 @@ export type Price = { input: number; output: number };
 // Room for provider formatting around the request.
 const overheadTokens = 1000;
 
+export const withSchema = (system: string, schema: object) =>
+  system + "\nJSON Schema: " + JSON.stringify(schema);
+
+export const worstCost = (call: {
+  system: string;
+  input: string;
+  schema: object;
+  maxOutputTokens: number;
+  price: Price;
+}) =>
+  Math.ceil(
+    (Buffer.byteLength(withSchema(call.system, call.schema) + call.input) +
+      overheadTokens) *
+      call.price.input +
+      call.maxOutputTokens * call.price.output,
+  );
+
 // A token is at least one byte, so the byte count is an upper bound. One USD
 // per million tokens is one micro-USD per token.
 export function requireWithinLimits(call: {
