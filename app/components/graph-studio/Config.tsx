@@ -512,7 +512,10 @@ export function Config({
                       key={name}
                       name={name}
                       schema={schema as Schema}
-                      value={node.config[name]}
+                      value={
+                        node.config[name] ??
+                        ((schema as Schema).default as Json | undefined)
+                      }
                       onChange={(value) =>
                         replace(
                           {

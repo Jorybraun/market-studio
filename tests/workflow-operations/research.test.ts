@@ -443,6 +443,13 @@ it("refuses an agent that is missing or not the pinned version", async () => {
   expect(model.complete).not.toHaveBeenCalled();
 });
 
+it("accepts an agent step saved before prompts were editable", () => {
+  const { config, defaultConfig } =
+    createOperationCatalog().get("decide-company@1")!;
+  const { prompt, ...saved } = defaultConfig as Record<string, unknown>;
+  expect(config.parse(saved)).toMatchObject({ prompt });
+});
+
 it("routes a company by the first known case and stops at an unknown one", async () => {
   const { studio, company } = await saved();
   const route = (first: object) =>
