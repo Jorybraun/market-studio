@@ -43,7 +43,7 @@ const limits = Object.freeze({
   maxOutputBytes: 8192,
   maxInputTokens: 8192,
   maxOutputTokens: 2048,
-  timeoutMs: 15000,
+  timeoutMs: 60000,
   maxUsd: 0.05,
   maxCalls: 1,
 });
