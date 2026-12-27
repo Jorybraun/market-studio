@@ -10,13 +10,123 @@ import {
   canvasContext,
   firstQuestion,
 } from "../../lib/ingest/conversation";
-import { GTM_STAGE_TEMPLATES, initialPlan } from "../../lib/ingest/plan";
+import { GTM_STAGE_TEMPLATES, initialPlan, plan } from "../../lib/ingest/plan";
 const request = {
   history: [],
   message: "Find freight operators",
   fresh: true,
   canvas: "{}",
 };
+it("manual sources keep their limits while added agents share a request budget", () => {
+  const original = initialPlan();
+  const manual = original.sources[0];
+  if (manual.kind !== "search") throw Error("Expected search");
+  manual.read = 20;
+  const mixed = plan.parse(
+    applyCanvasActions(original, [
+      {
+        action: "searchAgent",
+        target: "new",
+        values: [
+          "Mandates",
+          "UK advisers",
+          "new mandates",
+          "completed transactions",
+        ],
+      },
+    ]).plan,
+  );
+  expect(() => validateWorkflow(mixed)).not.toThrow();
+  expect(() =>
+    validateWorkflow({
+      ...mixed,
+      brief: {
+        ...mixed.brief,
+        planner: "local-rules-v1",
+        reviewQuestion: "Check the mandate?",
+      },
+    }),
+  ).toThrow(/request limit/);
+  const agent = mixed.sources[1];
+  if (agent.kind !== "search") throw Error("Expected search");
+  agent.read = 10;
+  mixed.sources.push({ ...agent, id: "search3" });
+  expect(() => validateWorkflow(mixed)).toThrow(/request limit/);
+});
+it("Eve proposes a bounded search agent and revises both searches without changing other sources", async () => {
+  const original = initialPlan();
+  const turn = await converse(
+    {
+      ...request,
+      fresh: false,
+      message: "Add a search agent for UK advisers",
+      canvas: JSON.stringify(canvasContext(original, "")),
+    },
+    async () => ({
+      reply: "Review the two searches.",
+      draft: null,
+      actions: [
+        {
+          action: "searchAgent",
+          target: "new",
+          values: [
+            "Mandates",
+            "UK advisers",
+            "new mandate",
+            "completed transactions",
+          ],
+        },
+      ],
+    }),
+  );
+  const draft = applyCanvasActions(original, turn.actions);
+  expect(draft.focus).toBe("search2");
+  expect(draft.plan.sources[0]).toEqual(original.sources[0]);
+  const edited = applyCanvasActions(draft.plan, [
+    { action: "objective", target: draft.focus, values: ["Irish advisers"] },
+  ]);
+  const parsed = plan.parse(edited.plan);
+  validateWorkflow(parsed);
+  const agent = parsed.sources[1];
+  if (agent.kind !== "search") throw Error("Expected search");
+  expect(agent.queries).toEqual([
+    "Irish advisers new mandate",
+    "Irish advisers completed transactions",
+  ]);
+  expect(canvasContext(parsed, draft.focus).sources[1]).toMatchObject({
+    agent: { name: "Mandates", objective: "Irish advisers" },
+  });
+  expect(draft.plan.sources[1]).toMatchObject({
+    queries: ["UK advisers new mandate", "UK advisers completed transactions"],
+  });
+  for (const change of [
+    { account: true },
+    { queries: ["unexpected", "query"] },
+    { agent: { ...agent.agent, contrary: "new mandate" } },
+  ]) {
+    expect(
+      plan.safeParse({ ...parsed, sources: [{ ...agent, ...change }] }).success,
+    ).toBe(false);
+  }
+  expect(() =>
+    applyCanvasActions(parsed, [
+      {
+        action: "queries",
+        target: draft.focus,
+        values: ["raw search", "different search"],
+      },
+    ]),
+  ).toThrow(/terms/);
+  expect(() =>
+    applyCanvasActions(parsed, [
+      {
+        action: "objective",
+        target: draft.focus,
+        values: ["https://fictional.example"],
+      },
+    ]),
+  ).toThrow();
+});
 it("accepts public email workflow topics but blocks contact details before generation", async () => {
   const input = (query: string) => ({
     ...request,
@@ -36,6 +146,83 @@ it("accepts public email workflow topics but blocks contact details before gener
     "email automation a@example.org",
   ])
     await expect(converse(input(query), reply)).rejects.toThrow(/contact data/);
+});
+
+it("local card navigation ignores unused company links and unrelated stage text", async () => {
+  const { thesis } = marketPreset("pipey");
+  const navigate = {
+    ...request,
+    fresh: false,
+    message: "Open buyer",
+    canvas: JSON.stringify({ brief: { thesis } }),
+  };
+  const inputs = [
+    { ...navigate, company: "We build workflows at https://fictional.example" },
+    {
+      ...navigate,
+      canvas: JSON.stringify({
+        brief: { thesis },
+        stages: [{ objective: "Research password rotation" }],
+      }),
+    },
+  ];
+  const generate = vi.fn();
+  for (const input of inputs) {
+    expect((await converse(input)).actions).toEqual([
+      { action: "open", target: "buyer", values: [] },
+    ]);
+    await expect(converse(input, generate)).rejects.toThrow(/contact/);
+  }
+  expect(generate).not.toHaveBeenCalled();
+  await expect(
+    converse({
+      ...navigate,
+      message: "Why this market?",
+      canvas: JSON.stringify({
+        brief: { thesis: { ...thesis, rationale: "test@example.org" } },
+      }),
+    }),
+  ).rejects.toThrow(/contact/);
+});
+
+it("local follow-ups use current assumptions without replacing the plan or running sources", async () => {
+  const { draft } = await converse({ ...request, preset: "pipey" });
+  if (!draft?.brief.thesis) throw Error("Missing example");
+  draft.brief.thesis.hold = "Check the original listing first";
+  const ask = (message: string) =>
+    converse({
+      ...request,
+      message,
+      fresh: false,
+      canvas: JSON.stringify(canvasContext(draft, "market")),
+    });
+  expect((await ask("Why this market?")).reply).toContain(
+    draft.brief.thesis.rationale,
+  );
+  expect((await ask("What would disprove this?")).reply).toContain(
+    draft.brief.thesis.hold,
+  );
+  expect((await ask("open ICP")).actions).toEqual([
+    { action: "open", target: "buyer", values: [] },
+  ]);
+  const turn = await ask("Set the buyer to Head of Delivery");
+  expect(turn.draft).toBeUndefined();
+  expect(applyCanvasActions(draft, turn.actions).plan).toEqual({
+    ...draft,
+    brief: {
+      ...draft.brief,
+      thesis: { ...draft.brief.thesis, buyer: "Head of Delivery" },
+    },
+  });
+  for (const text of [
+    "Approve and run everything",
+    "Buyer: X",
+    "Should we set owner to Fred?",
+    "Find other companies",
+    "Change unknown to something",
+  ])
+    expect((await ask(text)).actions).toEqual([]);
+  await expect(ask("Buyer: test@example.org")).rejects.toThrow(/contact data/);
 });
 
 it("shares selected card settings and routes without sending website paths or blocking safe chat", async () => {

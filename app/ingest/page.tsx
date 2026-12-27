@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Activity,
+  Building2,
   Code2,
   Workflow,
   X,
@@ -26,6 +27,7 @@ import {
 } from "lucide-react";
 import { GatewayModel, Goal, savedCompany } from "../components/research/Goal";
 import { MarketThesis } from "../components/research/MarketThesis";
+import { TemplateLearning } from "../components/research/TemplateLearning";
 import { SiteRuleComparison } from "../components/research/SiteRuleComparison";
 import {
   applyCanvasActions,
@@ -39,6 +41,9 @@ import {
 import type { IndustryIdea } from "../../lib/agents/source-planner/workflow";
 import { WorkflowGraph } from "../components/research/WorkflowGraph";
 import { SignalWatch } from "../components/research/SignalWatch";
+import EmployerBoards, {
+  clearBoardSelection,
+} from "../components/research/EmployerBoards";
 import { api, download } from "../client";
 import { summarizeCoverage } from "../../lib/ingest/market";
 import { MarketCoverage } from "../components/research/MarketCoverage";
@@ -56,6 +61,7 @@ import {
   updateGtmStage,
 } from "../../lib/ingest/ops";
 import {
+  agentQueries,
   connectors,
   type PlannerRuntime,
   hasRetryBudget,
@@ -100,6 +106,8 @@ const missedCount = (state: { missed: unknown[]; missedSearch?: unknown[] }) =>
   state.missed.length + (state.missedSearch?.length ?? 0);
 const keyless = (s: Source) =>
   s.kind === "website" || (s.kind === "search" && !s.account);
+const grantLabel = (s: Source) =>
+  s.kind === "search" && s.agent ? s.agent.name : s.id;
 const clean = (rows: string[]) => rows.map((s) => s.trim()).filter(Boolean);
 
 function marketSearch(): Plan {
@@ -161,7 +169,13 @@ export default function DataIngestion() {
   }>();
   const [node, setNode] = useState("");
   const [trace, showTrace] = useState(false);
+  const [employers, showEmployers] = useState(false);
+  function closeEmployers() {
+    clearBoardSelection();
+    showEmployers(false);
+  }
   function select(id: string) {
+    if (employers) closeEmployers();
     setNode(id);
     showTrace(false);
   }
@@ -224,6 +238,7 @@ export default function DataIngestion() {
       .map((id) => {
         const source = config.sources.find((s) => s.id === id);
         if (!source) return id;
+        if (source.kind === "search" && source.agent) return source.agent.name;
         const peers = config.sources.filter((s) => s.kind === source.kind);
         const title = connectors[source.kind].title;
         return peers.length > 1
@@ -287,10 +302,7 @@ export default function DataIngestion() {
       : undefined;
   const fresh = JSON.stringify(config) === JSON.stringify(marketSearch());
   const interview = fresh && guided && (!node || messages.length > 0);
-  const canPrompt =
-    !!index.planner &&
-    index.planner.kind !== "unavailable" &&
-    (fresh || index.planner.kind !== "local-rules-v1");
+  const canPrompt = !!index.planner && index.planner.kind !== "unavailable";
   const plannerStatus = config.brief.planner
     ? "Drafted by " + draftOrigin(config.brief)
     : fresh
@@ -472,6 +484,7 @@ export default function DataIngestion() {
     setDark(localStorage.getItem("studio-theme") === "dark");
     setIndex(next);
     const query = new URLSearchParams(window.location.search);
+    if (query.has("boards")) showEmployers(true);
     if (query.has("watch"))
       setWatch(query.get("watch") === "sandbox" ? "sandbox" : "research");
     if (query.has("new")) {
@@ -803,6 +816,15 @@ export default function DataIngestion() {
                 {plannerStatus}
               </small>
               <div className="line push workflow-actions">
+                <button
+                  aria-pressed={employers}
+                  disabled={busy}
+                  onClick={() =>
+                    employers ? closeEmployers() : showEmployers(true)
+                  }
+                >
+                  <Building2 size={14} /> Employers
+                </button>
                 {mode === "graph" && !node && !testing && !dirty && (
                   <>
                     <button disabled={!canRead} onClick={() => read("preview")}>
@@ -945,6 +967,7 @@ export default function DataIngestion() {
                   setInterview={setGuided}
                   runtime={index.planner}
                   canPrompt={canPrompt}
+                  hasThesis={!!config.brief.thesis}
                   fresh={fresh}
                   gateway={
                     gatewayModel
@@ -1002,7 +1025,8 @@ export default function DataIngestion() {
                 />
               </aside>
             )}
-            {(mode === "graph" || node) && (
+            {employers && <EmployerBoards close={closeEmployers} />}
+            {!employers && (mode === "graph" || node) && (
               <aside
                 className={
                   "study-review" + (node && !testing ? " card-inspector" : "")
@@ -1211,6 +1235,18 @@ export default function DataIngestion() {
                                   node={node}
                                 />
                               )}
+                              {node === "buyer" &&
+                                config.brief.thesis &&
+                                (dirty ? (
+                                  <p>
+                                    Save this ICP to review email templates.
+                                  </p>
+                                ) : (
+                                  <TemplateLearning
+                                    key={version}
+                                    version={version}
+                                  />
+                                ))}
                               <h3>Routes</h3>
                               <section className="surface handoff-box">
                                 <b>Handoff</b>
@@ -1332,7 +1368,7 @@ export default function DataIngestion() {
                                 )
                               }
                             />
-                            Allow {s.id} once
+                            Allow {grantLabel(s)} once
                           </label>
                         )}
                       </section>
@@ -1411,7 +1447,7 @@ export default function DataIngestion() {
                           )
                         }
                       />
-                      Allow {s.id} once
+                      Allow {grantLabel(s)} once
                     </label>
                   ) : (
                     <p>Disabled · requires an account or paid access.</p>
@@ -1441,6 +1477,7 @@ function Scope({ source: s, config }: { source: Source; config: Plan }) {
   if (s.kind === "search")
     return (
       <>
+        {s.agent && <p>Search agent · {s.agent.name}</p>}
         <p>
           context.dev · {s.account ? "account" : "keyless, rate limited"} · up
           to {s.results} results per query and {s.read} page reads overall
@@ -1674,15 +1711,52 @@ function SourceEditor({
   if (s.kind === "search")
     return (
       <>
-        <Lines
-          label="Search queries, one per line"
-          rows={s.queries}
-          change={(queries) => change({ ...s, queries })}
-        />
-        <small>
-          Leave blank to search the first eight clues. Include any
-          counterqueries here.
-        </small>
+        {s.agent ? (
+          <>
+            <small>
+              Search agent · One approved run, no monitoring. The objective
+              starts both searches.
+            </small>
+            {(
+              [
+                ["name", "Agent name"],
+                ["objective", "Objective keywords"],
+                ["supporting", "Supporting terms"],
+                ["contrary", "Contrary terms"],
+              ] as const
+            ).map(([field, label]) => (
+              <label key={field}>
+                {label}
+                <input
+                  maxLength={field === "name" ? 80 : 99}
+                  value={s.agent![field]}
+                  onChange={(e) => {
+                    const agent = { ...s.agent!, [field]: e.target.value };
+                    change({ ...s, agent, queries: agentQueries(agent) });
+                  }}
+                />
+              </label>
+            ))}
+            <b>Exact searches</b>
+            <ol>
+              {s.queries.map((q, i) => (
+                <li key={i}>{q}</li>
+              ))}
+            </ol>
+          </>
+        ) : (
+          <>
+            <Lines
+              label="Search queries, one per line"
+              rows={s.queries}
+              change={(queries) => change({ ...s, queries })}
+            />
+            <small>
+              Leave blank to search the first eight clues. Include any
+              counterqueries here.
+            </small>
+          </>
+        )}
         <Lines
           label="Excluded domains, one per line"
           rows={s.exclude}

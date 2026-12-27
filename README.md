@@ -21,6 +21,14 @@ Only for an authenticated gateway that rewrites both Host and Origin, set `STUDI
 
 [Product and scope](product/PRODUCT_BRIEF.md) · [Execution and storage](docs/ARCHITECTURE.md) · [Ticket stack and hour plan](TICKETS.md)
 
+## PIPEY · public employer boards
+
+Select **Employers** on the workflow canvas. The saved PIPEY watchlist is shared across workflows, not a match to the open plan. The inspector opens local evidence only and leaves Eve and the workflow in place. Under **Sources**, refresh the watchlist or a single employer. Each approved read makes one keyless public JSON GET per board, limited to 15 seconds, 8 MiB and 1,000 listings. No scheduling, paid calls, model, candidate lookup or outreach. Fixture mode disables these reads.
+
+Each complete read freezes the raw board and a dated packet in the private workspace. New means first seen here, not necessarily newly posted. A withdrawal means absent from a subsequent complete public listing, not filled. The source receipt lists changes; use board history for older evidence. Failed or incomplete reads preserve the last complete snapshot. Evidence older than seven days needs refreshing.
+
+The board is a provisional employer account, not a legal-entity match. Versioned local rules compare three duties within one role and flag possible UK scope conflicts and agency restrictions across its board. Unknown wording needs human review. Inspect saved text and record a decision and reason; corrections append to the history for that role and snapshot.
+
 ## Signal watch · local research only
 
 1. Configure an authorized local export to write `company-events.jsonl` next to the workspace database. Use one UTF-8 JSON object per line, up to 512 KiB per file. Example (fictional):
@@ -32,6 +40,13 @@ Only for an authenticated gateway that rewrites both Host and Origin, set `STUDI
 2. In **Signal watch** (`/ingest?new&watch`), choose **Allow local reads**. Studio checks the file every 10 seconds while the server runs, including after a restart. The tab can be closed. The export must supply exact GB numbers, public company quotes, HTTPS citations and event dates (UTC, not in the future). Use `hiring`, `mandate` or `service`. These are candidate signals, not verified facts. Studio does not visit citations or contact anyone.
 3. Append new lines or atomically replace the file. Keep unseen rows until a successful read. A GB number, date, kind and citation identify one event and research proposal. Conflicting rewrites, invalid rows and missing files fail the whole check; correct the source and use **Retry now** or wait 30 seconds. See **Live trace** for changes and recovery. Pausing stops reads, not access to prior evidence.
 4. Inspect a company's history, approve or dismiss each manual research action, then record the finding and evidence after review. A recorded decision and outcome are final. These are not commercial labels. Rows and feedback are retained in the private workspace.
+
+## Email template review · manual records only
+
+1. Save a workflow with an **ICP & buyer** card. In that card's Config, open **Email template · manual review**. Save generic subject, body and closing question. Each saved workflow revision owns a separate template history; reopen the original saved plan for late results. Nothing is sent, scheduled or approved for contact.
+2. Only after a separately authorised manual send, check the actual thread and record the template used, matched GB company number, a unique non-personal thread reference, UTC dates and result. No addresses or message transcripts. Select an existing thread to append a later result. One thread per account per template version; latest observation counts. Record opt-outs, complaints and agency restrictions ahead of any interest: they suppress the account across workspace template histories, not in external systems.
+3. Only explicit owner interest counts. A repeated request for an example or process explanation from at least three different interested accounts and a strict majority of qualified replies suggests a new closing question. This is a review heuristic, not a measured lift or verified commercial outcome. Hard bounces at 2% or more prompt delivery review; zero interest across 20 or more declines or silent accounts prompts offer/cohort review instead.
+4. Inspect the before/after and supporting references. Adopt or reject with a reason; adoption creates a new version with no inherited results. **Evidence & decisions** retains both choices. To correct a company or template within the same workflow revision, select the thread and explain the change. The latest entry replaces its vote without erasing history or lifting a suppression. The local ledger trusts manual classification, cannot independently verify sends or replies, and never imports research findings or simulated results.
 
 ## Try the fictional outbound sandbox
 

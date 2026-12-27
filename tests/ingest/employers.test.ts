@@ -30,10 +30,12 @@ function screen(
   job: Partial<Vacancy> = {},
   status: SourceStatus = "complete",
   now = Date.parse(observed),
+  geography: "GB" | "any" = "GB",
 ) {
   return assessVacancy(
     {
       ...initialPlan().brief,
+      geography,
       thesis: { ...thesis, ...changes },
       clues: ["customer", "production"],
       against: ["pre-sales demos"],
@@ -66,6 +68,71 @@ it("screens the same posting against saved segment, ICP and exclusions", () => {
   expect(screen({ exclusions: 'Exclude "FDE" roles' }).reason).toMatch(
     /Excluded title/,
   );
+  const seniorOnly = {
+    exclusions:
+      'Exclude "Senior Forward Deployed Engineer" and sales engineer roles',
+  };
+  expect(screen(seniorOnly).decision).toBe("investigate");
+  expect(screen(seniorOnly, { title: "Senior FDE" }).decision).toBe("exclude");
+  expect(screen(seniorOnly, { title: "Sales Engineer" }).reason).toMatch(
+    /Excluded title/,
+  );
+  const code = { icp: "Employers requiring production code" };
+  expect(
+    screen(code, {
+      description:
+        "Create production reports for a customer. Provide interview code samples.",
+    }).decision,
+  ).toBe("hold");
+  expect(
+    screen(code, { description: "Ship production code for a customer." })
+      .decision,
+  ).toBe("investigate");
+  expect(
+    screen(
+      { icp: "Employers requiring integration with customer systems" },
+      {
+        description:
+          "Own integration with customer systems. Ship to production.",
+      },
+    ).decision,
+  ).toBe("investigate");
+  const repeated = {
+    description:
+      "Maintain production services and ship production code. Integrate customer systems.",
+  };
+  expect(screen(code, repeated).decision).toBe("investigate");
+  expect(
+    screen(
+      { icp: "Employers requiring production code and customer systems" },
+      repeated,
+    ).decision,
+  ).toBe("investigate");
+  const alternatives = { segment: "London or Cambridge FDEs" };
+  for (const location of ["London, GB", "Cambridge, GB"])
+    expect(screen(alternatives, { title: "FDE", location }).decision).toBe(
+      "investigate",
+    );
+  expect(screen(alternatives, { location: "Bristol, GB" }).decision).toBe(
+    "hold",
+  );
+  for (const location of ["London, GB", "Manchester, GB", "Cambridge, GB"])
+    expect(
+      screen(
+        { segment: "London, Manchester or Cambridge FDEs" },
+        { title: "FDE", location },
+      ).decision,
+    ).toBe("investigate");
+  const senior = { segment: "London employers hiring Senior FDEs" };
+  expect(
+    screen(senior, { title: "Senior FDE", location: "London, GB" }).decision,
+  ).toBe("investigate");
+  expect(screen(senior).decision).toBe("exclude");
+  const cambridge = { segment: "Cambridge software employers hiring FDEs" };
+  expect(screen(cambridge, { location: "London, GB" }).decision).toBe("hold");
+  expect(
+    screen(cambridge, { title: "FDE", location: "Cambridge, GB" }).decision,
+  ).toBe("investigate");
   expect(screen({ segment: "Consulting firms" }).decision).toBe("hold");
   expect(
     screen({ icp: 'Healthcare employers requiring "customer systems"' })
@@ -73,11 +140,147 @@ it("screens the same posting against saved segment, ICP and exclusions", () => {
   ).toBe("hold");
 });
 
+it("keeps the country requirement separate from a named place", () => {
+  for (const location of [
+    "Remote (outside UK)",
+    "Remote except UK",
+    "London, Ontario, Canada / UK",
+    "Outside London, UK",
+    "Non-UK",
+    "Remote excluding (UK)",
+  ])
+    expect(
+      screen({ segment: "UK FDEs" }, { title: "FDE", location }).decision,
+    ).toBe("hold");
+  for (const location of [
+    "Cambridge",
+    "Cambridge, MA",
+    "Cambridge, MA · London, GB",
+    "Cambridge, New England",
+  ])
+    expect(
+      screen({ segment: "Cambridge FDEs" }, { title: "FDE", location })
+        .decision,
+    ).toBe("hold");
+  for (const location of [
+    "Greater London UK",
+    "London – UK",
+    "London (UK)",
+    "London UK",
+    "London (England)",
+    "London (United Kingdom)",
+  ])
+    expect(screen({}, { title: "FDE", location }).decision).toBe("investigate");
+  const segment = "Boston FDEs";
+  const job = { title: "FDE", location: "Boston, United States" };
+  expect(
+    screen({ segment }, job, "complete", Date.parse(observed), "any").decision,
+  ).toBe("investigate");
+  expect(screen({ segment }, job).decision).toBe("hold");
+});
+
+it("checks the city even inside a quoted title or a broader region", () => {
+  expect(
+    screen(
+      { segment: '"London FDE"' },
+      { title: "London FDE", location: "Bristol, GB" },
+    ).decision,
+  ).toBe("hold");
+  expect(
+    screen(
+      { segment: '"London FDE"' },
+      { title: "London FDE", location: "London, GB" },
+    ).decision,
+  ).toBe("investigate");
+  const district = { segment: "City of London, London FDEs" };
+  expect(
+    screen(district, { location: "Westminster, London, GB" }).decision,
+  ).toBe("hold");
+  expect(screen(district, { location: "City of London, GB" }).decision).toBe(
+    "investigate",
+  );
+  const regional = { segment: "London, England FDEs" };
+  expect(screen(regional, { location: "Bristol, England" }).decision).toBe(
+    "hold",
+  );
+  expect(screen(regional, { location: "London, England" }).decision).toBe(
+    "investigate",
+  );
+});
+
+it("keeps product names in ICP duties separate from explicit city requirements", () => {
+  const segment = "UK FDEs";
+  const qualified = {
+    segment,
+    icp: "Employers requiring integration with Oxford-based customer systems",
+  };
+  expect(
+    screen(qualified, {
+      location: "Oxford, GB",
+      description: "Own integration with customer systems in production.",
+    }).decision,
+  ).toBe("hold");
+  expect(
+    screen(qualified, {
+      location: "London, GB",
+      description:
+        "Own integration with Oxford-based customer systems in production.",
+    }).decision,
+  ).toBe("investigate");
+  for (const duty of [
+    '"Oxford Nanopore sequencing"',
+    "Oxford Nanopore sequencing",
+  ]) {
+    const icp = "Employers requiring " + duty;
+    expect(
+      screen(
+        { segment, icp },
+        {
+          location: "London, GB",
+          description:
+            "Use Oxford Nanopore sequencing for customer production workloads.",
+        },
+      ).decision,
+    ).toBe("investigate");
+    expect(
+      screen(
+        { segment, icp },
+        {
+          location: "Oxford, GB",
+          description:
+            "Use nanopore sequencing for customer production workloads.",
+        },
+      ).decision,
+    ).toBe("hold");
+  }
+  for (const icp of [
+    "Oxford employers requiring customer systems",
+    "Oxford-based employers requiring customer systems",
+    'Employers in Oxford requiring "customer systems"',
+    "Employers based in Oxford requiring customer systems",
+  ]) {
+    expect(screen({ segment, icp }, { location: "London, GB" }).decision).toBe(
+      "hold",
+    );
+    expect(screen({ segment, icp }, { location: "Oxford, GB" }).decision).toBe(
+      "investigate",
+    );
+  }
+});
+
 it("does not promote uncertain, stale, negated or restricted evidence", () => {
   for (const changes of [
     {
       description:
         "Do not integrate customer systems. Build production services.",
+    },
+    {
+      description:
+        "You don’t need to integrate customer systems. Ship production services.",
+    },
+    {
+      description:
+        "We don't integrate customer systems. Ship production services.",
     },
     { description: description + " No agencies." },
     { description: description + " Pre-sales demos." },
