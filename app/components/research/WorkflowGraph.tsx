@@ -34,13 +34,26 @@ const fit = { padding: 0.1, maxZoom: 1.08 };
 const columnGap = cardSize.width + 154;
 const rowGap = cardSize.height + 76;
 
-function FitOnResize() {
+function FitOnResize({ focus }: { focus: string }) {
   const width = useStore((state) => state.width);
   const height = useStore((state) => state.height);
-  const { fitView } = useReactFlow();
+  const { fitView, getEdges } = useReactFlow();
   useEffect(() => {
-    if (width && height) void fitView(fit);
-  }, [width, height, fitView]);
+    if (!width || !height) return;
+    if (!focus) {
+      void fitView(fit);
+      return;
+    }
+    const neighbors = getEdges().flatMap(({ source, target }) =>
+      source === focus ? [target] : target === focus ? [source] : [],
+    );
+    void fitView({
+      ...fit,
+      padding: 0.04,
+      nodes: [focus, ...neighbors].map((id) => ({ id })),
+      minZoom: 0.86,
+    });
+  }, [width, height, fitView, getEdges, focus]);
   return null;
 }
 
@@ -283,6 +296,10 @@ export function WorkflowGraph({
   );
 
   const linear = sources.length === 1;
+  const focus =
+    !linear && rows.length > 4
+      ? (cards.find((c) => c.id === selection)?.id ?? sources[0].id)
+      : "";
   const columns = cards.length <= 4 ? 2 : 3;
   const anchors = new Map<string, XYPosition>();
   const nodes = cards.map((c, i) => {
@@ -508,6 +525,7 @@ export function WorkflowGraph({
       </div>
       <div className="workflow-viewport" ref={frame}>
         <Canvas
+          fitView={!focus}
           panOnDrag
           panOnScroll={false}
           selectionOnDrag={false}
@@ -564,7 +582,7 @@ export function WorkflowGraph({
             }
           }}
         >
-          <FitOnResize />
+          <FitOnResize focus={focus} />
           <Controls
             orientation="horizontal"
             fitViewOptions={fit}

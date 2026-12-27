@@ -850,7 +850,7 @@ test("a search agent rebuilds both queries and reads only its newly approved sco
     await button(page, "Done").click();
     await button(page, "Review sources").click();
     await button(page, "Save workflow").click();
-    const grant = page.getByLabel("Allow search2 once");
+    const grant = page.getByLabel("Allow Rollout roles once");
     await grant.check();
     await page.locator('.react-flow__node[data-id="search2"]').click();
     await objective.fill("London integration engineers");
@@ -859,6 +859,11 @@ test("a search agent rebuilds both queries and reads only its newly approved sco
       "London integration engineers demo only",
     ];
     await expect(scope.locator("ol li")).toHaveText(updated);
+    for (const id of ["source-planner", "search2", "identity"]) {
+      const card = page.locator(`.react-flow__node[data-id="${id}"]`);
+      await expect(card).toBeInViewport({ ratio: 0.99 });
+      expect((await card.boundingBox())!.width).toBeGreaterThan(210);
+    }
     await page.screenshot({ path: info.outputPath("search-editor.png") });
     await button(page, "Done").click();
     await button(page, "Save workflow").click();

@@ -100,6 +100,8 @@ const missedCount = (state: { missed: unknown[]; missedSearch?: unknown[] }) =>
   state.missed.length + (state.missedSearch?.length ?? 0);
 const keyless = (s: Source) =>
   s.kind === "website" || (s.kind === "search" && !s.account);
+const grantLabel = (s: Source) =>
+  s.kind === "search" && s.agent ? s.agent.name : s.id;
 const clean = (rows: string[]) => rows.map((s) => s.trim()).filter(Boolean);
 
 function marketSearch(): Plan {
@@ -1328,7 +1330,7 @@ export default function DataIngestion() {
                                 )
                               }
                             />
-                            Allow {s.id} once
+                            Allow {grantLabel(s)} once
                           </label>
                         )}
                       </section>
@@ -1407,7 +1409,7 @@ export default function DataIngestion() {
                           )
                         }
                       />
-                      Allow {s.id} once
+                      Allow {grantLabel(s)} once
                     </label>
                   ) : (
                     <p>Disabled · requires an account or paid access.</p>
