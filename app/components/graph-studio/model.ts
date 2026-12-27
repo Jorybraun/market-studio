@@ -188,6 +188,18 @@ export const bodyOf = (node: GraphNode | undefined, context: Context) =>
     ? context.revisions[graphKey(node.body.graph, node.body.revision)]
     : undefined;
 
+// Every operation a step runs, including those inside nested graphs.
+export function operationsIn(
+  node: GraphNode,
+  context: Context,
+): CatalogEntry[] {
+  const own = operationOf(node, context);
+  if (own) return [own];
+  return (bodyOf(node, context)?.nodes ?? []).flatMap((n) =>
+    operationsIn(n, context),
+  );
+}
+
 export function portsOf(
   nodeId: string,
   definition: GraphDefinition,

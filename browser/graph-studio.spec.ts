@@ -214,4 +214,22 @@ test("a step shows its source, behavior and technical contract", async ({
   const contract = page.getByRole("region", { name: "Technical contract" });
   await expect(contract).toContainText("discover-companies@1");
   await expect(contract).toContainText("companies-house.read");
+
+  await page.getByLabel("Graph", { exact: true }).selectOption("market-plan");
+  await page
+    .locator(".react-flow__node", { hasText: "Find companies" })
+    .getByRole("heading")
+    .click();
+  await expect(contract).toContainText("find-companies@");
+  await expect(contract).toContainText("discover-companies@1");
+  await expect(contract).toContainText("companies-house.read");
+});
+
+test("a stopped run offers no decisions", async ({ page }) => {
+  await open(page, "market-plan");
+  await run(page);
+  const decision = page.getByRole("button", { name: "Link exact numbers" });
+  await expect(decision).toBeVisible();
+  await page.getByRole("button", { name: "Stop run" }).click();
+  await expect(decision).toBeHidden();
 });

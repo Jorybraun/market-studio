@@ -14,6 +14,7 @@ import {
   bodyOf,
   connect,
   operationOf,
+  operationsIn,
   portsOf,
   titleOf,
   words,
@@ -406,6 +407,8 @@ export function Config({
   );
   const operation = operationOf(node, context);
   const body = bodyOf(node, context);
+  const inside = node ? operationsIn(node, context) : [];
+  const list = (values: string[]) => [...new Set(values)].join(", ") || "none";
   const resolved = node ? portsOf(node.id, definition, context.ports) : null;
   const names = (ports: Record<string, { type: string }>) =>
     Object.entries(ports)
@@ -543,6 +546,25 @@ export function Config({
                   </dd>
                   <dt>Returns</dt>
                   <dd>{resolved ? names(resolved.outputs) : "Unknown"}</dd>
+                </dl>
+              </section>
+            )}
+            {node.kind !== "operation" && (
+              <section className="gs-explain" aria-label="Technical contract">
+                <h4>Technical contract</h4>
+                <dl>
+                  <dt>Kind</dt>
+                  <dd>{node.kind}</dd>
+                  <dt>Graph</dt>
+                  <dd>
+                    {node.body.graph}@{node.body.revision}
+                  </dd>
+                  <dt>Operations</dt>
+                  <dd>{list(inside.map((o) => o.id + "@" + o.revision))}</dd>
+                  <dt>Effects</dt>
+                  <dd>{list(inside.map((o) => o.effect))}</dd>
+                  <dt>Access</dt>
+                  <dd>{list(inside.flatMap((o) => o.grants))}</dd>
                 </dl>
                 <h4>Runs</h4>
                 <div className="gs-line">
