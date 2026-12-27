@@ -200,19 +200,35 @@ export function stepHandoff(config: Plan, nodeId: string): StepHandoff {
     : stages.has("identity")
       ? "Identity & cohort"
       : sourceIds.join(", ");
+  const thesis = config.brief.thesis;
+  const planning = stages.has("source-planner")
+    ? "Source planner"
+    : sourceIds.join(", ");
   if (nodeId === "market")
     return {
       receivesFrom: "Operator or Eve",
       inputName: "Research goal",
       outputName: "MarketSpec/v1",
-      passesTo: stages.has("source-planner")
-        ? "Source planner"
-        : sourceIds.join(", "),
+      passesTo: thesis ? "ICP & buyer" : planning,
     };
-  if (nodeId === "source-planner")
+  if (thesis && nodeId === "buyer")
     return {
       receivesFrom: "Define market",
       inputName: "MarketSpec/v1",
+      outputName: "BuyerHypothesis/v1",
+      passesTo: "Signal & holds",
+    };
+  if (thesis && nodeId === "signal")
+    return {
+      receivesFrom: "ICP & buyer",
+      inputName: "BuyerHypothesis/v1",
+      outputName: "SignalTest/v1",
+      passesTo: planning,
+    };
+  if (nodeId === "source-planner")
+    return {
+      receivesFrom: thesis ? "Signal & holds" : "Define market",
+      inputName: thesis ? "SignalTest/v1" : "MarketSpec/v1",
       outputName: "SourcePlan[]/v1",
       passesTo: sourceIds.join(", "),
     };
@@ -275,10 +291,14 @@ export function stepHandoff(config: Plan, nodeId: string): StepHandoff {
   return {
     receivesFrom: stages.has("source-planner")
       ? "Source planner"
-      : "Define market",
+      : thesis
+        ? "Signal & holds"
+        : "Define market",
     inputName: stages.has("source-planner")
       ? "SourcePlan[]/v1"
-      : "MarketSpec/v1",
+      : thesis
+        ? "SignalTest/v1"
+        : "MarketSpec/v1",
     outputName: "SavedPages/v1",
     passesTo: afterSources,
   };
@@ -304,6 +324,22 @@ function rawNodeContract(
   runtime?: PlannerRuntime,
 ): NodeContract {
   const stage = activeStages(config).find((s) => s.id === nodeId);
+  const thesis = config.brief.thesis;
+  if (thesis && (nodeId === "buyer" || nodeId === "signal"))
+    return {
+      runtime: draftOrigin(config.brief),
+      permission: "Research hypothesis only · no source or contact access",
+      inputSchema: "MarketSpec/v1",
+      outputSchema: "SignalTest/v1",
+      limits: ["Manual review required", "No automatic monitoring"],
+      identityRule: "A likely role is not a verified person.",
+      evidenceRule:
+        "Check dated passages and contrary evidence before deciding.",
+      failureRoutes:
+        nodeId === "buyer"
+          ? ["Unknown owner → verify the team", "Unverified authority → review"]
+          : ["Exclude: " + thesis.exclusions, "Hold: " + thesis.hold],
+    };
   if (nodeId === "market")
     return {
       runtime: draftOrigin(config.brief),

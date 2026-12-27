@@ -23,7 +23,6 @@ import {
   type State,
 } from "./plan";
 import { robots } from "./robots";
-import { publicIndex } from "./vacancies";
 
 export type Collected = {
   kind: "page" | "result" | "record";
@@ -158,30 +157,14 @@ async function website(s: Site, state: State, c: Context): Promise<Step> {
   }
   try {
     const u = new URL(next.url);
-    const index =
-      u.origin === "https://hire-pipe.com" && u.pathname === "/api/v1/jobs";
-    if (
-      index &&
-      (!c.plan.brief.thesis ||
-        s.pages !== 1 ||
-        s.depth !== 0 ||
-        s.seeds.length !== 1 ||
-        s.seeds[0] !== next.url ||
-        !/^\?location=[A-Za-z+]{2,40}&limit=(?:[1-9]|1\d|2[0-5])$/.test(
-          u.search,
-        ))
-    )
-      throw new Skip(
-        "Use one explicit PIPEY jobs page with location and limit (1–25), depth zero",
-      );
     await permitted(u);
     await wait(delay, c.signal);
     const { res, attempt } = await readWithRetry(
       next.url,
       {
-        ...options(index ? "application/json" : "text/html, text/plain;q=0.8"),
+        ...options("text/html, text/plain;q=0.8"),
         redirect: async (target) => {
-          if (index || c.exactPageOnly) throw new Skip("Page redirected");
+          if (c.exactPageOnly) throw new Skip("Page redirected");
           await permitted(target);
           await wait(delay, c.signal);
         },
@@ -191,55 +174,6 @@ async function website(s: Site, state: State, c: Context): Promise<Step> {
     );
     if (res.status !== 200) throw new Skip("HTTP " + res.status);
     const type = res.headers["content-type"] ?? "";
-    if (index) {
-      let page;
-      try {
-        page = publicIndex(res.body.toString("utf8"));
-        if (page.roles.length > Number(u.searchParams.get("limit")))
-          throw Error();
-      } catch {
-        throw new Skip("Invalid PIPEY index page");
-      }
-      state.done.push(next.url);
-      state.fetched++;
-      state.issue =
-        "Index leads only: " +
-        page.roles.length +
-        " of " +
-        page.total +
-        " listings; " +
-        page.unavailable +
-        " boards unavailable";
-      return {
-        state,
-        documents: [
-          {
-            kind: "record",
-            url: next.url,
-            title: "PIPEY job index",
-            publisher: u.hostname,
-            dated: page.checkedAt,
-            dateBasis: "Index checked at",
-            text: page.roles
-              .map((r) => [r.employer, r.title, r.location, r.url].join(" · "))
-              .join("\n"),
-            raw: res.body,
-            companies: [],
-            receipt: {
-              requested: next.url,
-              status: res.status,
-              contentType: type,
-              attempt,
-              bytes: res.body.length,
-              total: page.total,
-              unavailable: page.unavailable,
-            },
-          },
-        ],
-        label: "Job index saved",
-        detail: { url: next.url, leads: page.roles.length },
-      };
-    }
     if (!/^(?:text\/html|application\/xhtml\+xml|text\/plain)\b/i.test(type))
       throw new Skip("Not a text page");
     const url = clean(new URL(res.url));
