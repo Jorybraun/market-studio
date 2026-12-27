@@ -8,6 +8,11 @@ const order = ["investigate", "hold", "exclude"];
 const link = (row: EmployerResult) =>
   row.sourceUrl.split(/[?#]/)[0] === row.url ? row.sourceUrl : row.url;
 const label = { investigate: "Investigate", hold: "Hold", exclude: "Excluded" };
+const evidenceType = {
+  posting: "Public page",
+  search: "Search result",
+  link: "Board link",
+};
 
 // Employers found by this run's own sources, judged against its saved market.
 export function RunEmployers({
@@ -70,8 +75,10 @@ export function RunEmployers({
             <blockquote>“{row.excerpt}”</blockquote>
           )}
           <small>
-            {row.origin === "live" ? "Public page" : "Fixture, not evidence"} ·{" "}
-            {row.agentId} · {row.coverage} · read{" "}
+            {row.origin === "live"
+              ? evidenceType[row.kind]
+              : "Fixture, not evidence"}{" "}
+            · {row.agentId} · {row.coverage} · observed{" "}
             {row.observed.slice(0, 16).replace("T", " ")} UTC · saved v
             {row.revision}
           </small>

@@ -72,12 +72,15 @@ test("marks every conflicting receipt without recommending the held employer", (
 
 test("search and link leads are board labels, not employers or buyer hypotheses", () => {
   const html = render([
-    { ...row, kind: "search" },
-    { ...row, kind: "link", employer: "other-board" },
+    { ...row, kind: "search", origin: "live" },
+    { ...row, kind: "link", origin: "live", employer: "other-board" },
   ]);
   expect(html).toContain("Search lead · Board: Northwind");
   expect(html).toContain("Link lead · Board: other-board");
   expect(html).toContain("Board names do not identify employers");
+  expect(html).toContain("Search result · careers · complete · observed");
+  expect(html).toContain("Board link · careers · complete · observed");
+  expect(html).not.toContain("Public page");
   expect(html).not.toContain("Employers from this run");
   expect(html).not.toContain("Buyer and agency checks");
 });
