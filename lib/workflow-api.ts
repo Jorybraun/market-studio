@@ -71,7 +71,6 @@ async function snapshot(
   number: number,
 ): Promise<RunSnapshot> {
   const seen = new Map<string, number>();
-  const closed = ["cancelled", "complete"].includes(run.status);
   const holds = (await storage.holds(run.id)).map((hold) => {
     const key = JSON.stringify(hold.path);
     const attempt = (seen.get(key) ?? 0) + 1;
@@ -88,7 +87,7 @@ async function snapshot(
     state: run.status === "queued" ? "running" : run.status,
     trace: await storage.trace(run.id),
     holds: holds
-      .filter((h) => !closed && !h.decision)
+      .filter((h) => !h.decision)
       .map(({ id, path, attempt, reason, choices, payload }) => ({
         id,
         path,

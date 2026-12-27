@@ -12,6 +12,7 @@ import {
   type Hold,
   type Revisions,
   type RunSnapshot,
+  terminal,
 } from "./model";
 
 // Turns a trace path into step titles by walking the pinned definitions.
@@ -153,10 +154,12 @@ function Packet({ payload }: { payload: Hold["payload"] }) {
 function Decision({
   hold,
   title,
+  closed,
   decide,
 }: {
   hold: Hold;
   title: string;
+  closed: boolean;
   decide: (hold: Hold, choice: string, note: string) => Promise<void>;
 }) {
   const [note, setNote] = useState("");
@@ -168,27 +171,29 @@ function Decision({
       <p>{hold.reason}</p>
       <Packet payload={hold.payload} />
       <Message payload={hold.payload} />
-      {!retry && (
+      {!closed && !retry && (
         <label>
           Note
           <input value={note} onChange={(e) => setNote(e.target.value)} />
         </label>
       )}
-      <div className="gs-line">
-        {hold.choices.map((choice) => (
-          <button
-            key={choice}
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              await decide(hold, choice, note);
-              setBusy(false);
-            }}
-          >
-            {words(choice)}
-          </button>
-        ))}
-      </div>
+      {!closed && (
+        <div className="gs-line">
+          {hold.choices.map((choice) => (
+            <button
+              key={choice}
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                await decide(hold, choice, note);
+                setBusy(false);
+              }}
+            >
+              {words(choice)}
+            </button>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
@@ -232,6 +237,7 @@ export function Trace({
         <Decision
           key={h.path.join("/") + h.attempt}
           hold={h}
+          closed={terminal(run)}
           title={pathTitles(h.path, root, revisions).join(" / ")}
           decide={decide}
         />

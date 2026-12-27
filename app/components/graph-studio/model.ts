@@ -158,6 +158,9 @@ export const nodeKey = (node: GraphNode) =>
     ? text([node.kind, node.operation, node.revision, node.config])
     : text([node.kind, node.body]);
 
+export const terminal = (r: RunSnapshot) =>
+  r.state === "complete" || r.state === "cancelled";
+
 export type Revisions = Record<string, GraphDefinition>;
 
 export function contains(

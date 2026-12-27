@@ -225,11 +225,15 @@ test("a step shows its source, behavior and technical contract", async ({
   await expect(contract).toContainText("companies-house.read");
 });
 
-test("a stopped run offers no decisions", async ({ page }) => {
+test("a stopped run keeps its packet but offers no decisions", async ({
+  page,
+}) => {
   await open(page, "market-plan");
   await run(page);
-  const decision = page.getByRole("button", { name: "Link exact numbers" });
+  await page.getByRole("button", { name: "Link exact numbers" }).click();
+  const decision = page.getByRole("button", { name: /^approved$/i });
   await expect(decision).toBeVisible();
   await page.getByRole("button", { name: "Stop run" }).click();
   await expect(decision).toBeHidden();
+  await expect(page.getByLabel("Companies to review")).toBeVisible();
 });

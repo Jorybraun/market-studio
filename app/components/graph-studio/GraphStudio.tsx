@@ -29,6 +29,7 @@ import {
   type RunSnapshot,
   type SavedGraph,
   type Workspace,
+  terminal,
 } from "./model";
 import { RunPanel } from "./RunPanel";
 import { pathTitles, Trace } from "./Trace";
@@ -43,8 +44,6 @@ const noMarks = {
   removed: new Set<string>(),
 };
 const isRun = (part: string) => /^(pass|item):/.test(part);
-const terminal = (r: RunSnapshot) =>
-  r.state === "complete" || r.state === "cancelled";
 
 export function GraphStudio() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
