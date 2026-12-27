@@ -92,6 +92,7 @@ export function Goal({
   setInterview,
   runtime,
   canPrompt,
+  hasThesis,
   fresh,
   value,
   change,
@@ -113,6 +114,7 @@ export function Goal({
   setInterview: (guided: boolean) => void;
   runtime?: PlannerRuntime;
   canPrompt: boolean;
+  hasThesis: boolean;
   fresh: boolean;
   messages: ChatMessage[];
   undo?: () => void;
@@ -154,7 +156,9 @@ export function Goal({
   const sendLabel = interview
     ? "Send answer"
     : local
-      ? "Draft with local rules"
+      ? fresh
+        ? "Draft with local rules"
+        : "Send to local rules"
       : "Send message";
 
   async function readPage(approvedPage: string) {
@@ -501,9 +505,6 @@ export function Goal({
               {local ? "Applying local rules…" : "Waiting for Eve’s response…"}
             </span>
           )}
-          {local && !fresh && (
-            <p>Local rules only draft once. Select any card to edit it.</p>
-          )}
           {!busy && (review || undo) && (
             <div className="line wrap">
               {review && (
@@ -602,7 +603,11 @@ export function Goal({
                   : interview
                     ? "Your answer…"
                     : local
-                      ? "Draft with local rules…"
+                      ? fresh
+                        ? "Draft with local rules…"
+                        : hasThesis
+                          ? "Set buyer to Head of Engineering"
+                          : "Open criteria"
                       : focus
                         ? "Ask Eve to edit this card…"
                         : messages.length
@@ -634,9 +639,13 @@ export function Goal({
           <small>
             {model
               ? "The selected model receives chat, public workflow details and your company profile."
-              : interview
-                ? "Guided interview · No searches or model calls."
-                : "No sources are read until you approve."}
+              : !fresh
+                ? hasThesis
+                  ? "Try “Why this market?” or “What would disprove this?”"
+                  : "Try “Open market” or “Open packet”."
+                : interview
+                  ? "Guided interview · No searches or model calls."
+                  : "No sources are read until you approve."}
           </small>
         </form>
       )}

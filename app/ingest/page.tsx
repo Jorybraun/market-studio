@@ -300,10 +300,7 @@ export default function DataIngestion() {
       : undefined;
   const fresh = JSON.stringify(config) === JSON.stringify(marketSearch());
   const interview = fresh && guided && (!node || messages.length > 0);
-  const canPrompt =
-    !!index.planner &&
-    index.planner.kind !== "unavailable" &&
-    (fresh || index.planner.kind !== "local-rules-v1");
+  const canPrompt = !!index.planner && index.planner.kind !== "unavailable";
   const plannerStatus = config.brief.planner
     ? "Drafted by " + draftOrigin(config.brief)
     : fresh
@@ -963,6 +960,7 @@ export default function DataIngestion() {
                   setInterview={setGuided}
                   runtime={index.planner}
                   canPrompt={canPrompt}
+                  hasThesis={!!config.brief.thesis}
                   fresh={fresh}
                   gateway={
                     gatewayModel
