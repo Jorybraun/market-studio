@@ -254,7 +254,9 @@ export async function screenBoard(
     );
     const uk = scope.test(location);
     const conflict = spans.find(
-      (s) => handoff.test(s.excerpt) || (uk && officeConflict.test(s.excerpt)),
+      (s) =>
+        handoff.test(s.excerpt) ||
+        (uk && officeConflict.test(s.excerpt.replace(/\bus\b/g, ""))),
     );
     const reporting = spans.find((s) =>
       /\breport(?:s|ing)? (?:directly )?to\b/i.test(s.excerpt),

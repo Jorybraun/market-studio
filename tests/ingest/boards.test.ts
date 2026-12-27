@@ -256,6 +256,18 @@ it("binds a denial to the duty after the contrast", async () => {
   expect(role.decision).toBe("hold");
 });
 
+it("does not read the pronoun us as a conflicting location", async () => {
+  await feed([
+    {
+      ...job,
+      descriptionPlain:
+        job.descriptionPlain +
+        " Work from home in the UK or join us in London.",
+    },
+  ]);
+  expect(store.open(key).packet?.screen.roles[0].decision).toBe("investigate");
+});
+
 it("checks Greenhouse totals and decodes escaped markup, and includes Lever list duties and notices", () => {
   const gh: Board = { ...board, provider: "Greenhouse" };
   const jobs = [
