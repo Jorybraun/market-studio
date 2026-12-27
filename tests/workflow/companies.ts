@@ -1,0 +1,48 @@
+import { appendFileSync } from "node:fs";
+import { body, catalogOf, emit, graph, op, operation, port } from "./fixture";
+
+export const broken = "00000137";
+
+/** Logs each provider call, so a test can count repeats across processes. */
+export const companyCatalog = (log: string, delayMs = 0) =>
+  catalogOf(
+    operation(
+      "enrich",
+      { inputs: { in: port("company") }, outputs: { out: port("fact") } },
+      async (context, { inputs }) => {
+        const number = String(inputs.in);
+        const value = await context.effect(
+          { key: "read", grant: "web", maxCostMicros: 10, input: number },
+          async () => {
+            appendFileSync(log, number + "\n");
+            await new Promise((resolve) => setTimeout(resolve, delayMs));
+            return { value: "read " + number, costMicros: 1, receipt: null };
+          },
+        );
+        if (number === broken) throw Error("No website");
+        return emit(value);
+      },
+      { effect: "read", grants: ["web"] },
+    ),
+  );
+
+export const company = graph(
+  "company",
+  { item: port("company") },
+  { result: port("fact") },
+  [op("enrich")],
+  ["input.item > enrich.in", "enrich.out > output.result"],
+);
+export const market = graph(
+  "market",
+  { items: port("Item<company>[]") },
+  { results: port("ItemResult<fact>[]") },
+  [
+    body("each", "foreach", "company", {
+      maxItems: 250,
+      concurrency: 5,
+      onItemFailure: "collect",
+    }),
+  ],
+  ["input.items > each.items", "each.results > output.results"],
+);
