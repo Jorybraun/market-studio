@@ -368,6 +368,7 @@ export function employerResults(
   run: number,
   compareVersion?: number,
   now = Date.now(),
+  { preserveDuplicates = false } = {},
 ) {
   const { version } = store.run(run);
   const plan = store.version(version);
@@ -413,7 +414,7 @@ export function employerResults(
           vacancy.title,
           vacancy.employer,
         ]);
-        if (seen.has(key)) continue;
+        if (!preserveDuplicates && seen.has(key)) continue;
         seen.add(key);
         const { employer, title, url, kind, dated, location } = vacancy;
         const assess = (brief: Plan["brief"]) => {

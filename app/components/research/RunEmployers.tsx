@@ -21,6 +21,13 @@ const evidenceType = {
   link: "Board link",
 };
 
+export function postingTarget({
+  document,
+  hash,
+}: Pick<EmployerResult, "document" | "hash">) {
+  return `#posting-${document}-${hash}`;
+}
+
 // Employers found by this run's own sources, judged against its saved market.
 export function RunEmployers({
   employers,
@@ -136,7 +143,12 @@ export function RunEmployers({
       )}
       {rows.map((row) => (
         <article key={id(row)}>
-          <strong>
+          <strong
+            tabIndex={-1}
+            data-posting={
+              row.kind === "posting" ? postingTarget(row) : undefined
+            }
+          >
             {row.kind === "posting"
               ? label[row.decision] + " · " + row.employer
               : (row.kind === "search" ? "Search lead" : "Link lead") +

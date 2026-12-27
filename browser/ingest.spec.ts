@@ -20,7 +20,7 @@ const guide = (page: Page) => button(page, "Guide me").click();
 const history = (page: Page) => page.getByLabel("Plans and run history");
 
 async function newSearch(page: Page, name: string) {
-  await page.goto("/ingest");
+  await page.goto("/ingest?new");
   await expect(history(page)).toBeEnabled();
   await history(page).selectOption("0");
   await button(page, "Workflow options").click();
