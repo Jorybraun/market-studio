@@ -559,7 +559,10 @@ export async function buildWorkflow(
         ? "GB"
         : "any",
       clues,
-      against: [p.against],
+      against:
+        !model && hiringScope(topic)
+          ? [p.against, "role has been filled", "position has been filled"]
+          : [p.against],
       reviewQuestion: p.check,
       planner: activeProvider ? activeProvider.kind : "local-rules-v1",
       plannerModel: activeProvider?.model,

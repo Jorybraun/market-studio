@@ -795,6 +795,13 @@ test.each([
           .decision,
       ).toBe("investigate");
     if (!mode)
+      expect(
+        screen(posting(text + " This role has been filled.")),
+      ).toMatchObject({
+        decision: "hold",
+        reason: "Contrary clue: role has been filled",
+      });
+    if (!mode)
       expect(screen(posting(text + " Applications closed."))).toMatchObject({
         decision: "hold",
         reason: "Contrary clue: applications closed",
