@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { SignalWatch } from "../../lib/ingest/watch";
+import { employerApproach } from "../../lib/ingest/approaches";
+import { fixturePage, hiring } from "./watch-fixture";
 import { beforeEach, expect, it } from "vitest";
 import type { Collected } from "../../lib/ingest/collect";
 import { employerResults } from "../../lib/ingest/employers";
@@ -71,10 +74,91 @@ beforeEach(async () => {
   };
 });
 
+it("preserves a failed watch read on redelivery without requesting the blocked page", async () => {
+  const url = origin + "/blocked";
+  writeFileSync(
+    join(dirname(database), "company-events.jsonl"),
+    JSON.stringify({ ...hiring, url }),
+  );
+  const watch = new SignalWatch(ingest);
+  watch.command({ op: "monitor", enabled: true, revision: 0 });
+  const signal = watch.snapshot().signals[0].id;
+  const command = {
+    op: "watchRead" as const,
+    signal,
+    url,
+    allowed: ["posting"] as ["posting"],
+  };
+  const { read } = watch.allowRead(command);
+  await ingest.drive(read!.run, new AbortController().signal);
+  watch.command({ op: "retryWatch" });
+  expect(watch.allowRead(command)).toMatchObject({
+    read: { run: read!.run, status: "failed" },
+    hold: expect.stringMatching(/Blocked by robots/),
+  });
+  expect(ingest.runs()).toHaveLength(1);
+  expect(requests).toEqual(["/robots.txt"]);
+});
+
 function reopen() {
   ingest.s.db.close();
   ingest = new Ingest(new Store(database));
 }
+
+it("routes 20 deliveries to the same PIPEY fixture stage after one grant and a restart", async () => {
+  const path = "/opening?id=43&utm_source=fixture";
+  pages.set(path, fixturePage() + '<a href="/opening/more">Other jobs</a>');
+  const url = origin + path;
+  const file = join(dirname(database), "company-events.jsonl");
+  let watch = new SignalWatch(ingest);
+  let receipt: number | undefined;
+  for (let i = 0; i < 20; i++) {
+    writeFileSync(file, JSON.stringify({ ...hiring, url }) + " ".repeat(i));
+    if (i === 0) watch.command({ op: "monitor", enabled: true, revision: 0 });
+    else watch.command({ op: "retryWatch" });
+    expect(watch.snapshot().signals).toHaveLength(1);
+    const signal = watch.snapshot().signals[0].id;
+    const command = {
+      op: "watchRead" as const,
+      signal,
+      url,
+      allowed: ["posting"] as ["posting"],
+    };
+    if (i === 0) {
+      expect(watch.employer(signal).pending).toEqual({ url, fixture: true });
+      expect(ingest.runs()).toEqual([]);
+      expect(requests).toEqual([]);
+      const { read } = watch.allowRead(command);
+      expect(read?.status).toBe("running");
+      expect(watch.allowRead(command).read).toEqual(read);
+      reopen();
+      watch = new SignalWatch(ingest);
+      expect(watch.employer(signal).read).toEqual(read);
+      await ingest.drive(read!.run, new AbortController().signal);
+    }
+    const { posting } = watch.allowRead(command);
+    expect(posting).toMatchObject({ origin: "fixture", decision: "hold" });
+    const { run, document, hash, title } = posting!;
+    receipt ??= document;
+    expect(document).toBe(receipt);
+    const stage = employerApproach(ingest, {
+      op: "approach",
+      run,
+      version: ingest.run(run).version,
+      document,
+      hash,
+      employer: hiring.name,
+      title,
+      command: { action: "view" },
+    });
+    expect(stage.base.citation).toContain(hiring.quote);
+    expect(stage.draft).toBeUndefined();
+    expect(stage.id).toBeNull();
+  }
+  expect(ingest.versions()).toHaveLength(1);
+  expect(ingest.runs()).toMatchObject([{ documents: 1, status: "complete" }]);
+  expect(requests).toEqual(["/robots.txt", path]);
+});
 
 function site(
   id: string,

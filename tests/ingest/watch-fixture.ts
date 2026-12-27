@@ -11,6 +11,23 @@ export const hiring = {
   quote: "Build integrations with customers in London.",
 };
 
+export function fixturePage(titles = ["Forward Deployed Engineer"]) {
+  const jobs = titles.map((title) => ({
+    "@type": "JobPosting",
+    title,
+    hiringOrganization: { name: hiring.name },
+    datePosted: hiring.date,
+    description: hiring.quote,
+  }));
+  return (
+    "<title>Careers</title><p>" +
+    hiring.quote +
+    '</p><script type="application/ld+json">' +
+    JSON.stringify(jobs) +
+    "</script>"
+  );
+}
+
 export function savePosting(
   ingest: Ingest,
   titles = ["Forward Deployed Engineer"],
@@ -33,13 +50,6 @@ export function savePosting(
     ingest.versions().find((v) => v.name === config.name)?.revision ?? 0,
   );
   const run = ingest.start(version, ["jobs"], false, crypto.randomUUID());
-  const jobs = titles.map((title) => ({
-    "@type": "JobPosting",
-    title,
-    hiringOrganization: { name: hiring.name },
-    datePosted: hiring.date,
-    description: hiring.quote,
-  }));
   ingest.commit(run, 1, "jobs", {
     label: "Fixture",
     detail: {},
@@ -53,11 +63,7 @@ export function savePosting(
         dated: null,
         dateBasis: null,
         text: hiring.quote,
-        raw: Buffer.from(
-          '<script type="application/ld+json">' +
-            JSON.stringify(jobs) +
-            "</script>",
-        ),
+        raw: Buffer.from(fixturePage(titles)),
         receipt: { contentType: "text/html" },
         companies: [],
       },

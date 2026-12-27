@@ -24,6 +24,7 @@ import {
   sandboxCommand,
   watchCommand,
   watchEmployerCommand,
+  watchReadCommand,
 } from "../../../lib/ingest/watch";
 import { guarded } from "../guard";
 import {
@@ -41,6 +42,7 @@ const id = z.int().positive(),
 const request = z.discriminatedUnion("op", [
   ...watchCommand.options,
   watchEmployerCommand,
+  watchReadCommand,
   sandboxCommand,
   approachCommand,
   templateCommand,
@@ -128,6 +130,11 @@ export async function POST(req: Request) {
         return Response.json(sandboxWatch().command(q.command));
       case "watchEmployer":
         return Response.json(signalWatch().employer(q.signal));
+      case "watchRead": {
+        const result = signalWatch().allowRead(q);
+        if (result.read) wakeIngest();
+        return Response.json(result);
+      }
       case "watch":
       case "monitor":
       case "retryWatch":

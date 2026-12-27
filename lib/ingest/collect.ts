@@ -54,13 +54,14 @@ const pageBytes = 2_000_000;
 const pace = () => (fixtureOrigin() ? 40 : 1000);
 export { requestLimit } from "./plan";
 export function open(s: Source): State {
+  const seeds =
+    s.kind === "website"
+      ? s.seeds.map((url) => (s.exactPageOnly ? url : clean(new URL(url))))
+      : [];
   return {
     status: "open",
-    queue:
-      s.kind === "website"
-        ? s.seeds.map((url) => ({ url: clean(new URL(url)), depth: 0 }))
-        : [],
-    seen: s.kind === "website" ? s.seeds.map((u) => clean(new URL(u))) : [],
+    queue: seeds.map((url) => ({ url, depth: 0 })),
+    seen: seeds,
     done: [],
     missed: [],
     skipped: {},
@@ -128,7 +129,8 @@ async function website(s: Site, state: State, c: Context): Promise<Step> {
           ...options("text/plain"),
           maxBytes: 512000,
           redirect: (t) => {
-            if (c.exactPageOnly) throw new Skip("robots.txt redirected");
+            if (c.exactPageOnly || s.exactPageOnly)
+              throw new Skip("robots.txt redirected");
             if (t.origin !== u.origin || !inside(t))
               throw new Skip("robots.txt unavailable");
           },
@@ -164,7 +166,8 @@ async function website(s: Site, state: State, c: Context): Promise<Step> {
       {
         ...options("text/html, text/plain;q=0.8"),
         redirect: async (target) => {
-          if (c.exactPageOnly) throw new Skip("Page redirected");
+          if (c.exactPageOnly || s.exactPageOnly)
+            throw new Skip("Page redirected");
           await permitted(target);
           await wait(delay, c.signal);
         },
@@ -176,7 +179,7 @@ async function website(s: Site, state: State, c: Context): Promise<Step> {
     const type = res.headers["content-type"] ?? "";
     if (!/^(?:text\/html|application\/xhtml\+xml|text\/plain)\b/i.test(type))
       throw new Skip("Not a text page");
-    const url = clean(new URL(res.url));
+    const url = s.exactPageOnly ? res.url : clean(new URL(res.url));
     if (state.done.includes(url))
       return {
         state,
@@ -200,7 +203,7 @@ async function website(s: Site, state: State, c: Context): Promise<Step> {
     state.fetched++;
     const words = c.plan.brief.clues.join(" ").toLowerCase();
     const found: { url: string; depth: number; rank: number }[] = [];
-    for (const link of page.links) {
+    for (const link of s.exactPageOnly ? [] : page.links) {
       const target = webUrl(link.url);
       if (!target) continue;
       if (!inside(target)) {

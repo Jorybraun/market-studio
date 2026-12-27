@@ -28,6 +28,7 @@ export const keywords = (v: string) => [
 const website = z.strictObject({
   id,
   kind: z.literal("website"),
+  exactPageOnly: z.literal(true).optional(),
   seeds: z
     .array(
       z
@@ -378,7 +379,9 @@ export const searchQueries = (
         .map((c) => c + (p.brief.geography === "GB" ? " UK" : ""));
 export const requestLimit = (p: Plan, s: Source) =>
   s.kind === "website"
-    ? s.pages * 3 + 10
+    ? s.exactPageOnly
+      ? 2
+      : s.pages * 3 + 10
     : s.kind === "search"
       ? (searchQueries(p, s).length + s.read) * 2
       : s.kind === "registry"

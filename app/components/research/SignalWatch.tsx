@@ -131,22 +131,66 @@ function Proposal({
 function SavedPosting({ signal }: { signal: string }) {
   const [result, setResult] = useState<WatchEmployer>();
   const [attempt, retry] = useState(0);
+  const [allowed, setAllowed] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState("");
   useEffect(() => {
     let cancelled = false;
-    api<WatchEmployer>("watchEmployer", { signal }, "/api/ingest")
-      .then((value) => {
-        if (!cancelled) setResult(value);
-      })
-      .catch(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    async function check() {
+      try {
+        const value = await api<WatchEmployer>(
+          "watchEmployer",
+          { signal },
+          "/api/ingest",
+        );
+        if (cancelled) return;
+        setResult(value);
+        if (
+          value.read?.status === "running" ||
+          value.read?.status === "stepping"
+        )
+          timer = setTimeout(check, 1000);
+      } catch {
         if (!cancelled)
           setResult({ hold: "Could not verify the saved receipt." });
-      });
+      }
+    }
+    void check();
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [signal, attempt]);
+  function recheck() {
+    setAllowed(false);
+    setError("");
+    setResult(undefined);
+    retry((n) => n + 1);
+  }
+  async function run(url: string) {
+    setStarting(true);
+    setError("");
+    try {
+      await api(
+        "watchRead",
+        { signal, url, allowed: ["posting"] },
+        "/api/ingest",
+      );
+      recheck();
+    } catch (e) {
+      setAllowed(false);
+      setError(
+        e instanceof Error
+          ? e.message
+          : "Recheck the saved posting before retrying.",
+      );
+    } finally {
+      setStarting(false);
+    }
+  }
   if (!result) return <small role="status">Checking saved postings…</small>;
-  const { posting } = result;
+  const { posting, pending, read } = result;
   return (
     <section className="watch-proposal" aria-label="Saved employer review">
       {posting ? (
@@ -175,12 +219,47 @@ function SavedPosting({ signal }: { signal: string }) {
         <>
           <b>Evidence hold</b>
           <p>{result.hold}</p>
-          <button
-            onClick={() => {
-              setResult(undefined);
-              retry(attempt + 1);
-            }}
-          >
+          {pending && (
+            <div className="watch-grant">
+              <div className="eyebrow">
+                {pending.fixture ? "Fixture only · " : ""}Pending evidence read
+              </div>
+              <strong>{pending.url}</strong>
+              <small>
+                PIPEY hiring · Save one page and check robots.txt. No redirects,
+                linked pages, paid calls or contact.
+              </small>
+              <label className="grant">
+                <input
+                  type="checkbox"
+                  checked={allowed}
+                  disabled={starting}
+                  onChange={(e) => setAllowed(e.target.checked)}
+                />
+                Allow this page once
+              </label>
+              <button
+                className="primary"
+                disabled={!allowed || starting}
+                onClick={() => run(pending.url)}
+              >
+                {starting ? "Starting…" : "Run evidence read"}
+              </button>
+              {error && <small role="alert">{error}</small>}
+            </div>
+          )}
+          {read && (
+            <p role="status">
+              <a
+                href={`/ingest?run=${read.run}`}
+                target="_blank"
+                rel="noopener"
+              >
+                Evidence run #{read.run} · {read.status} ↗
+              </a>
+            </p>
+          )}
+          <button disabled={starting} onClick={recheck}>
             Recheck saved postings
           </button>
         </>

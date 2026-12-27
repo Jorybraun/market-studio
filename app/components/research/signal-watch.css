@@ -103,6 +103,17 @@
 .watch-proposal p:first-of-type {
   font-size: 16px;
 }
+.watch-grant {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  background: var(--tint);
+  border-radius: 8px;
+  margin-bottom: 12px;
+}
+.watch-grant strong {
+  overflow-wrap: anywhere;
+}
 .watch-result {
   padding: 12px;
   border-radius: 8px;
