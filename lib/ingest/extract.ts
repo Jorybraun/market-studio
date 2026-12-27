@@ -74,12 +74,115 @@ export function html(source: string, url: string) {
   parser.end();
   const published = date(meta["article:published_time"]);
   return {
-    text: tidy(text.join("")),
+    text: publishedText(tidy(text.join("")), source, meta),
     title: tidy(title.join("")).slice(0, 300),
     publisher: (meta["og:site_name"] ?? new URL(url).hostname).slice(0, 120),
     published,
     links: /\b(?:nofollow|none)\b/i.test(meta.robots ?? "") ? [] : links,
   };
+}
+// Script-rendered job boards often leave the body empty. Keep published
+// schema.org JobPosting text and, if the page still has none, its description.
+function publishedText(
+  body: string,
+  source: string,
+  meta: Record<string, string>,
+) {
+  const parts = [body];
+  let data: string | undefined;
+  const parser = new Parser({
+    onopentag(tag, attrs) {
+      if (tag === "script" && attrs.type === "application/ld+json") data = "";
+    },
+    ontext(text) {
+      if (data !== undefined) data += text;
+    },
+    onclosetag(tag) {
+      if (tag !== "script" || data === undefined) return;
+      const block = data;
+      data = undefined;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(block);
+      } catch {
+        return;
+      }
+      const items =
+        parsed && typeof parsed === "object" && "@graph" in parsed
+          ? (parsed as { "@graph": unknown })["@graph"]
+          : parsed;
+      for (const item of Array.isArray(items) ? items : [items]) {
+        const posting = jobPosting(item);
+        if (posting) parts.push(posting);
+      }
+    },
+  });
+  parser.write(source);
+  parser.end();
+  const published = tidy(parts.filter(Boolean).join("\n"));
+  if (published) return published;
+  return tidy(meta.description ?? meta["og:description"] ?? "");
+}
+function jobPosting(item: unknown) {
+  if (!item || typeof item !== "object") return "";
+  const row = item as Record<string, unknown>;
+  const types = [row["@type"] ?? []].flat();
+  if (!types.includes("JobPosting") || typeof row.description !== "string")
+    return "";
+  const org =
+    row.hiringOrganization && typeof row.hiringOrganization === "object"
+      ? (row.hiringOrganization as { name?: unknown }).name
+      : undefined;
+  const place = [row.jobLocation ?? []]
+    .flat()
+    .map((location) => {
+      if (!location || typeof location !== "object") return "";
+      const address = (location as { address?: unknown }).address;
+      if (!address || typeof address !== "object") return "";
+      const a = address as Record<string, unknown>;
+      const country =
+        typeof a.addressCountry === "string"
+          ? a.addressCountry
+          : a.addressCountry && typeof a.addressCountry === "object"
+            ? (a.addressCountry as { name?: unknown }).name
+            : undefined;
+      return [a.addressLocality, a.addressRegion, country]
+        .filter((part) => typeof part === "string" && part)
+        .join(", ");
+    })
+    .filter(Boolean)
+    .join(" · ");
+  return tidy(
+    [
+      typeof row.title === "string" ? row.title : "",
+      typeof org === "string" ? org : "",
+      place,
+      typeof row.datePosted === "string" ? row.datePosted : "",
+      htmlFragment(row.description),
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  );
+}
+function htmlFragment(source: string) {
+  const text: string[] = [];
+  let skip = 0;
+  const parser = new Parser({
+    onopentag(tag) {
+      if (hidden.has(tag)) skip++;
+      if (!skip && block.test(tag)) text.push("\n");
+    },
+    ontext(value) {
+      if (!skip) text.push(value);
+    },
+    onclosetag(tag) {
+      if (hidden.has(tag)) skip = Math.max(0, skip - 1);
+      else if (block.test(tag)) text.push("\n");
+    },
+  });
+  parser.write(source);
+  parser.end();
+  return tidy(text.join(""));
 }
 const around = (text: string, start: number, end: number) =>
   text

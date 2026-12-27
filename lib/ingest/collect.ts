@@ -152,6 +152,7 @@ async function website(s: Site, state: State, c: Context): Promise<Step> {
         500,
       ).catch((e) => {
         if (c.signal.aborted || e instanceof Budget) throw e;
+        if (e instanceof Skip) throw e;
         throw new Skip("robots.txt unavailable");
       });
       if (

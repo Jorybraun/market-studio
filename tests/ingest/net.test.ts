@@ -186,6 +186,29 @@ it("applies merged groups, precedence, delays and literal encoded wildcard chara
   expect(robots("é".repeat(256001), agentName).allows("/")).toBe(false);
 });
 
+it("reports a private robots address instead of hiding it", async () => {
+  vi.stubEnv("STUDIO_FIXTURE_ORIGIN", "");
+  const resolver: { lookup: LookupFunction } = dns;
+  vi.spyOn(resolver, "lookup").mockImplementation((_, opts, done) => {
+    expect(opts.all).toBe(true);
+    done(null, [{ address: "198.18.0.53", family: 4 }]);
+  });
+  const plan = initialPlan();
+  const site = newSource("website", []);
+  if (site.kind !== "website") throw Error("Expected website");
+  site.seeds = ["https://jobs.example.test/role"];
+  plan.sources = [site];
+  const step = await collect(site, open(site), {
+    plan,
+    signal: AbortSignal.timeout(3000),
+    reserve: vi.fn(),
+    checkpoint: vi.fn(),
+  });
+  expect(step.documents).toHaveLength(0);
+  expect(step.detail).toMatchObject({ reason: "Private or reserved address" });
+  expect(step.state.skipped).toEqual({ "Private or reserved address": 1 });
+});
+
 it("denies ambiguous policy responses and permits a missing policy", async () => {
   for (const status of [206, 302, 304, 401, 403, 429, 503]) {
     respond = (_, res) => res.writeHead(status).end();
