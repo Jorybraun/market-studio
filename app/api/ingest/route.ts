@@ -20,7 +20,11 @@ import {
   signalWatch,
   wakeIngest,
 } from "../../../lib/ingest/worker";
-import { sandboxCommand, watchCommand } from "../../../lib/ingest/watch";
+import {
+  sandboxCommand,
+  watchCommand,
+  watchEmployerCommand,
+} from "../../../lib/ingest/watch";
 import { guarded } from "../guard";
 import {
   buildWorkflow,
@@ -36,6 +40,7 @@ const id = z.int().positive(),
   allowed = z.array(z.string().max(40)).max(8);
 const request = z.discriminatedUnion("op", [
   ...watchCommand.options,
+  watchEmployerCommand,
   sandboxCommand,
   approachCommand,
   templateCommand,
@@ -121,6 +126,8 @@ export async function POST(req: Request) {
         return Response.json(templateLearning(s, q.version, q.command));
       case "sandbox":
         return Response.json(sandboxWatch().command(q.command));
+      case "watchEmployer":
+        return Response.json(signalWatch().employer(q.signal));
       case "watch":
       case "monitor":
       case "retryWatch":

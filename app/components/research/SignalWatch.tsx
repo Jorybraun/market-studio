@@ -12,9 +12,11 @@ import {
 import type {
   OutboundCommand,
   WatchCommand,
+  WatchEmployer,
   WatchSnapshot,
 } from "../../../lib/ingest/watch";
 import { api } from "../../client";
+import { postingTarget } from "./RunEmployers";
 import "./signal-watch.css";
 
 type Item = WatchSnapshot["signals"][number];
@@ -126,6 +128,67 @@ function Proposal({
   );
 }
 
+function SavedPosting({ signal }: { signal: string }) {
+  const [result, setResult] = useState<WatchEmployer>();
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    api<WatchEmployer>("watchEmployer", { signal }, "/api/ingest")
+      .then((value) => {
+        if (!cancelled) setResult(value);
+      })
+      .catch(() => {
+        if (!cancelled)
+          setResult({ hold: "Could not verify the saved receipt." });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [signal, attempt]);
+  if (!result) return <small role="status">Checking saved postings…</small>;
+  const { posting } = result;
+  return (
+    <section className="watch-proposal" aria-label="Saved employer review">
+      {posting ? (
+        <>
+          <div className="eyebrow">
+            {posting.origin === "fixture" ? "Fixture only" : "Saved posting"} ·{" "}
+            {posting.decision}
+          </div>
+          <p>
+            <b>{posting.title}</b> · {posting.reason}
+          </p>
+          <a
+            href={`/ingest?run=${posting.run}${postingTarget(posting)}`}
+            target="_blank"
+            rel="noopener"
+          >
+            Review employer · Run #{posting.run} · v{posting.revision} · Receipt
+            #{posting.document} ↗
+          </a>
+          <small>
+            Check the employer, hiring owner and agency permission before any
+            approach. No approval carries over.
+          </small>
+        </>
+      ) : (
+        <>
+          <b>Evidence hold</b>
+          <p>{result.hold}</p>
+          <button
+            onClick={() => {
+              setResult(undefined);
+              retry(attempt + 1);
+            }}
+          >
+            Recheck saved postings
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
+
 function Evidence({
   item,
   draft,
@@ -167,6 +230,12 @@ function Evidence({
         <small>{item.hash}</small>
         <p>Matched by the supplied GB number, not independently verified.</p>
       </details>
+      {!item.outbound &&
+        event.kind === "hiring" &&
+        decision?.value.choice !== "dismissed" &&
+        (!feedback || feedback.value.outcome === "supported") && (
+          <SavedPosting signal={id} />
+        )}
       <div className="watch-action">
         <div className="eyebrow">Research action · v{item.revision}</div>
         <h3>{item.action}</h3>

@@ -49,6 +49,8 @@ The board is a provisional employer account, not a legal-entity match. Versioned
 3. Append new lines or atomically replace the file. Keep unseen rows until a successful read. A GB number, date, kind and citation identify one event and research proposal. Conflicting rewrites, invalid rows and missing files fail the whole check; correct the source and use **Retry now** or wait 30 seconds. See **Live trace** for changes and recovery. Pausing stops reads, not access to prior evidence.
 4. Inspect a company's history, approve or dismiss each manual research action, then record the finding and evidence after review. A recorded decision and outcome are final. These are not commercial labels. Rows and feedback are retained in the private workspace.
 
+For a **Hiring** signal, **Review employer** opens the original run at the saved posting in a new tab. Studio looks for one saved page at the exact citation URL (including query), one job, the same employer name and the same UTC posting day. Missing or ambiguous evidence stays on hold. **Recheck saved postings** only looks in this workspace. It never starts a run or visits a URL. This is a receipt lookup, not verification of the quote or GB identity. Check the original decision, buyer and agency restrictions and review the copy separately. No watch decision approves a draft or contact.
+
 ## Email template review · manual records only
 
 1. Save a workflow with an **ICP & buyer** card. In that card's Config, open **Email template · manual review**. Save generic subject, body and closing question. Each saved workflow revision owns a separate template history; reopen the original saved plan for late results. Nothing is sent, scheduled or approved for contact.

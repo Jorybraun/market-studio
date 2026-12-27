@@ -5,6 +5,7 @@ import { z } from "zod";
 import { append, read, registrySchema, retry } from "../registry/history";
 import { gbAccountId, label, resolverRevision } from "../registry/identity";
 import type { Store } from "../store";
+import { employerResults } from "./employers";
 import { webUrl } from "./plan";
 import { act, fictionalFeed, lastExample, outbound, propose } from "./sandbox";
 import type { Ingest } from "./store";
@@ -33,6 +34,10 @@ const event = z.strictObject({
 });
 
 const signal = z.string().regex(/^signal:[a-f0-9]{64}$/);
+export const watchEmployerCommand = z.strictObject({
+  op: z.literal("watchEmployer"),
+  signal,
+});
 export const watchCommand = z.discriminatedUnion("op", [
   z.strictObject({
     op: z.literal("watch"),
@@ -132,7 +137,7 @@ function source(store: Store) {
 export class SignalWatch {
   private readonly s: Store;
   constructor(
-    ingest: Ingest,
+    private readonly ingest: Ingest,
     private readonly sandbox = false,
   ) {
     this.s = ingest.s;
@@ -151,6 +156,80 @@ export class SignalWatch {
 
   private status() {
     return this.s.one<Status>("select * from signal_watch where id=1")!;
+  }
+
+  // Navigate to original evidence only. Never turn a feed quote or supplied
+  // company number into a posting, a verified identity or an approval.
+  employer(id: string) {
+    const saved = read<Signal>(this.s, id);
+    if (this.sandbox || !saved || saved.value.event.kind !== "hiring")
+      throw Error("Open a saved hiring signal.");
+    const { event } = saved.value;
+    const feedback = read<Feedback>(this.s, "feedback:" + id);
+    if (
+      read<Decision>(this.s, "decision:" + id)?.value.choice === "dismissed" ||
+      (feedback && feedback.value.outcome !== "supported")
+    )
+      return { hold: "Research closed without a supported finding." };
+
+    const pages = this.s.many<{ id: number; run: number }>(
+      "select id,run from ingest_documents where url=? and kind='page' limit 2",
+      event.url,
+    );
+    if (!pages.length)
+      return {
+        hold: "No saved page at this exact URL. A search lead or feed quote is not a job posting.",
+      };
+    if (pages.length > 1)
+      return {
+        hold: "Multiple receipts for this URL. Check the original runs before choosing a posting.",
+      };
+    const page = pages[0];
+    const run = this.ingest.run(page.run);
+    if (["running", "stepping", "paused"].includes(run.status))
+      return { hold: "Check again after the source run finishes." };
+    const postings = employerResults(this.ingest, run.id).employers.filter(
+      (row) => row.document === page.id && row.kind === "posting",
+    );
+    if (postings.length !== 1)
+      return {
+        hold: postings.length
+          ? "Multiple jobs on this page. Check the exact role before review."
+          : "No job posting in the saved market results for this page.",
+      };
+    const {
+      employer,
+      title,
+      dated,
+      document,
+      hash,
+      origin,
+      decision,
+      reason,
+      revision,
+    } = postings[0];
+    if (employer !== event.name)
+      return { hold: "Check the employer name against the saved posting." };
+    const timestamp = z.iso.datetime({ offset: true }).safeParse(dated);
+    const day = timestamp.success
+      ? new Date(timestamp.data).toISOString().slice(0, 10)
+      : dated;
+    if (day !== event.date)
+      return {
+        hold: "The saved posting date is missing or differs from the event date.",
+      };
+    return {
+      posting: {
+        run: run.id,
+        revision,
+        document,
+        hash,
+        title,
+        origin,
+        decision,
+        reason,
+      },
+    };
   }
 
   private save<T>(kind: string, id: string, value: T) {
@@ -373,3 +452,4 @@ export class SignalWatch {
   }
 }
 export type WatchSnapshot = ReturnType<SignalWatch["snapshot"]>;
+export type WatchEmployer = ReturnType<SignalWatch["employer"]>;

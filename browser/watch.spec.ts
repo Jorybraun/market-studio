@@ -1,6 +1,9 @@
 import { test, expect } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { Store } from "../lib/store";
+import { Ingest } from "../lib/ingest/store";
+import { hiring, savePosting } from "../tests/ingest/watch-fixture";
 
 test("watch continues with the inspector closed; retries and review survive reload", async ({
   page,
@@ -128,4 +131,87 @@ test("fictional outbound needs a second approval and survives reload without tou
   await page.goto("/ingest?new&watch");
   await expect(link).toBeVisible();
   await expect(dialog.getByText(/Fictional Elm/)).toHaveCount(0);
+});
+
+test("a scheduled hiring signal opens its original fixture receipt without starting a new run", async ({
+  page,
+}, info) => {
+  test.skip(
+    !/^http:\/\/127\.0\.0\.1:\d+$/.test(
+      process.env.STUDIO_FIXTURE_ORIGIN ?? "",
+    ),
+    "Fixture workspace only",
+  );
+  const dir = info.config.webServer!.env!.STUDIO_DIRECTORY;
+  const file = join(dir, "company-events.jsonl");
+  const store = new Store(join(dir, "workspace.sqlite3"));
+  const run = savePosting(new Ingest(store));
+  store.db.close();
+  const missing = JSON.stringify({
+    ...hiring,
+    number: "00123457",
+    name: "Unmatched (fixture)",
+    url: hiring.url + "1",
+  });
+  await writeFile(file, missing);
+  await page.goto("/ingest?new&watch");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText("Allow local reads").click();
+  await dialog.getByRole("button", { name: /Unmatched/ }).click();
+  await expect(dialog.getByText("Evidence hold")).toBeVisible();
+  await dialog.getByText("Recheck saved postings").click();
+  await expect(dialog.getByText(/No saved page/)).toBeVisible();
+  await expect(
+    dialog.getByRole("link", { name: /Review employer/ }),
+  ).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("watch-hold.png") });
+  const event = JSON.stringify(hiring);
+  await writeFile(file, [missing, event, event].join("\n"));
+  const item = dialog.getByRole("button", { name: /Northwind/ });
+  await item.click({ timeout: 18000 });
+  const link = dialog.getByRole("link", { name: /Review employer/ });
+  await expect(link).toContainText("Run #" + run);
+  const href = await link.getAttribute("href");
+  await dialog.getByText("Check now").click();
+  await dialog.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(dialog.getByText("Paused", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(item).toHaveCount(1);
+  await expect(link).toHaveAttribute("href", href!);
+  await page.screenshot({ path: info.outputPath("watch-match.png") });
+  const popup = page.waitForEvent("popup");
+  await link.click();
+  const inspector = await popup;
+  const posting = inspector.getByText("Hold · " + hiring.name, { exact: true });
+  await expect(posting).toBeFocused();
+  await expect(posting).toBeInViewport();
+  await inspector.getByText("PIPEY approach").click();
+  const approach = inspector.locator(".employer-approach");
+  await expect(approach.getByText("Fixture simulation")).toBeVisible();
+  await expect(approach.getByRole("checkbox")).not.toBeChecked();
+  await expect(approach).toContainText("Hiring owner unverified");
+  await approach.scrollIntoViewIfNeeded();
+  await inspector.screenshot({ path: info.outputPath("watch-review.png") });
+  await inspector.reload();
+  await expect(posting).toBeFocused();
+  await inspector.goto("/ingest?run=" + run + "#posting-1-mismatched");
+  await inspector.reload();
+  await expect(
+    inspector.getByText(/Could not identify the original posting/),
+  ).toBeVisible();
+  await expect(approach).toHaveCount(0);
+  const audit = new Store(join(dir, "workspace.sqlite3"));
+  try {
+    expect(audit.one("select max(id) id from ingest_runs")).toEqual({
+      id: run,
+    });
+    expect(
+      audit.one(
+        "select id from registry_entries where kind like 'approach:%' and run=?",
+        run,
+      ),
+    ).toBeUndefined();
+  } finally {
+    audit.db.close();
+  }
 });

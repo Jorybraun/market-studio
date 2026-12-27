@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../../lib/store";
 import { Ingest } from "../../lib/ingest/store";
-import { SignalWatch, watchCommand } from "../../lib/ingest/watch";
+import {
+  SignalWatch,
+  watchCommand,
+  watchEmployerCommand,
+} from "../../lib/ingest/watch";
+import { hiring, savePosting } from "./watch-fixture";
 
 const row = {
   number: "00123456",
@@ -38,9 +43,83 @@ beforeEach(() => {
   start();
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.useRealTimers();
   db.db.close();
   rmSync(dir, { recursive: true });
+});
+
+it("routes a scheduled hiring signal back to one immutable receipt after retries and restart", () => {
+  vi.stubEnv("STUDIO_FIXTURE_ORIGIN", "http://127.0.0.1:4197");
+  const ingest = new Ingest(db);
+  const run = savePosting(ingest);
+  const [doc] = ingest.documents(run);
+  feed(row);
+  watch.command(grant);
+  expect(() => watch.employer(watch.snapshot().signals[0].id)).toThrow(
+    /hiring/,
+  );
+  feed(hiring, hiring);
+  advance(10);
+  const { signals, status } = watch.snapshot();
+  expect(status.scheduled).toBe(1);
+  expect(signals).toHaveLength(2);
+  const signal = signals[0].id;
+  const result = watch.employer(signal);
+  expect(result.posting).toMatchObject({
+    run,
+    revision: 1,
+    document: doc.id,
+    hash: doc.hash,
+    origin: "fixture",
+    decision: "hold",
+  });
+  expect(
+    watchEmployerCommand.safeParse({ op: "watchEmployer", signal, run })
+      .success,
+  ).toBe(false);
+  db.db.close();
+  start();
+  watch.command({ op: "retryWatch" });
+  const changes = () => db.one("select total_changes() as count");
+  const before = changes();
+  expect(watch.employer(signal)).toEqual(result);
+  expect(watch.snapshot().signals).toEqual(signals);
+  expect(changes()).toEqual(before);
+  expect(() => new SignalWatch(new Ingest(db), true).employer(signal)).toThrow(
+    /hiring/,
+  );
+  savePosting(new Ingest(db));
+  expect(watch.employer(signal).hold).toMatch(/Multiple receipts/);
+});
+
+it("holds a different URL, date or employer name and respects dismissal", () => {
+  vi.stubEnv("STUDIO_FIXTURE_ORIGIN", "http://127.0.0.1:4197");
+  feed(
+    hiring,
+    { ...hiring, url: hiring.url + "0" },
+    { ...hiring, date: "2025-01-31" },
+    { ...hiring, number: "00123457", name: "Another employer" },
+  );
+  watch.command(grant);
+  const [other, old, query, exact] = watch.snapshot().signals;
+  expect(watch.employer(exact.id).hold).toMatch(/No saved page/);
+  savePosting(new Ingest(db));
+  expect(watch.employer(query.id).hold).toMatch(/No saved page/);
+  expect(watch.employer(old.id).hold).toMatch(/posting date/);
+  expect(watch.employer(other.id).hold).toMatch(/employer name/);
+  watch.command({ op: "decide", signal: exact.id, choice: "dismissed" });
+  expect(watch.employer(exact.id).hold).toMatch(/closed/);
+});
+
+it("holds ambiguous roles on one page", () => {
+  vi.stubEnv("STUDIO_FIXTURE_ORIGIN", "http://127.0.0.1:4197");
+  savePosting(new Ingest(db), ["FDE", "Solutions engineer"]);
+  feed(hiring);
+  watch.command(grant);
+  expect(watch.employer(watch.snapshot().signals[0].id).hold).toMatch(
+    /Multiple jobs/,
+  );
 });
 function advance(seconds: number) {
   vi.setSystemTime(Date.now() + seconds * 1000);

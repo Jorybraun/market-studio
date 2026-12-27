@@ -44,7 +44,10 @@ import { SignalWatch } from "../components/research/SignalWatch";
 import EmployerBoards, {
   clearBoardSelection,
 } from "../components/research/EmployerBoards";
-import { RunEmployers } from "../components/research/RunEmployers";
+import {
+  postingTarget,
+  RunEmployers,
+} from "../components/research/RunEmployers";
 import type { EmployerResult } from "../../lib/ingest/employers";
 import { api, download } from "../client";
 import { summarizeCoverage } from "../../lib/ingest/market";
@@ -504,6 +507,14 @@ export default function DataIngestion() {
       return;
     }
     const requested = Number(query.get("run"));
+    if (
+      window.location.hash.startsWith("#posting-") &&
+      !next.runs.some((r) => r.id === requested)
+    ) {
+      setError("The saved posting is outside the available run history.");
+      setBusy(false);
+      return;
+    }
     const current =
       next.runs.find((r) => r.id === requested) ??
       next.runs.find(open) ??
@@ -1970,7 +1981,20 @@ function RunReport({
     if (active(run)) return;
     call<Evidence>("evidence", { run: run.id })
       .then((result) => {
-        if (!cancelled) setSnapshot({ epoch: run.epoch, evidence: result });
+        if (cancelled) return;
+        const target = window.location.hash;
+        if (
+          target.startsWith("#posting-") &&
+          result.employers?.filter(
+            (row) => row.kind === "posting" && postingTarget(row) === target,
+          ).length !== 1
+        ) {
+          setError(
+            "Evidence hold · Could not identify the original posting. Recheck Signal watch.",
+          );
+          return;
+        }
+        setSnapshot({ epoch: run.epoch, evidence: result });
       })
       .catch(() => {
         if (!cancelled) setError("Could not load saved evidence.");
@@ -1979,6 +2003,16 @@ function RunReport({
       cancelled = true;
     };
   }, [run, reload]);
+
+  useEffect(() => {
+    const target = window.location.hash;
+    if (!data || !target.startsWith("#posting-")) return;
+    const heading = Array.from(
+      scroll.current?.querySelectorAll<HTMLElement>("[data-posting]") ?? [],
+    ).find((element) => element.dataset.posting === target);
+    heading?.focus();
+    heading?.scrollIntoView({ block: "start" });
+  }, [data]);
 
   const branches = run.branches.filter((b) => b.run === run.id);
   const summary = summarizeCoverage({ ...run, branches });
