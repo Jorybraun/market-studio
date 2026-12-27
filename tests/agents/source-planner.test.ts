@@ -16,7 +16,8 @@ import {
   type PlannerModel,
   type PlannerSnapshot,
 } from "../../lib/agents/source-planner";
-import { newSource } from "../../lib/ingest/plan";
+import { marketPreset } from "../../lib/agents/source-planner/markets";
+import { newSource, requestLimit } from "../../lib/ingest/plan";
 import { mentions } from "../../lib/ingest/extract";
 
 const cutoffAt = "2026-02-01T00:00:00.000Z";
@@ -705,6 +706,90 @@ test("goal builds bounded public sources, counterqueries and a packet question w
   expect(draft.limits.paidCalls).toBe(0);
   expect(draft).not.toHaveProperty("allowed");
 });
+
+test.each([
+  {
+    id: "pipey",
+    source: "careers",
+    queries: [
+      'London UK careers "forward deployed engineer" customer integrations production',
+      'London UK careers "solutions engineer" customer integrations pre-sales demos',
+    ],
+    evidence:
+      "You work with customers, write production code and own deployment.",
+    counterexample: "You run pre-sales demos before handing off to delivery.",
+  },
+  {
+    id: "advisory",
+    source: "services",
+    queries: [
+      'UK "buy-side" advisory services acquisition search "identify acquisition targets"',
+      'UK "buy-side" advisory services acquisition search "automated deal sourcing"',
+    ],
+    evidence:
+      "Our analysts identify acquisition targets, build target lists and screen targets.",
+    counterexample: "Our platform provides automated deal sourcing.",
+  },
+] as const)(
+  "$id drafts a bounded UK research plan offline",
+  async ({ id, source, queries, evidence, counterexample }) => {
+    const { goal, thesis, proposal } = marketPreset(id);
+    expect(Object.keys(thesis).sort()).toEqual([
+      "alternative",
+      "approver",
+      "buyer",
+      "exclusions",
+      "hold",
+      "icp",
+      "rationale",
+      "segment",
+      "trigger",
+      "window",
+    ]);
+    for (const value of Object.values(thesis)) {
+      expect(value).toBe(value.trim());
+      expect(value.length).toBeGreaterThanOrEqual(3);
+      expect(value.length).toBeLessThanOrEqual(240);
+    }
+    expect(thesis.segment).not.toBe(thesis.alternative);
+    expect(thesis.buyer).not.toBe(thesis.approver);
+    expect(proposal.source).toBe(source);
+    expect([proposal.query, proposal.counterQuery]).toEqual(queries);
+
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const draft = await buildWorkflow(goal, async () => proposal);
+      expect(fetch).not.toHaveBeenCalled();
+      expect(draft.name).toBe(proposal.name);
+      expect(draft.brief).toMatchObject({
+        question: goal,
+        geography: "GB",
+        planner: "local-rules-v1",
+        reviewQuestion: proposal.check,
+        clues: proposal.clues,
+        against: [proposal.against],
+      });
+      expect(draft.sources).toMatchObject([
+        { kind: "search", account: false, queries, results: 5, read: 8 },
+      ]);
+      expect(requestLimit(draft, draft.sources[0])).toBe(20);
+      expect(draft.limits).toEqual({ attempts: 1, paidCalls: 0 });
+      expect(draft).not.toHaveProperty("allowed");
+
+      const { clues, against } = draft.brief;
+      expect(mentions(evidence, clues, against).map((m) => m.clue)).toEqual(
+        clues,
+      );
+      expect(mentions(counterexample, clues, against)).toMatchObject([
+        { stance: "against", clue: proposal.against },
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
 test("reject unsafe, incomplete and unbalanced workflow proposals", async () => {
   for (const draft of [
     { ...logistics, allowed: ["search1"] },
