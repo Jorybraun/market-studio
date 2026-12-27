@@ -9,7 +9,7 @@ export type MarketEvidence = {
 };
 
 export function marketCoverage(
-  run: IngestRun,
+  run: Pick<IngestRun, "id" | "version" | "revision" | "branches">,
   plan: Plan,
   evidence: MarketEvidence,
 ) {
@@ -51,7 +51,7 @@ export function marketCoverage(
     else unresolvedNumbers++;
   }
 
-  // Deduplicate labels for the screen only. Neither a label nor a shared
+  // Deduplicate posting labels only. Neither a label nor a shared
   // posting host can join a role to a registered account.
   const groups = new Map<string, EmployerResult[]>();
   const thesis = plan.brief.thesis;
@@ -91,15 +91,22 @@ export function marketCoverage(
   }
   const counts = { investigate: 0, exclude: 0, hold: 0 };
   const mixed = new Set<EmployerResult>();
-  for (const rows of groups.values()) {
-    const decision = rows[0].decision;
+  const unresolved = [...groups.values()].map((rows) => {
+    let decision = rows[0].decision;
     if (rows.some((row) => row.decision !== decision)) {
-      counts.hold++;
+      decision = "hold";
       for (const row of rows) mixed.add(row);
-    } else counts[decision]++;
-  }
+    }
+    counts[decision]++;
+    return {
+      name: rows[0].employer,
+      decision,
+      documents: [...new Set(rows.map((row) => row.document))],
+    };
+  });
   return {
     accounts,
+    unresolved,
     unresolvedNumbers,
     names: groups.size,
     mixed,

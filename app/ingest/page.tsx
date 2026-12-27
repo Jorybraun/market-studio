@@ -2149,6 +2149,9 @@ function RunReport({
                   config={config}
                   market={market}
                   coverage={coverage}
+                  open={(id) =>
+                    setReceipt(data?.documents.find((d) => d.id === id))
+                  }
                 />
               )}
               {!showAudit &&

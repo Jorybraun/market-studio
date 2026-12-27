@@ -3,7 +3,7 @@ import { Store } from "../../lib/store";
 import { Registry } from "../../lib/registry";
 import { Ingest } from "../../lib/ingest/store";
 import { open } from "../../lib/ingest/collect";
-import { initialPlan, type Company } from "../../lib/ingest/plan";
+import { initialPlan, type Company, type Plan } from "../../lib/ingest/plan";
 
 export const start = "2026-01-01T00:00:00.000Z";
 export const later = "2026-01-01T00:00:00.001Z";
@@ -14,7 +14,11 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-export function fixture(path = ":memory:", sic = ["64191"]) {
+export function fixture(
+  path = ":memory:",
+  sic = ["64191"],
+  thesis?: Plan["brief"]["thesis"],
+) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(start);
   vi.stubEnv("STUDIO_FIXTURE_ORIGIN", "http://127.0.0.1:4189");
@@ -22,6 +26,7 @@ export function fixture(path = ":memory:", sic = ["64191"]) {
   stores.push(store);
   const ingest = new Ingest(store);
   const config = initialPlan();
+  if (thesis) config.brief.thesis = thesis;
   config.sources = [
     { id: "registry1", kind: "registry", sic, status: "active", records: 100 },
     {
