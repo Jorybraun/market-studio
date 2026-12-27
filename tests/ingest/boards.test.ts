@@ -10,6 +10,7 @@ import {
   type Board,
 } from "../../lib/registry/employers";
 import { Store } from "../../lib/store";
+import { boardChecks } from "../../lib/research/buyer-checks";
 
 const board: Board = {
   employer: "Example",
@@ -132,6 +133,68 @@ it("captures complete snapshots only; a recovery compares with the last good rea
   );
   await feed([job]);
   expect(store.open(key).packet?.events[0].change).toBe("new");
+});
+
+it("replays reviews once and invalidates the old basis when agency evidence changes", async () => {
+  const first = await feed([job]);
+  const input = {
+    op: "boardReview",
+    key,
+    role: job.id,
+    poll: first.id,
+    previous: 0,
+    decision: "investigate",
+    note: "Identify team ownership",
+  } as const;
+  const checks = (poll?: number) => {
+    const data = store.open(key, poll);
+    return boardChecks(
+      data,
+      data.packet!.screen.roles.find((r) => r.id === job.id)!,
+    );
+  };
+  expect(store.review(input).status).toBe(200);
+  expect(store.review({ ...input, previous: 1 }).status).toBe(200);
+  expect(checks().next).toMatch(/owns this hire/);
+  await feed([job]);
+  expect(checks()).toMatchObject({ changed: false, prior: { poll: first.id } });
+  const changed = await feed([
+    { ...job, descriptionPlain: job.descriptionPlain + " No agencies." },
+  ]);
+  expect(checks()).toMatchObject({
+    changed: true,
+    prior: { poll: first.id },
+    next: expect.stringMatching(/Stop on every channel/),
+  });
+  expect(checks(first.id).next).toMatch(/current, complete/);
+  expect(store.review({ ...input, previous: 1 }).status).toBe(409);
+  expect(store.open(key).reviews).toHaveLength(0);
+  expect(store.open(key, first.id).reviews).toHaveLength(1);
+  expect(store.review({ ...input, poll: changed.id }).status).toBe(200);
+  expect(checks().next).toMatch(/Stop on every channel/);
+  expect(checks().prior).toBeUndefined();
+});
+
+it("keeps human stops across reads but never applies them to another role", async () => {
+  const poll = await feed([job]);
+  store.review({
+    op: "boardReview",
+    key,
+    role: job.id,
+    poll: poll.id,
+    previous: 0,
+    decision: "reject",
+    note: "Closed",
+  });
+  await feed([
+    job,
+    { ...job, id: "b", jobUrl: "https://jobs.ashbyhq.com/example/b" },
+  ]);
+  const data = store.open(key);
+  const [a, b] = data.packet!.screen.roles.map((r) => boardChecks(data, r));
+  expect(a.next).toMatch(/Rejected/);
+  expect(b.prior).toBeUndefined();
+  expect(b.next).toMatch(/owns this hire/);
 });
 
 it("keeps citations bound to one posting and never promotes titles, skills or denials", async () => {
