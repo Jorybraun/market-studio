@@ -3,6 +3,9 @@ import type { EmployerResult } from "../../../lib/ingest/employers";
 import type { IngestVersion } from "../../../lib/ingest/plan";
 
 const order = ["investigate", "hold", "exclude"];
+// A lead's URL drops its query; the saved source keeps a job ID carried there.
+const link = (row: EmployerResult) =>
+  row.sourceUrl.split(/[?#]/)[0] === row.url ? row.sourceUrl : row.url;
 const label = { investigate: "Investigate", hold: "Hold", exclude: "Excluded" };
 
 // Employers found by this run's own sources, judged against its saved market.
@@ -37,7 +40,7 @@ export function RunEmployers({
             {label[row.decision]} · {row.employer}
           </strong>
           <p>
-            <a href={row.url} target="_blank" rel="noreferrer">
+            <a href={link(row)} target="_blank" rel="noreferrer">
               {row.title} ↗
             </a>
             {row.location && " · " + row.location}

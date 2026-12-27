@@ -56,6 +56,19 @@ test("leads with the employer to research and never implies clearance", () => {
   expect(html).toContain("Hiring owner unverified");
 });
 
+test("keeps a job ID that the saved source carries in its query", () => {
+  const html = render([
+    {
+      ...row,
+      kind: "search",
+      url: "https://careers.example.test/jobs/",
+      sourceUrl: "https://careers.example.test/jobs/?id=123",
+    },
+  ]);
+  expect(html).toContain('href="https://careers.example.test/jobs/?id=123"');
+  expect(render([row])).toContain('href="https://example.test/opening"');
+});
+
 test("says so when nothing is ready or nothing was found", () => {
   expect(render([row])).toContain("No employer is ready to research");
   expect(render([])).toContain("saved no job postings");
