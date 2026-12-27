@@ -313,6 +313,17 @@ it("Match US as a location following an attendance phrase", async () => {
   expect(role.decision).toBe("hold");
 });
 
+it("Exclude internal customer teams from direct interaction evidence", async () => {
+  await feed([
+    {
+      ...job,
+      descriptionPlain: "Engage directly with our customer success team.",
+    },
+  ]);
+  const role = store.open(key).packet!.screen.roles[0];
+  expect(role.checks[0].support).toBeNull();
+});
+
 it("checks Greenhouse totals and decodes escaped markup, and includes Lever list duties and notices", () => {
   const gh: Board = { ...board, provider: "Greenhouse" };
   const jobs = [
