@@ -162,8 +162,12 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
         layout: graphLayout.default({}),
       },
     },
-    async ({ definition, baseRevision, layout }) =>
-      text(await server.workflow.save(definition, baseRevision, layout)),
+    async ({ definition, baseRevision, layout }) => {
+      // A person can save unfinished work in the app. An agent must finish it.
+      const issues = await server.workflow.check(definition);
+      if (issues.length) throw Error(issues.join("\n"));
+      return text(await server.workflow.save(definition, baseRevision, layout));
+    },
   );
   mcp.registerTool(
     "start_run",

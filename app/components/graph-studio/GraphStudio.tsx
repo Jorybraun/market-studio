@@ -504,10 +504,7 @@ export function GraphStudio() {
       schemaVersion: 1,
       id: "graph-" + crypto.randomUUID().slice(0, 8),
       name: names[kind],
-      inputs:
-        kind === "plan"
-          ? { request: port("campaign-request") }
-          : { [start[kind]]: port(type) },
+      inputs: kind === "plan" ? {} : { [start[kind]]: port(type) },
       outputs:
         kind === "plan"
           ? {}

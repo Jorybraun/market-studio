@@ -129,13 +129,11 @@ export class Workflow {
     );
   }
 
+  /** Unfinished graphs can be saved. start() refuses to run one. */
   async save(value: unknown, expectedRevision: number, layout?: GraphLayout) {
-    const issues = await this.check(value);
-    if (issues.length) throw new InvalidGraph(issues);
-    const ref = await this.storage.saveGraph(
-      graphDefinition.parse(value),
-      expectedRevision,
-    );
+    const parsed = graphDefinition.safeParse(value);
+    if (!parsed.success) throw new InvalidGraph(await this.check(value));
+    const ref = await this.storage.saveGraph(parsed.data, expectedRevision);
     if (layout) await this.storage.saveLayout(ref, layout);
     return ref;
   }
