@@ -39,6 +39,8 @@ export type WorkflowOptions = {
   catalog: OperationCatalog;
   // Connector, model and agent versions in this deployment. Pinned by each run.
   dependencies?: Record<string, string>;
+  // Throws when a run's input does not match its port type.
+  checkInput?: (type: string, value: Json) => void;
   leaseMs?: number;
   effectTimeoutMs?: number;
 };
@@ -90,6 +92,7 @@ export class Workflow {
   private readonly storage: WorkflowStorage;
   private readonly catalog: OperationCatalog;
   private readonly dependencies: Record<string, string>;
+  private readonly checkInput: WorkflowOptions["checkInput"];
   private readonly leaseMs: number;
   private readonly effectTimeoutMs: number;
 
@@ -98,6 +101,7 @@ export class Workflow {
     this.storage = options.storage;
     this.catalog = options.catalog;
     this.dependencies = options.dependencies ?? {};
+    this.checkInput = options.checkInput;
     this.leaseMs = options.leaseMs ?? 60_000;
     this.effectTimeoutMs = options.effectTimeoutMs ?? 120_000;
   }
@@ -160,9 +164,9 @@ export class Workflow {
     for (const name of Object.keys(inputs))
       if (!Object.hasOwn(definition.inputs, name))
         throw Error(`Unknown input "${name}"`);
-    for (const [name, { required }] of Object.entries(definition.inputs))
-      if (required && !Object.hasOwn(inputs, name))
-        throw Error(`Missing input "${name}"`);
+    for (const [name, { type, required }] of Object.entries(definition.inputs))
+      if (Object.hasOwn(inputs, name)) this.checkInput?.(type, inputs[name]);
+      else if (required) throw Error(`Missing input "${name}"`);
     const ids = grants.map(({ id }) => id);
     if (new Set(ids).size !== ids.length) throw Error("Duplicate grant");
     for (const { id, budgetMicros } of grants)

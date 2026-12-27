@@ -10,6 +10,7 @@ import {
   type NodeStatus,
 } from "./contract";
 import { StoreCheckpoints } from "./checkpoints";
+import { dataDefinition, type DataDefinition, type SavedData } from "./data";
 import type { GraphRef } from "./graph";
 import { digest } from "./json";
 import { migrate } from "./migrations";
@@ -217,6 +218,52 @@ export class SqliteWorkflowStorage implements WorkflowStorage {
     return this.store.many<GraphRef & { name: string }>(
       "select graph,revision,json_extract(definition,'$.name') name from workflow_graphs g where revision=(select max(revision) from workflow_graphs where graph=g.graph) order by graph",
     );
+  }
+
+  saveData(definition: DataDefinition, expected: number) {
+    const parsed = dataDefinition.parse(definition);
+    const hash = digest(parsed);
+    return this.store.tx(() => {
+      const last = this.store.one<{ revision: number; digest: string }>(
+        "select revision,digest from workflow_data where data=? order by revision desc limit 1",
+        parsed.id,
+      );
+      const current = last?.revision ?? 0;
+      if (expected !== current)
+        throw Error("A newer version of this data exists. Reopen it first.");
+      if (last?.digest === hash) return current;
+      this.store.write(
+        "insert into workflow_data values(?,?,?,?,?)",
+        parsed.id,
+        current + 1,
+        hash,
+        json(parsed),
+        this.at(),
+      );
+      return current + 1;
+    });
+  }
+
+  // Synchronous because resolving an operation's ports is.
+  data(data: string, revision: number): DataDefinition | undefined {
+    const row = this.store.one<{ definition: string }>(
+      "select definition from workflow_data where data=? and revision=?",
+      data,
+      revision,
+    );
+    return row && dataDefinition.parse(JSON.parse(row.definition));
+  }
+
+  allData(): SavedData[] {
+    return this.store
+      .many<{
+        revision: number;
+        definition: string;
+      }>("select revision,definition from workflow_data order by data,revision")
+      .map(({ revision, definition }) => ({
+        revision,
+        definition: dataDefinition.parse(JSON.parse(definition)),
+      }));
   }
 
   async saveLayout({ graph, revision }: GraphRef, layout: GraphLayout) {

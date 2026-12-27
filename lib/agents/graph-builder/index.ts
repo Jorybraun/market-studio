@@ -4,6 +4,11 @@ import {
   type GraphDefinition,
   type OperationCatalog,
 } from "../../workflow/contract";
+import {
+  dataDefinition,
+  type DataDefinition,
+  type SavedData,
+} from "../../workflow/data";
 import { applyPatch, graphPatch } from "./patch";
 
 export const graphProposal = z.strictObject({
@@ -11,6 +16,8 @@ export const graphProposal = z.strictObject({
   assumptions: z.array(z.string().trim().min(1).max(300)).max(20),
   // New reusable graphs. Each is saved as revision 1 when the operator applies.
   subgraphs: z.array(graphDefinition).max(20),
+  // New data types. Each is saved as revision 1 when the operator applies.
+  data: z.array(dataDefinition).max(20).default([]),
   changes: graphPatch,
 });
 export type GraphProposal = z.infer<typeof graphProposal>;
@@ -34,10 +41,13 @@ export type BuildRequest = {
   // Saved graphs that may be pinned as a subgraph or loop body.
   library: readonly SavedGraph[];
   catalog: OperationCatalog;
+  data: readonly SavedData[];
   // The runtime's compiler check. Returns one message per problem.
   validate: (
     graph: GraphDefinition,
     library: readonly SavedGraph[],
+    // Data types in the proposal that are not saved yet.
+    data: readonly DataDefinition[],
   ) => readonly string[];
   signal: AbortSignal;
 };
@@ -63,7 +73,8 @@ const system = [
   'Loop feedback goes to the body\'s input port "state". Both loop outputs are optional.',
   'To run a graph for each company, use a foreach. Its input port is "items" and its output port is "results". The body takes "item" of type T and returns "result" of type R. The card takes Item<T>[] and returns ItemResult<R>[], which includes failed items.',
   'If "selected" is a step, the operator is pointing at it. Words like "this" or "it" mean that step. Change it with replaceNode, keep its ID, and leave other steps alone unless asked.',
-  'When the goal asks for logic no other operation covers, use "custom-function": write its code from the operation description, and give the step a title and config name that say what it does. If the company data it needs is not in that description, say so in the assumptions and hold those companies with keep: null.',
+  'When the goal asks for logic no other operation covers, use "function": write its code from the operation description, and give the step a title that says what it does. Use "custom-function" only to keep, exclude or hold companies in a cohort. If the data it needs is not in its inputs, say so in the assumptions and return unknown.',
+  'A person\'s data type is written "data:<id>@<revision>", and a list of it "Item<data:<id>@<revision>>[]". Reuse one in "data", or put a new one in the proposal\'s "data" and refer to it at revision 1. Define only fields the goal needs. A field nobody has evidence for stays unknown.',
   "Put repeated or self-contained sections in subgraphs. Reference a new subgraph at revision 1.",
   "Start from the market the goal describes: industries, geography, company attributes, exclusions and evidence rules.",
   "List every assumption the operator should check. Never invent facts, results or permissions.",
@@ -85,6 +96,7 @@ function context(request: BuildRequest) {
       inputs: g.inputs,
       outputs: g.outputs,
     })),
+    data: request.data,
     catalog: Array.from(request.catalog.values(), (o) => ({
       operation: o.id,
       revision: o.revision,
@@ -109,12 +121,17 @@ function check(request: BuildRequest, proposal: GraphProposal) {
       problems.push("Graph ID already in use: " + graph.id);
     known.add(graph.id);
   }
+  const saved = new Set(request.data.map((d) => d.definition.id));
+  for (const { id } of proposal.data) {
+    if (saved.has(id)) problems.push("Data ID already in use: " + id);
+    saved.add(id);
+  }
   const library = [
     ...request.library,
     ...proposal.subgraphs.map((definition) => ({ revision: 1, definition })),
   ];
   for (const graph of proposal.subgraphs)
-    for (const problem of request.validate(graph, library))
+    for (const problem of request.validate(graph, library, proposal.data))
       problems.push(graph.id + ": " + problem);
   let preview: GraphDefinition;
   try {
@@ -123,7 +140,7 @@ function check(request: BuildRequest, proposal: GraphProposal) {
     problems.push(error instanceof Error ? error.message : "Invalid change");
     return { problems };
   }
-  problems.push(...request.validate(preview, library));
+  problems.push(...request.validate(preview, library, proposal.data));
   return { problems, preview };
 }
 

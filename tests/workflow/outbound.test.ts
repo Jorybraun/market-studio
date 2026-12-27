@@ -106,7 +106,7 @@ async function outbound(
   const client = new Client({ name: "test", version: "1" });
   const [near, far] = InMemoryTransport.createLinkedPair();
   await createMcpServer(
-    { storage, workflow, catalog, models: { missing: [] } },
+    { storage, workflow, catalog, dependencies: {}, models: { missing: [] } },
     new AbortController().signal,
   ).connect(far);
   await client.connect(near);

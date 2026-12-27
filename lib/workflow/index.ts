@@ -1,4 +1,5 @@
 export * from "./contract";
+export * from "./data";
 export {
   checkGraph,
   nodePorts,

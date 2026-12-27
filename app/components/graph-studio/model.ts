@@ -13,6 +13,16 @@ import {
   type Port,
   type TraceEvent,
 } from "../../../lib/workflow/contract";
+import {
+  baseType,
+  dataDefinition,
+  dataRef,
+  dataType,
+  listOf,
+  resultsOf,
+  type DataDefinition,
+  type SavedData,
+} from "../../../lib/workflow/data";
 
 export type SavedGraph = {
   definition: GraphDefinition;
@@ -52,8 +62,12 @@ export type RunSnapshot = {
   state: RunState;
   trace: TraceEvent[];
   holds: Hold[];
+  data: { path: readonly string[]; port: string; value: Json }[];
 };
 export type Workspace = {
+  data: SavedData[];
+  // Built-in type names.
+  types: string[];
   graphs: SavedGraph[];
   revisions: Record<string, GraphDefinition>;
   catalog: CatalogEntry[];
@@ -82,6 +96,7 @@ export type Proposal = {
     summary: string;
     assumptions: string[];
     subgraphs: GraphDefinition[];
+    data: DataDefinition[];
     changes: GraphChange[];
   };
   preview: GraphDefinition;
@@ -103,6 +118,12 @@ export const command = z.discriminatedUnion("op", [
     baseRevision: z.int().min(0),
     baseLayoutRevision: z.int().min(0),
     ...draft,
+  }),
+  z.strictObject({
+    op: z.literal("saveData"),
+    workspace,
+    baseRevision: z.int().min(0),
+    definition: dataDefinition,
   }),
   z.strictObject({
     op: z.literal("propose"),
@@ -146,7 +167,44 @@ export type Ports = {
   inputs: Record<string, Port>;
   outputs: Record<string, Port>;
 };
-export type Context = Pick<Workspace, "catalog" | "revisions" | "ports">;
+export type Context = Pick<
+  Workspace,
+  "catalog" | "revisions" | "ports" | "data" | "types"
+>;
+
+export function typeLabel(type: string, { data }: Pick<Workspace, "data">) {
+  const base = baseType(type);
+  const ref = dataRef(base);
+  const saved =
+    ref &&
+    data.find(
+      (d) => d.definition.id === ref.data && d.revision === ref.revision,
+    );
+  const name = saved ? `${saved.definition.name} r${saved.revision}` : base;
+  return type === base
+    ? name
+    : type === listOf(base)
+      ? "list of " + name
+      : "results of " + name;
+}
+
+export const latestData = (data: SavedData[]) => [
+  ...new Map(data.map((d) => [d.definition.id, d])).values(),
+];
+
+// The types a port can have. Code may only return a person's own data.
+export function typeOptions(
+  side: "inputs" | "outputs",
+  { data, types }: Pick<Workspace, "data" | "types">,
+) {
+  const own = latestData(data).map((d) =>
+    dataType(d.definition.id, d.revision),
+  );
+  return side === "outputs"
+    ? own.flatMap((t) => [t, listOf(t)])
+    : [...own.flatMap((t) => [t, listOf(t), resultsOf(t)]), ...types];
+}
+
 export type Issue = { node?: string; edge?: string; message: string };
 export type Checked = { ports: Record<string, Ports>; issues: Issue[] };
 
@@ -185,6 +243,10 @@ export const operationOf = (node: GraphNode | undefined, context: Context) =>
         (o) => o.id === node.operation && o.revision === node.revision,
       )
     : undefined;
+
+export const isFunction = (node: GraphNode) =>
+  node.kind === "operation" &&
+  ["function", "custom-function"].includes(node.operation);
 
 export const bodyOf = (node: GraphNode | undefined, context: Context) =>
   node && node.kind !== "operation"

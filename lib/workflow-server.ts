@@ -10,7 +10,11 @@ import { lookupCompany, search } from "./source";
 import { store } from "./worker";
 import { SqliteWorkflowStorage, startWorkers, Workflow } from "./workflow";
 import { testDependencies, withTestContacts } from "./workflow-test-data";
-import { createOperationCatalog } from "./workflow-operations";
+import {
+  createOperationCatalog,
+  type OperationDependencies,
+} from "./workflow-operations";
+import { typeSchema } from "./workflow-operations/types";
 import { toJson } from "./workflow-operations/define";
 import { digest } from "./workflow-operations/values";
 import { starterGraphs } from "./workflow-templates";
@@ -53,9 +57,13 @@ async function create() {
   const models: ReturnType<typeof workflowModels> = testData()
     ? { missing: ["Live models are off while test data is on"] }
     : workflowModels({ logBuilderCall });
-  const dependencies = testData()
-    ? testDependencies(store(), ingest())
+  const storage = new SqliteWorkflowStorage(store());
+  const findData = (data: string, revision: number) =>
+    storage.data(data, revision);
+  const dependencies: OperationDependencies = testData()
+    ? { ...testDependencies(store(), ingest()), findData }
     : {
+        findData,
         searchRegister: search,
         lookupCompany,
         readPage,
@@ -66,10 +74,14 @@ async function create() {
         researchModels: models.researchModels,
       };
   const catalog = createOperationCatalog(dependencies);
-  const storage = new SqliteWorkflowStorage(store());
   const workflow = new Workflow({
     storage,
     catalog,
+    checkInput(type, value) {
+      const parsed = typeSchema(type, findData).safeParse(value);
+      if (!parsed.success)
+        throw Error(`Not valid ${type}: ` + parsed.error.issues[0].message);
+    },
     // Pinned, so a run on test data can never continue on live connections.
     dependencies: {
       data: testData() ? "test" : "live",
@@ -88,7 +100,7 @@ async function create() {
   for (const graph of starterGraphs)
     if (!saved.has(graph.id))
       await workflow.save(testData() ? withTestContacts(graph) : graph, 0);
-  return { models, catalog, storage, workflow };
+  return { models, catalog, dependencies, storage, workflow };
 }
 
 const state = globalThis as typeof globalThis & {

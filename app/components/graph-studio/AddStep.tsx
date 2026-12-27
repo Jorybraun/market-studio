@@ -7,6 +7,7 @@ import type {
 } from "../../../lib/workflow/contract";
 import {
   contains,
+  isFunction,
   type CatalogEntry,
   type SavedGraph,
   type Workspace,
@@ -54,14 +55,7 @@ export function AddStep({
       matches(d.name),
   );
   const functions = graphs.filter(({ definition: d }) => {
-    const [node] = d.nodes;
-    return (
-      d.nodes.length === 1 &&
-      node.kind === "operation" &&
-      node.operation === "custom-function" &&
-      d.inputs.cohort?.type === "cohort" &&
-      d.outputs.cohort?.type === "cohort"
-    );
+    return d.nodes.length === 1 && isFunction(d.nodes[0]);
   });
   const flows = graphs.filter((g) => !functions.includes(g));
   if (!open)

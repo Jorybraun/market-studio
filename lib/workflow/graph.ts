@@ -167,6 +167,11 @@ export function checkGraph(
     for (const [name, { required }] of Object.entries(ports ?? {}))
       if (required && !used.has(`in ${node}.${name}`))
         issues.push(`Node "${node}": connect required input "${name}"`);
+  for (const node of graph.nodes) {
+    const ports = sources.get(node.id);
+    if (node.kind === "operation" && ports && !Object.keys(ports).length)
+      issues.push(`Node "${node.id}": add an output`);
+  }
   for (const node of graph.nodes)
     if (node.kind === "operation" || node.kind === "loop")
       for (const name of Object.keys(sources.get(node.id) ?? {}))

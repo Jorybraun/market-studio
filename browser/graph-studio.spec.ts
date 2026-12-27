@@ -21,6 +21,25 @@ const post = (page: Page, body: object) =>
     return { status: r.status, body: await r.json() };
   }, body);
 
+async function agent(baseURL: string | undefined) {
+  const client = new Client({ name: "browser-test", version: "1" });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL("/api/mcp", baseURL), {
+      requestInit: {
+        headers: {
+          authorization: "Bearer browser-test-token-browser-test-token",
+        },
+      },
+    }),
+  );
+  return async (name: string, args: Record<string, unknown> = {}) => {
+    const result = await client.callTool({ name, arguments: args });
+    const [{ text }] = result.content as { text: string }[];
+    if (result.isError) throw Error(text);
+    return text;
+  };
+}
+
 test("the server runs the saved revision and an edited industry changes the companies", async ({
   page,
 }) => {
@@ -61,22 +80,7 @@ test("an agent edits the graph over MCP and sends only the draft a person approv
   page,
   baseURL,
 }) => {
-  const client = new Client({ name: "browser-test", version: "1" });
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL("/api/mcp", baseURL), {
-      requestInit: {
-        headers: {
-          authorization: "Bearer browser-test-token-browser-test-token",
-        },
-      },
-    }),
-  );
-  const call = async (name: string, args: Record<string, unknown> = {}) => {
-    const result = await client.callTool({ name, arguments: args });
-    const [{ text }] = result.content as { text: string }[];
-    if (result.isError) throw Error(text);
-    return text;
-  };
+  const call = await agent(baseURL);
   const saved = JSON.parse(await call("get_graph", { graph: "campaign" }));
   await call("save_graph", {
     definition: { ...saved.definition, name: "Campaign from an agent" },
@@ -149,7 +153,7 @@ test("a person can create and keep an unfinished custom graph", async ({
   await page.getByRole("button", { name: "Add step" }).click();
   await page
     .getByRole("region", { name: "Add a step" })
-    .getByRole("button", { name: /^Function/ })
+    .getByRole("button", { name: /^Company filter/ })
     .click();
   await expect(page.getByLabel("Code")).toHaveValue(/keep: true/);
   await page
@@ -171,7 +175,7 @@ test("a person can create and keep an unfinished custom graph", async ({
     page.getByRole("textbox", { name: "agent", exact: true }),
   ).toHaveValue("jev");
   await page
-    .locator(".react-flow__node", { hasText: "Function" })
+    .locator(".react-flow__node", { hasText: "Company filter" })
     .first()
     .click();
   await page.getByRole("button", { name: "Save as reusable function" }).click();
@@ -186,13 +190,13 @@ test("a person can create and keep an unfinished custom graph", async ({
     page.getByLabel("Graph", { exact: true }).locator("option:checked"),
   ).toHaveText("New graph");
   await expect(
-    page.locator(".react-flow__node", { hasText: "Function" }),
+    page.locator(".react-flow__node", { hasText: "Company filter" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Add step" }).click();
   const functions = page.getByRole("region", { name: "Add a step" });
-  await functions.getByLabel("Search steps").fill("Function");
+  await functions.getByLabel("Search steps").fill("Company filter");
   await expect(
-    functions.getByRole("button", { name: "Add function: Function" }),
+    functions.getByRole("button", { name: "Add function: Company filter" }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Run", exact: true }),
@@ -236,4 +240,75 @@ test("a stopped run keeps its packet but offers no decisions", async ({
   await page.getByRole("button", { name: "Stop run" }).click();
   await expect(decision).toBeHidden();
   await expect(page.getByLabel("Companies to review")).toBeVisible();
+});
+
+test("a person defines data, and an agent runs their function on it", async ({
+  page,
+  baseURL,
+}) => {
+  await open(page, "market-plan");
+  await page.getByRole("button", { name: "New graph" }).click();
+  await expect(
+    page.getByLabel("Graph", { exact: true }).locator("option:checked"),
+  ).toHaveText("New graph");
+  await page.locator(".react-flow__pane").click({ position: { x: 5, y: 300 } });
+  const data = page.getByRole("region", { name: "Your data" });
+  await data.getByRole("button", { name: "New data" }).click();
+  await data.getByLabel("Data name").fill("Lead");
+  await data.getByRole("button", { name: "Save data r1" }).click();
+  await expect(data.getByRole("alert")).toContainText("Field 1");
+  await data.getByLabel("Field name").fill("company");
+  await data.getByRole("button", { name: "Save data r1" }).click();
+  await expect(data.getByRole("button", { name: "Lead r1" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Add step" }).click();
+  await page
+    .getByRole("region", { name: "Add a step" })
+    .getByRole("button", { name: /^Function Run/ })
+    .click();
+  const inputs = page.getByRole("group", { name: "inputs" });
+  await inputs.getByLabel("name").fill("lead");
+  await inputs.getByLabel("type").selectOption({ label: "Lead r1" });
+  const outputs = page.getByRole("group", { name: "outputs" });
+  await outputs.getByRole("button", { name: "Add" }).click();
+  await outputs.getByLabel("name").fill("result");
+  await outputs.getByLabel("type").selectOption({ label: "Lead r1" });
+  await page
+    .getByLabel("Code")
+    .fill('return { output: "result", value: input.lead };');
+  await expect(
+    page.getByRole("region", { name: "How this step works" }),
+  ).toContainText("result (Lead r1)");
+  await page.getByRole("button", { name: "Save as reusable function" }).click();
+  await expect(page.locator(".gs-notice")).toContainText("Your functions");
+
+  const call = await agent(baseURL);
+  const saved = JSON.parse(await call("list_graphs")).find(
+    (g: { name: string }) => g.name === "Function",
+  );
+  const evidence = {
+    source: "careers page",
+    url: "https://alder.example/jobs",
+    observedAt: "2026-05-01",
+    quote: "Alder is hiring",
+  };
+  const { run } = JSON.parse(
+    await call("start_run", {
+      graph: saved.graph,
+      revision: saved.revision,
+      requestId: crypto.randomUUID(),
+      inputs: { lead: { company: { value: "Alder", evidence: [evidence] } } },
+    }),
+  );
+  await expect
+    .poll(async () => JSON.parse(await call("get_run", { run })).status)
+    .toBe("complete");
+  await page.getByRole("button", { name: /^Save r/ }).click();
+  await expect(page.getByLabel("Save state")).toContainText("Saved");
+  await open(page, saved.graph);
+  await page.getByLabel("Runs").selectOption({ index: 1 });
+  await page.getByRole("tab", { name: "Live trace" }).click();
+  const result = page.getByRole("region", { name: "Data: result" });
+  await expect(result).toContainText("Alder is hiring");
+  await expect(result.getByRole("link")).toHaveAttribute("href", evidence.url);
 });

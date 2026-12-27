@@ -1,4 +1,4 @@
-export const guideVersion = 2;
+export const guideVersion = 3;
 
 // What an agent must know to build a good graph without reading this repository.
 export const guide = `# Market Studio builder guide, version ${guideVersion}
@@ -36,11 +36,18 @@ Market Studio finds companies in a market, researches them with evidence, qualif
 - A foreach body takes "item" and returns "result". The node takes "items" and returns "results".
 - Put a review step before anything a person must own. Only a person can answer reviews and approvals, in the app.
 
+## Your own data
+
+- Look at a few real records before you define a data type. Do not guess what a source contains.
+- save_data defines a type as a list of fields. Use it as "data:<id>@<revision>", or "Item<data:<id>@<revision>>[]" for a list, which is also what a foreach takes.
+- Every field holds a value and its evidence: source, URL, date and exact quote. A null value means unknown. Functions can only pass on evidence they were given.
+- When later records do not fit, save a new revision and move the graph to it. Do not force values into the wrong field.
+
 ## A good graph
 
 - Every included company can be traced to a rule and evidence.
 - Unknown and failed companies stay visible.
-- When no built-in step fits, use custom-function. Its description says what the code receives and returns.
+- When no built-in step fits, use a function step. Its description says what the code receives and returns. Use custom-function only to filter a cohort.
 - Rules and prompts are settings on a step, so a person can edit them on the canvas.
 - Judge it against a list a person checked: precision, recall, identity errors, citation accuracy, unknowns and cost.
 
