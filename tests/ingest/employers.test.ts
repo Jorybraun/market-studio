@@ -151,6 +151,13 @@ it("keeps the country requirement separate from a named place", () => {
       screen({ segment: "Cambridge FDEs" }, { title: "FDE", location })
         .decision,
     ).toBe("hold");
+  for (const location of [
+    "London (UK)",
+    "London UK",
+    "London (England)",
+    "London (United Kingdom)",
+  ])
+    expect(screen({}, { title: "FDE", location }).decision).toBe("investigate");
   const segment = "Boston FDEs";
   const job = { title: "FDE", location: "Boston, United States" };
   expect(

@@ -114,6 +114,18 @@ function icpGap(icp: string, unquotedDuties: string, description: string) {
     : null;
 }
 
+// Require an explicit country or constituent nation, not just a city name.
+function ukAddress(address: string) {
+  const location = normalize(address)
+    .trim()
+    .replace(/\(([^()]*)\)$/, ", $1")
+    .trim();
+  return (
+    /\b(?:uk|gb|gbr|united kingdom)$/.test(location) ||
+    /(?:^|,\s*)(?:england|scotland|wales|northern ireland)$/.test(location)
+  );
+}
+
 // A literal screen of one vacancy. Never assemble a positive from multiple
 // jobs, search snippets or the sample watchlist.
 export function assessVacancy(
@@ -213,17 +225,7 @@ export function assessVacancy(
       ". ";
   }
   const requiresUK = brief.geography === "GB" || uk.test(market);
-  // A city name alone cannot disambiguate Cambridge, MA from Cambridge, GB.
-  if (
-    requiresUK &&
-    !v.location
-      .split(" · ")
-      .every((address) =>
-        /(?:^|,\s*)(?:uk|gb|gbr|united kingdom|england|scotland|wales|northern ireland)$/i.test(
-          address.trim(),
-        ),
-      )
-  )
+  if (requiresUK && !v.location.split(" · ").every(ukAddress))
     return hold("UK eligibility not established for every listed location");
   if (coverage !== "complete") return hold("Source coverage: " + coverage);
   if (
