@@ -495,7 +495,6 @@ export default function EmployerBoards({ close }: { close: () => void }) {
     setError("");
     try {
       for (const item of selection) {
-        if (!mounted.current) return;
         setBusy("Reading " + item.employer + "…");
         await api("boardPoll", { key: item.key, allowed: item.url }, path);
       }
