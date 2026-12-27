@@ -2,17 +2,20 @@ import { useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import type { IngestRun, Plan, Source } from "../../../lib/ingest/plan";
 import type { marketCoverage } from "../../../lib/registry/market-coverage";
+import { EmployerLists } from "./EmployerLists";
 
 export function MarketCoverage({
   run,
   config,
   market,
   coverage,
+  open,
 }: {
   run: IngestRun;
   config: Plan;
   market: ReturnType<typeof marketCoverage>;
   coverage: { source: Source; status: string }[];
+  open: (document: number) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const {
@@ -78,6 +81,14 @@ export function MarketCoverage({
         <small>
           Employer results without matching public receipts omitted: {skipped}
         </small>
+      )}
+      {!fixtures && (accounts.size > 0 || names > 0) && (
+        <EmployerLists
+          key={run.id + ":" + run.epoch}
+          run={run.id}
+          epoch={run.epoch}
+          open={open}
+        />
       )}
       <div>
         <button

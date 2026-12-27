@@ -9,7 +9,7 @@ export type MarketEvidence = {
 };
 
 export function marketCoverage(
-  run: IngestRun,
+  run: Pick<IngestRun, "id" | "version" | "revision" | "branches">,
   plan: Plan,
   evidence: MarketEvidence,
 ) {
@@ -51,7 +51,7 @@ export function marketCoverage(
     else unresolvedNumbers++;
   }
 
-  // Deduplicate labels for the screen only. Neither a label nor a shared
+  // Deduplicate posting labels only. Neither a label nor a shared
   // posting host can join a role to a registered account.
   const groups = new Map<string, EmployerResult[]>();
   const thesis = plan.brief.thesis;
@@ -100,6 +100,7 @@ export function marketCoverage(
   }
   return {
     accounts,
+    groups,
     unresolvedNumbers,
     names: groups.size,
     mixed,
