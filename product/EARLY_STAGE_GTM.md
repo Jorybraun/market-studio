@@ -1,8 +1,10 @@
-# Finding the first buyer for an AI service
+# Finding PIPEY’s first employer: lessons from early B2B and AI services
 
-**First decision for Market Studio:** Which UK buy-side advisory firm should we research next, and what would make us change our mind? Start with one handoff: getting acquisition targets from a research workbook into a client-ready list and CRM. Test whether the handoff still needs people, whether it matters enough to fix, and who can buy the fix. Those are three different questions.
+**Start with one UK customer deployment hire.** Find out what the engineer must put into production, who owns the hire and whether that person will brief an external recruiter. An open role is evidence of a hiring search, not demand for PIPEY.
 
-This is a proposed field study, not customer evidence. The [product brief](PRODUCT_BRIEF.md) sets the first release boundary: a reviewed research packet and agent evaluation. Commercial steps below describe a later, separately authorised test. Market Studio is the research tool, not the offer.
+[PIPEY’s employer offer](https://hire-pipe.com/) is to place forward deployed engineers (FDEs), with a placement fee on a hire through PIPEY unless a waiver is agreed. [Public candidate screening is not open](https://hire-pipe.com/talent-pool). With no prior placements, ask for a hiring brief or an introduction to its owner. Do not promise available candidates.
+
+This is a research plan, not outreach approval or campaign results. Market Studio is the internal tool. The [product brief’s](PRODUCT_BRIEF.md) advisory example is a separate benchmark; its research boundary still applies.
 
 ## 1. What changed founders’ minds
 
@@ -10,86 +12,86 @@ These are first-hand accounts, including two interviews with the operators. They
 
 | Source | What happened | Decision for us |
 | --- | --- | --- |
-| [Every · Brandon Gell](https://every.to/p/how-we-built-a-7-figure-ai-consulting-business-in-less-than-a-yea) | Publishing experiments brought requests for help. A familiar private equity firm and a law firm with a document bottleneck were early projects. Every later declined a funded, urgent nonprofit tool because little of the work would carry over. | Write down what the *second* engagement could reuse before taking the first. Reject an unbounded build even if someone has budget. |
+| [Every · Brandon Gell](https://every.to/p/how-we-built-a-7-figure-ai-consulting-business-in-less-than-a-yea) | Publishing experiments brought requests for help. A familiar private equity firm and a law firm with a document bottleneck were early projects. Every later declined a funded, urgent nonprofit tool because little of the work would carry over. | Choose a repeatable hiring problem. A request for a custom AI build belongs outside this search. |
 | [AI2Easy · Nikhil Singh, interview](https://featuredleaders.com/how-ai2easy-won-its-first-customers-through-referrals-and-face-to-face-trust/) | Early clients came mainly through introductions. Cold email and LinkedIn generated conversations but underperformed expectations. The team switched from pitching AI to asking where work got stuck and showing something relevant. | Seek an introduction for discovery where available. Track warm introductions separately from cold approaches; trust may explain a result attributed to market fit. |
-| [Skyvern · Suchintan Singh](https://www.skyvern.com/blog/startuphow-we-got-our-first-4-customers/) | Roughly 100 emails to people already discussing browser automation drew about 30 replies. Calls split the problem into data collection and form completion. Four people agreed to help build; the account does not establish payment. | Use replies to separate jobs with different success criteria. Ask for a concrete commitment before building. |
-| [Autumn · Ayush](https://useautumn.com/blog/how-we-made-our-first-sale-as-a-startup) | In a previous venture, the founders approached about 100 fintech operations leaders. A payments firm needed self-serve onboarding that quarter, brought in its CEO and paid the first invoice on a $2,000/month services contract. Weeks of repeating the approach failed to reproduce that early success. | Preserve the deadline, buying path and services scope. One paid exception does not validate a headcount filter or a repeatable channel. |
+| [Skyvern · Suchintan Singh](https://www.skyvern.com/blog/startuphow-we-got-our-first-4-customers/) | Roughly 100 emails to people already discussing browser automation drew about 30 replies. Calls split the problem into data collection and form completion. Four people agreed to help build; the account does not establish payment. | Separate demo work from production delivery. Ask for the first project before promising introductions. |
+| [Autumn · Ayush](https://useautumn.com/blog/how-we-made-our-first-sale-as-a-startup) | In a previous venture, the founders approached about 100 fintech operations leaders. A payments firm needed self-serve onboarding that quarter, brought in its CEO and paid the first invoice on a $2,000/month services contract. Weeks of repeating the approach failed to reproduce that early success. | Preserve the deadline, hiring owner and route to terms. One paid exception does not validate a headcount filter or a repeatable channel. |
 | [PostHog · James Hawkins](https://posthog.com/founders/creating-ideal-customer-profile) | With inbound demand already present, the team compared successful buyers, struggling buyers and non-buyers on traits like data control and engineering purchase authority rather than industry alone. | Before customer one, call the profile a hypothesis. Later compare outcomes on underlying needs, including losses, rather than copying the first logo. |
-| [Sierra · Logan Randolph, interview](https://review.firstround.com/sierra-design-partnership/) | Sierra sought support problems such as seasonal staffing pressure across industries. Its design partners committed time and upfront payment for a bounded period. | Separate a curious user from a sponsor willing to allocate time and money. Borrow the commitment test, not Sierra’s enterprise access. |
+| [Sierra · Logan Randolph, interview](https://review.firstround.com/sierra-design-partnership/) | Sierra sought support problems such as seasonal staffing pressure across industries. Its design partners committed time and upfront payment for a bounded period. | Borrow the commitment test, not upfront pricing. Ask the hiring owner to approve a brief and agree terms. |
 
-**Why start narrow?** Sierra varied industry while holding the support problem steady. Every found that changing the problem too often made delivery hard to repeat. For a first service engagement, hold both workflow and industry steady. If interviews reveal two jobs, split them before comparing demand.
+**What transfers to recruiting?** Every narrowed what it would deliver; Sierra kept a single customer problem while varying industry. Hold the work constant here: a hire who codes with customers and owns a launch. Look for that job under different titles. None of these accounts establishes demand for a recruiter.
 
-## 2. From no customer list to a market worth testing
+## 2. From no customer list to an employer hypothesis
 
 **Interview the team first.** Eve can ask these one at a time, without a mandatory setup form:
 
-1. “What can you demonstrate today on fictional inputs? Show the input, output and where a person checks it.”
-2. “Who does that job today? What have you actually seen, and what are you guessing?”
-3. “Which part could you repeat for another firm? What data, permission or expertise would stop you?”
+1. “What kind of customer project could we assess credibly? What would we ask an engineer to explain?”
+2. “Which locations and seniority can we realistically cover? What can we do manually while public screening is closed?”
+3. “Who can introduce us to a hiring owner? What must be true before we can accept a search?”
 
-If the team cannot show a credible example, the next task is a small demonstration, not a claim about savings. If it has no industry preference, compare two candidate workflows by demonstrable capability, ability to find firms, access to an owner and a measurable consequence. Keep unknowns visible.
+Preserve unknowns. If the team cannot explain how it would assess a deployment, first prepare a sample hiring brief and interview questions. A sample demonstrates the process, not candidate supply.
 
-**Worked choice.** [Algo Soup describes a research offer](https://www.algosoup.ai/ai-consulting) and a [longlisting system built inside PCB Partners](https://www.algosoup.ai/work/ai-native-buyside-origination) by an analyst there. A verified list is an inspectable output. The case distinguishes recorded work from modelled fee capacity. It does not establish what another adviser will pay, or that our team has delivered this. Use it to generate the following hypothesis, then exclude PCB from the test.
+**Choose the work, not the acronym.** [OpenAI’s FDE lead](https://openai.com/index/forward-deployed-engineering-means/) describes engineers working with a semiconductor verification team to build evaluations and custom test harnesses that reached production. That illustrates the work, not a current UK vacancy or a prospect. A solutions engineer who ships an integration may fit better than an FDE whose job ends at a demo.
 
-| Decision | Proposed rule, version 1 |
+| Decision | Proposed first rule |
 | --- | --- |
-| Intended market | UK advisory firms currently offering acquisition target identification for buyers. Exclude sell-side-only advisers and investors searching solely for themselves. |
-| Discovery | Start independently from advisory service pages and dated acquisition mandate announcements. Follow each back to the firm. Verify current services and legal identity; send ambiguous brands to review. Count overlaps once and report each route’s unique firms and gaps. This is coverage, not market size. |
-| Ideal customer profile (ICP) | A firm with repeated manual re-entry, material delay or rework, usable records, a near-term deadline and an owner with a path to funding. Only the service is required for market entry; the rest needs verification. |
-| Public clue | A first-party role posting explicitly describes analysts manually transferring acquisition targets between named systems. A required Excel skill is insufficient. Evidence of an existing sync challenges the hypothesis; conflicting evidence needs review. |
-| Rival explanation | The delay is deciding which targets fit the thesis, not moving records. Ask where the last list waited longest. If judgement dominates, stop proposing data transfer and open a separate research question. |
+| Intended market | Employers hiring in the UK or explicitly remote-UK for engineers who work directly with customers, write production software and own deployment. A UK office alone is insufficient. |
+| Discover firms | Start from employer career pages and direct job boards. Independently look for first-party team hiring announcements, then check the employer’s own board. Save route, URL, exact wording, role ID, event and observation times. Resolve the employer, collapse reposts and report overlap. Observed boards are coverage, not market size. |
+| Pick a first segment | Prefer a current opening with an explicit first project or launch responsibility. Keep exact FDE titles separate from adjacent applied AI, implementation and solutions roles that pass the same work test. A funding announcement without an opening stays on watch. |
+| Ideal customer profile (ICP) | Hypothesis: the employer has a funded hire tied to a customer milestone, a gap its current pipeline has not solved, and an owner able to use external recruiting. A job description suggests the work; only the employer can confirm urgency, permission and intent. |
+| Challenge it | Exclude pure pre-sales, non-engineering finance roles and jobs closed to UK applicants. Hold stale listings, ambiguous coding scope and conflicting sources. A strong internal shortlist could remove the need for PIPEY even if the role is perfect. |
 
-For each firm retain the exact passage, publisher, URL, event and observation dates, coverage, rule version, contradictory facts and next unanswered question. A service page and a syndicated copy are one source.
+**Worked choice, not a live lead.** In [PIPEY’s illustrative retailer brief](https://hire-pipe.com/), a support assistant cannot look up orders or select the right refund policy. The hiring test is whether the engineer must connect the order system, handle policy exceptions with support staff and own rollout. If another team implements everything after the demo, drop the role. If the employer needs a vendor to deliver the integration rather than a hire, stop: that is a different offer.
 
-## 3. Build a persona from the last decision
+## 3. Map the person who owns this hire
 
-The ICP describes the firm. A persona describes someone’s responsibility in a particular decision. Treat titles below as search hints, not verified owners. One person may fill several roles.
+The ICP describes the employer. The buyer persona is the person responsible for filling this specific seat. They may need someone else to approve agency terms. Establish the team, geography and reporting line first; confirm current ownership from two live sources such as the team page and an original hiring announcement. A matching title or repost alone is not enough.
 
-| Possible role | Question for a later authorised conversation | Evidence that changes the decision |
+| Hiring situation | Likely owner to verify | Question that tests the assumption |
 | --- | --- | --- |
-| Analyst doing the work | “On the last brief, what did you enter twice, if anything? How often did you redo it?” | A recent example and time per list, or a working import that removes the step. |
-| Origination lead accountable for delivery | “Who had to explain the last delay? What slipped, and when is the next list due?” | An owned deadline and consequence, or confirmation that this step caused no delay. |
-| Partner controlling spend | “Who signed off the last comparable change? What would they need to see, and when?” | A decision process, budget route and date. Enthusiasm from the analyst cannot substitute. |
-| CRM or compliance owner | “What may leave the system? Can we test with synthetic records?” | Approved review constraints or a veto. No client records without separate scope and permission. |
+| First deployment hire, no dedicated lead or talent owner | Founder or CTO still running the search | “What customer launch would this person own in their first month?” |
+| Established delivery team | FDE or field engineering lead, or manager of the relevant UK team | “Where have applicants fallen short: building the integration or getting it live with the customer?” |
+| Recruiting-led search | Talent partner explicitly covering this role | “Can you take introductions from a specialist recruiter for this opening?” |
 
-Record who confirmed each responsibility, when and on what basis. A referral changes the owner hypothesis, not the firm’s fit. A job poster alone verifies neither.
+Record the evidence for the owner and the person who can approve terms separately. A manager may set the technical bar while talent controls introductions. Do not default to the CEO at a larger employer. If remit is unclear, hold for research. An approved-suppliers-only policy without approval is a stop, not a reason to try a colleague.
 
-## 4. Test demand with progressively harder asks
+## 4. Test demand one commitment at a time
 
-**Now:** review the evidence packet. **Later, only with permission:** test one proposition with the same role, script and follow-up window across comparable firms. A question for the origination lead, not a claim about their process:
+**Now:** produce a reviewed research packet with the role evidence, counterevidence, owner, unknowns and next question. **Later, if separately authorised:** choose one ask appropriate to the route. These are question examples, not messages ready to send.
 
-> When the last target list went into your CRM, where did it need checking, if anywhere? Would you walk through one example without sharing client data?
+- **Warm introducer:** “Could you introduce me to whoever owns the UK deployment hire?”
+- **Verified hiring owner:** “Could you share a few lines on the first customer project so we can draft the hiring brief with you?”
 
-1. **Problem:** reconstruct the last instance, frequency, effort, rework and alternative. Keep time released separate from cash saved. If nobody can name a recent instance, leave the problem unconfirmed.
-2. **Commitment:** show a fictional workbook and a source-linked exception list. Ask the owner to define an unacceptable error and book a review with whoever can approve a change. Log a booked review separately from one held.
-3. **Offer:** propose a scoped diagnostic for one handoff: baseline staff minutes and corrections per comparable list, test an approved sample, return an exception report and a build-or-stop decision. Agree the fee, deadline, reviewer and minimum useful improvement before work. Stop if accuracy deteriorates or access is prohibited.
-4. **Commercial evidence:** qualify only with a verified problem, measurable consequence, accountable owner, timing, plausible purchase path and agreed next step. Count paid research only on independently verified settlement. Keep direct implementation, later realised value and closed-lost reasons separate.
+| Commitment | What to record | What it does not prove |
+| --- | --- | --- |
+| Introduction made | Who actually owns the search and whether they accept the introduction. | An open mandate or permission to share profiles. |
+| Owner confirms a brief | First project, code and customer responsibilities, launch test, location, timing, compensation range or gaps, and what the current search is missing. Read it back for correction. | Permission to start recruiting. A forwarded job link alone is not a confirmed brief. |
+| Employer authorises the search | Evidence that outside recruiting is allowed, who agreed the terms and when, and whether the fee applies. Resolve unknown terms before starting. | A placement or earned fee. |
+| Candidate introduction | Only after a permitted process, confirm availability and approval of the specific profile version for the named recruiter and role. Record employer acceptance and interviews separately. | Independent verification of self-reported work or a hire. |
+| Employer hires through PIPEY | Verify the hire and attribution under agreed terms. Record any fee due, waiver and actual settlement separately. | A waived placement is not revenue. A fee due is not cash received. |
 
-## 5. Learn from outbound without rewriting the evidence
+[PIPEY’s hiring FAQ](https://hire-pipe.com/) says **selected** launch employers may pay no placement fee for a first hire. Never assume eligibility. A waived hire can test delivery, not willingness to pay the standard fee. If the team cannot honour the agreed search or obtain consent, pause rather than promise profiles.
 
-Adapted from *Outbound Studio* §§4, 7.4 and 9.8 (study AS-01). Before seeing outcomes, freeze eligible firms at Monday 00:00 UTC. Exclude the originating case, existing clients, firms with prior confirmation and prohibited contacts from the commercial test. Keep firms with incomplete job board coverage or unresolved conflicts in a separate review queue.
+## 5. Learn from outbound without mistaking access for demand
 
-Compare firms with a qualifying posting observed in the prior 90 days against those with equivalent board coverage but no qualifying posting. Match on size band, region and prior posting activity; count a shared buying group once. Record exclusions, sampling rates and channel. Neither group is a random sample of all advisers.
+Adapt the *Outbound Studio* study design (§§4 and 9.8) to hiring, and use *Systems Lab GTM architecture* diagrams 00–05 for the operating rules. A fresh board change starts review. Interpret the work, read stored history and restrictions, then verify the owner and channel. Stored state is not a new trigger. Recheck the live role, restrictions and prior contact immediately before any action. No generic inboxes or automated sends. Jory reviews and sends manually.
 
-**Fictional 30-day review.** An authorised process owner must give a recent example of recurring manual transfer to confirm it. A direct denial is negative. Silence, unheld calls and ambiguous answers are unknown.
+**First test:** Do adjacent titles uncover additional employers willing to brief PIPEY, or merely more listings?
 
-| Group | Assigned | Confirmed | Denied | Unknown | Confirmed / assessed | Confirmed / assigned |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Posting observed | 10 | 3 | 1 | 6 | 3/4 | 3/10 |
-| No posting observed | 10 | 2 | 6 | 2 | 2/8 | 2/10 |
+1. **Freeze the comparison.** At a weekly cutoff, save the rule version and every eligible employer. Compare employers advertising an explicit FDE opening with those using only adjacent titles for the same work. Count each hiring organisation once, assigning those with both to the explicit FDE group. Separate missing coverage, holds and exclusions; never sample prohibited contacts.
+2. **Keep the ask comparable.** Within similar company stage and UK location, use equal research time and record selection rates. Keep owner type, brief request, follow-up window and terms policy fixed. Report warm introductions apart from cold attempts. Log assigned, owner verified, reached and assessed counts so a hard-to-find owner is visible.
+3. **Measure a near-term decision.** Proposed 30-day measure: distinct employers confirming a project-specific brief with PIPEY divided by all assigned employers in each group. Also report unique confirmed briefs per research hour and how many became authorised searches. An intro is routing progress. Silence contributes no documented brief but leaves underlying need unknown. Report explicit refusals and unresolved cases separately.
+4. **Follow through commercially.** At a proposed 90-day review, report attributed hires per assigned employer, fee-bearing versus waived placements and fees actually collected. Keep open searches and incomplete follow-up visible; revisit the window after observing real hiring cycles. Do not substitute replies for placements.
 
-Among assessed firms, 75% versus 25% confirmed the workflow. Across all assigned firms, the difference was **one extra documented confirmation per ten firms**. Counting unknowns first as all negative, then as all positive, gives possible rates of 30–90% and 20–40% respectively. The order can reverse. Check why only four firms were assessed in the first group before prioritising it. This is an exploratory association, not causal evidence.
-
-At 90 days report first settled research payments per eligible firm in each frozen group, with incomplete follow-up unknown, not zero. Keep that result separate from workflow confirmation. A later test on unseen firms must clear a predeclared useful improvement and cost limit before changing the default.
-
-| Observation after an approved manual attempt | What to change next |
+| What happened | What to change |
 | --- | --- |
-| Bounce, opt-out or restriction | Suppress the failed address or prohibited scope immediately. Never route around a refusal. |
-| Wrong team or silence | Correct a verified role error. For silence, check reachability and missing follow-up; do not mark the firm a non-buyer. |
-| Owner confirms transfer but no material pain | Keep the workflow fact. Test whether frequency or rework distinguishes costly cases. |
-| Pain confirmed but no buying path | Record the blocker. Test a different sponsor hypothesis or smaller scope, one change at a time. |
-| First payment | Record the actual scope, effort, source and decision path. Test the same offer on unrelated firms before expanding. |
+| Role disappeared or board conflicts with an index | Hold the account and fix source freshness. Do not infer the role was filled. |
+| Bounce, opt-out or agency restriction | Suppress the affected address or prohibited scope immediately. Never bypass a refusal. |
+| “Not my team” | Correct ownership and recheck the evidence. Keep the role hypothesis separate. |
+| Owner confirms a hire but rejects external help | Record the reason. Test the external-recruiting assumption, not another subject line. |
+| Brief agreed but no acceptable introductions | Inspect search feasibility, candidate permission and the assessment criteria before widening the market. |
+| First placement | Compare its source, project, hiring process and terms with lost and unresolved searches. Try the same approach with unrelated employers. |
 
-At each review, save **what changed, which evidence prompted it, what stayed fixed and what would reverse the decision**. Apply revisions only to the next cohort. A fictional sandbox result is never a commercial label.
+**Decision rule:** If adjacent titles yield no additional briefs, check coverage and owner access before blaming the segment. If they yield briefs but no authorised searches, investigate terms or need for outside help. If they produce additional authorised searches within the agreed research budget, repeat on fresh employers before expanding. This is an exploratory comparison, not a causal test. Set a minimum useful yield and cost ceiling before the run; if unknown, use the first cohort only to estimate them.
 
-The *Systems Lab GTM architecture* (diagrams 00 and 01) offers a useful distinction: a new event starts review; stored state is read, not a fresh trigger. Reuse that distinction, not PIPEY’s recruiting rules or data. No generic inboxes, automatic sends or implied permission: any future outreach requires fresh checks and Jory’s manual decision and send.
+At each review, record the evidence, one proposed change, what stays fixed and what would reverse the decision. Apply changes only to the next cohort. Never count a sandbox event as a commercial result.
