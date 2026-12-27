@@ -36,6 +36,7 @@ const quoted = (s: string) =>
   Array.from(s.matchAll(/["“]([^"”]+)["”]/g), (m) => m[1].trim()).filter(
     Boolean,
   );
+const unquoted = (s: string) => s.replace(/["“][^"”]+["”]/g, " ");
 const normalize = (s: string) =>
   s
     .toLowerCase()
@@ -67,7 +68,7 @@ const negative =
 
 function icpGap(icp: string, description: string) {
   const phrases = quoted(icp);
-  const terms = keywords(icp.replace(/["“][^"”]+["”]/g, "")).filter(
+  const terms = keywords(unquoted(icp)).filter(
     (w) => !generic.has(w) && !w.match(city),
   );
   if (!terms.length && !phrases.length)
@@ -119,7 +120,7 @@ export function assessVacancy(
     );
   const excluded = [
     ...quoted(t.exclusions),
-    ...(normalize(t.exclusions).match(role) ?? []),
+    ...(normalize(unquoted(t.exclusions)).match(role) ?? []),
   ];
   const disallowed = excluded.find((x) => contains(v.title, x));
   if (disallowed) return exclude("Excluded title: " + disallowed);
