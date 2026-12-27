@@ -36,6 +36,7 @@ const command = z.discriminatedUnion("action", [
     checked: z.literal(true),
     manual: z.literal(true),
     sent: z.iso.date(),
+    time: z.iso.time({ precision: 0 }).optional(),
   }),
   z.strictObject({
     action: z.literal("observe"),
@@ -69,6 +70,7 @@ type Draft = {
   approved?: string;
   number?: string;
   sent?: string;
+  time?: string;
   reference?: string;
   outcomeId?: string;
   simulation?: {
@@ -220,14 +222,20 @@ export function employerApproach(ingest: Ingest, request: Request) {
             throw Error(
               "Check the manual send date against approval and today (UTC).",
             );
-          // A late log can concern a day on which the posting was still current.
-          const earliest = Math.max(
-            Date.parse(draft.approved),
-            Date.parse(cmd.sent),
-          );
-          if (blocked && posting(earliest)?.decision !== "investigate")
-            throw Error("The posting was on hold on that send date.");
+          // A date alone must be safe through the end of the day, or now.
+          const sentAt = cmd.time
+            ? Date.parse(cmd.sent + "T" + cmd.time + "Z")
+            : Math.min(Date.parse(at), Date.parse(cmd.sent + "T23:59:59.999Z"));
+          if (sentAt < Date.parse(draft.approved) || sentAt > Date.parse(at))
+            throw Error("Check the send time against approval and now (UTC).");
+          if (blocked && posting(sentAt)?.decision !== "investigate")
+            throw Error(
+              cmd.time
+                ? "The posting was on hold at that time."
+                : "The posting was on hold by the end of that day. Enter the actual send time (UTC) if sent before expiry.",
+            );
           draft.sent = cmd.sent;
+          draft.time = cmd.time;
           draft.reference = "approach-" + randomUUID();
           break;
         case "observe": {

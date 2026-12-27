@@ -27,7 +27,7 @@ const observe = {
 };
 
 // Exercise both origin branches using only synthetic in-memory documents.
-function setup(fixture = false, description = passage) {
+function setup(fixture = false, description = passage, validThrough?: string) {
   vi.stubEnv("STUDIO_FIXTURE_ORIGIN", fixture ? "http://127.0.0.1:4197" : "");
   const ingest = new Ingest(new Store(":memory:"));
   const config = initialPlan();
@@ -58,6 +58,7 @@ function setup(fixture = false, description = passage) {
     },
     description: i ? "Maintain customer systems." : description,
     datePosted: today,
+    validThrough,
   }));
   ingest.commit(run, 1, "jobs", {
     label: "Fixture",
@@ -236,6 +237,23 @@ it("allows a late record of an approved send before expiry, not a new send after
     observed: later.toISOString().slice(0, 10),
   });
   expect(learn().attempts).toBe(1);
+});
+
+it("requires a pre-expiry UTC time when a posting expired mid-day", () => {
+  const sent = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const { call } = setup(false, passage, sent + "T12:00:00Z");
+  const approved = call({
+    action: "approve",
+    previous: call(draft).id,
+    number,
+  });
+  vi.useFakeTimers({ now: Date.parse(sent + "T15:00:00Z") });
+  const log = { ...send, previous: approved.id, sent };
+  expect(() => call(log)).toThrow(/actual send time/);
+  expect(() => call({ ...log, time: "12:00:00" })).toThrow(/on hold/);
+  expect(() => call({ ...log, time: "14:00:00" })).toThrow(/on hold/);
+  call({ ...log, time: "11:59:59" });
+  expect(call().draft).toMatchObject({ sent, time: "11:59:59" });
 });
 
 it("reserves a company and template for a logged send before its first reply", () => {

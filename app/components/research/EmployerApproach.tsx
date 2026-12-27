@@ -145,6 +145,7 @@ function Approach({
               <>
                 <br />
                 Sent manually · {draft.sent}
+                {draft.time && " " + draft.time + " UTC"}
               </>
             )}
           </small>
@@ -155,12 +156,16 @@ function Approach({
                   className="form"
                   onSubmit={(e) => {
                     e.preventDefault();
+                    const fields = new FormData(e.currentTarget);
+                    const time = fields.get("time")?.toString();
                     submit({
                       action: "recordSent",
                       previous: id,
                       manual: true,
                       checked: true,
-                      sent: String(new FormData(e.currentTarget).get("sent")),
+                      sent: String(fields.get("sent")),
+                      time:
+                        time?.length === 5 ? time + ":00" : time || undefined,
                     });
                   }}
                 >
@@ -175,6 +180,12 @@ function Approach({
                       required
                     />
                   </label>
+                  {blocked && (
+                    <label>
+                      Send time (UTC) · needed on the expiry day
+                      <input type="time" step="1" name="time" />
+                    </label>
+                  )}
                   <label className="line">
                     <input type="checkbox" required />I checked ownership,
                     supplier permission, suppression and a direct channel before
