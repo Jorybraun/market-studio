@@ -44,6 +44,45 @@ export const chatMessage = z.strictObject({
 });
 export type ChatMessage = z.infer<typeof chatMessage>;
 
+export function asksForWebsite(message: string) {
+  if (/https?:\/\/|(?:[\w-]+\.)+[a-z]{2,}(?:\/|\s|$)/i.test(message))
+    return false;
+  const normalized = message
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/^(?:hey )?eve[,:]? /, "");
+  const request = normalized
+    .replace(/^(?:can|could|will|would) you /, "")
+    .replace(/^(?:please )?(?:quickly )?/, "");
+  const command = request.match(
+    /^(?:read|check(?: out)?|inspect|review|(?:(?:take|have) a (?:quick )?)?look at|visit|scan|browse) (.+)$/,
+  );
+  if (!command) return false;
+  // Direct questions about the seller's own website can include a locale or brand.
+  if (
+    /^(?:can|could|will|would) you /.test(normalized) &&
+    /^(?:my|our) (?:[\p{L}'’-]+ )?(?:website|web ?page)(?:,? please)?[?!.]*$/u.test(
+      command[1],
+    )
+  )
+    return true;
+  return /^(?:my|our|the) (?:(?:new|current|existing|updated|redesigned|official|main|public|business|company(?:['’]s)?|corporate|marketing|personal) )*(?:website|site|web ?page)(?:,? please)?[?!.]*$/.test(
+    command[1],
+  );
+}
+
+export function localAnswers(history: ChatMessage[], seller?: string) {
+  const answers = history.filter(
+    (m) => m.role === "user" && !unsure.test(m.text) && !asksForWebsite(m.text),
+  );
+  const replacedOffer =
+    seller &&
+    history[0]?.role === "assistant" &&
+    history[0].text === firstQuestion();
+  return replacedOffer ? answers.slice(1) : answers;
+}
+
 export const canvasAction = z.strictObject({
   action: z.enum([
     "open",
