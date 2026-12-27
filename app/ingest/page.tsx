@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Activity,
@@ -48,6 +48,8 @@ import { RunEmployers } from "../components/research/RunEmployers";
 import type { EmployerResult } from "../../lib/ingest/employers";
 import { api, download } from "../client";
 import { summarizeCoverage } from "../../lib/ingest/market";
+import { MarketCoverage } from "../components/research/MarketCoverage";
+import { marketCoverage } from "../../lib/registry/market-coverage";
 import {
   activeStages,
   addGtmStage,
@@ -909,12 +911,16 @@ export default function DataIngestion() {
             </>
           )}
         </div>
-        {run ? (
+        {run &&
+        (!saved ||
+          saved.revision !== run.revision ||
+          saved.config.revision !== run.revision) ? (
+          <p role="alert">No matching saved market version for this run.</p>
+        ) : run && saved ? (
           <RunReport
             key={run.id}
             run={run}
             version={saved}
-            config={config}
             offsets={offsets}
             setOffsets={setOffsets}
             retryable={retryable.map((b) => b.source)}
@@ -1876,16 +1882,15 @@ function RunReport({
   setOffsets,
   run,
   version,
-  config,
   retryable,
 }: {
   run: IngestRun;
-  version?: IngestVersion;
-  config: Plan;
+  version: IngestVersion;
   retryable: string[];
   offsets: React.ComponentProps<typeof WorkflowGraph>["offsets"];
   setOffsets: React.ComponentProps<typeof WorkflowGraph>["setOffsets"];
 }) {
+  const { config } = version;
   const [card, setCard] = useState("packet");
   const [panel, setPanel] = useState<"Config" | "Live trace" | "Results">(
     "Results",
@@ -1936,6 +1941,10 @@ function RunReport({
     snapshot?.epoch === run.epoch && !active(run)
       ? snapshot.evidence
       : undefined;
+  const market = useMemo(
+    () => data && marketCoverage(run, config, data),
+    [run, config, data],
+  );
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   // The parent refreshes the run while it is active. Request only new events.
@@ -2134,6 +2143,14 @@ function RunReport({
                   <p>No documents observed within these queries and limits.</p>
                 )
               )}
+              {market && (showResults || !canToggle) && (
+                <MarketCoverage
+                  run={run}
+                  config={config}
+                  market={market}
+                  coverage={coverage}
+                />
+              )}
               {!showAudit &&
                 branches.some(
                   ({ state }) => state.remote?.submitted && !state.remote.runId,
@@ -2280,9 +2297,10 @@ function RunReport({
           {run.documents > 0 &&
             (data ? (
               <div hidden={!showResults}>
-                {version?.config.brief.thesis && data.employers && (
+                {config.brief.thesis && data.employers && (
                   <RunEmployers
                     employers={data.employers}
+                    mixed={market?.mixed}
                     version={version}
                     open={(id) =>
                       setReceipt(data.documents.find((d) => d.id === id))
