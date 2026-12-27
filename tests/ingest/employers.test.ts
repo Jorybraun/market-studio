@@ -180,8 +180,21 @@ it("keeps the country requirement separate from a named place", () => {
 });
 
 it("requires UK evidence for each listed location", () => {
+  expect(
+    screen({}, { location: "Toronto, Canada – London, UK" }).decision,
+  ).toBe("hold");
   const segment = "Cambridge FDEs";
-  for (const separator of [" / ", "; ", " · ", " | ", " or ", "\n"]) {
+  for (const separator of [
+    " / ",
+    "; ",
+    " · ",
+    " | ",
+    " or ",
+    " – ",
+    " - ",
+    "—",
+    "\n",
+  ]) {
     expect(
       screen(
         { segment },

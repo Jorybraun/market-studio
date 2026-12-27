@@ -138,6 +138,17 @@ function ukAddress(address: string) {
   );
 }
 
+function ukLocations(location: string) {
+  // A dash can attach the country ("London – UK") or start another address.
+  return location
+    .replace(
+      /(?:\s+-\s+|[–—])(?=\s*(?:uk|gb|gbr|united kingdom|england|scotland|wales|northern ireland)\b)/gi,
+      ", ",
+    )
+    .split(/[·;/|\r\n–—]+|\s+-\s+|\bor\b/i)
+    .every(ukAddress);
+}
+
 // A literal screen of one vacancy. Never assemble a positive from multiple
 // jobs, search snippets or the sample watchlist.
 export function assessVacancy(
@@ -237,7 +248,7 @@ export function assessVacancy(
       ". ";
   }
   const requiresUK = brief.geography === "GB" || uk.test(market);
-  if (requiresUK && !v.location.split(/[·;/|\r\n]+|\bor\b/i).every(ukAddress))
+  if (requiresUK && !ukLocations(v.location))
     return hold("UK eligibility not established for every listed location");
   if (coverage !== "complete") return hold("Source coverage: " + coverage);
   if (
