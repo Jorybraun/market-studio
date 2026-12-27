@@ -170,6 +170,29 @@ it("reports a model that is not connected before a run", () => {
   );
 });
 
+it("fails on a wrong fixed setting even when another comes from an input", async () => {
+  const { studio } = setup([]);
+  await expect(
+    studio.run(
+      "tool",
+      {
+        lead: {
+          service: { value: "Leeds", evidence: [] },
+          staff: { value: null, evidence: [] },
+        },
+      },
+      {
+        tool: "search-companies-house",
+        inputs: [{ name: "lead", type: "data:lead@1" }],
+        settings: [
+          { name: "industry", value: "wrong" },
+          { name: "region", value: "{lead.service}" },
+        ],
+      },
+    ),
+  ).rejects.toThrow("Unknown SIC code");
+});
+
 it("says how many companies a capped search matched", async () => {
   const studio = harness(
     createOperationCatalog({
