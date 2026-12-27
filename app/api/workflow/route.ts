@@ -1,7 +1,6 @@
 import { buildGraph } from "../../../lib/agents/graph-builder";
 import {
   checkGraph,
-  InvalidGraph,
   nodePorts,
   type GraphDefinition,
   type Library,
@@ -288,7 +287,8 @@ export async function POST(req: Request) {
         status:
           error instanceof Refused
             ? error.status
-            : error instanceof InvalidGraph
+            : // The worker's bundle has its own copy of this class.
+              error instanceof Error && error.name === "InvalidGraph"
               ? 422
               : 409,
       },

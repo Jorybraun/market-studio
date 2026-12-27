@@ -28,7 +28,7 @@ test("the server runs the saved revision and an edited industry changes the comp
   const review = page.getByLabel("Companies to review");
   await expect(review).toContainText("Alder Search");
   await expect(review).toContainText("Cedar Advisory");
-  await page.getByRole("button", { name: "Approved", exact: true }).click();
+  await page.getByRole("button", { name: /^approved$/i }).click();
 
   const opened = await post(page, { op: "open" });
   const saved = opened.body.graphs.find(
@@ -62,13 +62,13 @@ test("a full campaign sends only after approval and stops on a reply", async ({
   await run(page);
   await page.getByRole("button", { name: "Link exact numbers" }).click();
   await expect(page.getByLabel("Companies to review")).toBeVisible();
-  await page.getByRole("button", { name: "Approved", exact: true }).click();
+  await page.getByRole("button", { name: /^approved$/i }).click();
   await expect(page.getByLabel("Message to approve")).toContainText(
     "Question for Alder Search",
   );
-  await page.getByRole("button", { name: "Approved", exact: true }).click();
+  await page.getByRole("button", { name: /^approved$/i }).click();
   await page.getByLabel("Note").fill("Call me");
-  await page.getByRole("button", { name: "Replied", exact: true }).click();
+  await page.getByRole("button", { name: /^replied$/i }).click();
   await expect(page.getByText("replied: 1")).toBeVisible();
 });
 

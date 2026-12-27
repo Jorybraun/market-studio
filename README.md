@@ -97,3 +97,12 @@ STUDIO_FIXTURE_ORIGIN=http://127.0.0.1:4197 npm run quality
 ```
 
 Playwright uses a separate database under .studio/tests and port 4189. It clears the registry key. Screenshots go under test-results. The GitHub Actions job is named **Market Studio quality**; require this check in the main branch ruleset to block merges on failure.
+
+## Try the graph studio on test data
+
+```bash
+npm run build
+STUDIO_TEST_DATA=1 STUDIO_DIRECTORY=.studio/test-data npm start
+```
+
+Open http://127.0.0.1:4180. Companies, contacts, model answers and the message sender are stand-ins. No provider is called and nothing is sent. Use a separate directory from your real workspace.
