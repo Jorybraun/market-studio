@@ -96,7 +96,7 @@ export function WorkflowGraph({
   template?: boolean;
   drafting?: boolean;
   onGenerate?: () => void;
-  onAddSource?: (kind: "search" | "website") => void;
+  onAddSource?: (kind: "search" | "website" | "search-agent") => void;
   onAddStage?: (id: GtmStageId) => void;
   offsets: Record<string, XYPosition>;
   setOffsets: (
@@ -185,15 +185,22 @@ export function WorkflowGraph({
   rows.push(
     sources.map((s) => ({
       id: s.id,
-      tag: "Source",
-      title: connectors[s.kind].title,
+      tag: s.kind === "search" && s.agent ? "Search agent" : "Source",
+      title:
+        s.kind === "search" && s.agent
+          ? s.agent.name || "Search agent"
+          : connectors[s.kind].title,
       info:
         s.kind === "search"
           ? searchQueries(config, s).join(" · ") || "Add search queries"
           : s.kind === "website"
             ? s.seeds.join(" · ") || "Add website addresses"
             : "Requires separate access",
-      caption: "Edit " + connectors[s.kind].title.toLowerCase(),
+      caption:
+        "Edit " +
+        (s.kind === "search" && s.agent
+          ? s.agent.name
+          : connectors[s.kind].title.toLowerCase()),
     })),
   );
 
@@ -431,23 +438,29 @@ export function WorkflowGraph({
                 {canAddSource && (
                   <>
                     <small>Data sources</small>
-                    {(["search", "website"] as const).map((kind) => (
-                      <button
-                        type="button"
-                        key={kind}
-                        onClick={() => {
-                          menu.current?.hidePopover();
-                          onAddSource(kind);
-                        }}
-                      >
-                        {kind === "search" ? (
-                          <Search size={15} />
-                        ) : (
-                          <Globe2 size={15} />
-                        )}
-                        {kind === "search" ? "Search" : "Website"}
-                      </button>
-                    ))}
+                    {(["search-agent", "search", "website"] as const).map(
+                      (kind) => (
+                        <button
+                          type="button"
+                          key={kind}
+                          onClick={() => {
+                            menu.current?.hidePopover();
+                            onAddSource(kind);
+                          }}
+                        >
+                          {kind !== "website" ? (
+                            <Search size={15} />
+                          ) : (
+                            <Globe2 size={15} />
+                          )}
+                          {kind === "search-agent"
+                            ? "Search agent"
+                            : kind === "search"
+                              ? "Search"
+                              : "Website"}
+                        </button>
+                      ),
+                    )}
                   </>
                 )}
                 {canAddStage && (

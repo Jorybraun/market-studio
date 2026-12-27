@@ -55,6 +55,7 @@ import {
   updateGtmStage,
 } from "../../lib/ingest/ops";
 import {
+  agentQueries,
   connectors,
   type PlannerRuntime,
   hasRetryBudget,
@@ -223,6 +224,7 @@ export default function DataIngestion() {
       .map((id) => {
         const source = config.sources.find((s) => s.id === id);
         if (!source) return id;
+        if (source.kind === "search" && source.agent) return source.agent.name;
         const peers = config.sources.filter((s) => s.kind === source.kind);
         const title = connectors[source.kind].title;
         return peers.length > 1
@@ -1435,6 +1437,7 @@ function Scope({ source: s, config }: { source: Source; config: Plan }) {
   if (s.kind === "search")
     return (
       <>
+        {s.agent && <p>Search agent · {s.agent.name}</p>}
         <p>
           context.dev · {s.account ? "account" : "keyless, rate limited"} · up
           to {s.results} results per query and {s.read} page reads overall
@@ -1668,15 +1671,52 @@ function SourceEditor({
   if (s.kind === "search")
     return (
       <>
-        <Lines
-          label="Search queries, one per line"
-          rows={s.queries}
-          change={(queries) => change({ ...s, queries })}
-        />
-        <small>
-          Leave blank to search the first eight clues. Include any
-          counterqueries here.
-        </small>
+        {s.agent ? (
+          <>
+            <small>
+              Search agent · One approved run, no monitoring. The objective
+              starts both searches.
+            </small>
+            {(
+              [
+                ["name", "Agent name"],
+                ["objective", "Objective keywords"],
+                ["supporting", "Supporting terms"],
+                ["contrary", "Contrary terms"],
+              ] as const
+            ).map(([field, label]) => (
+              <label key={field}>
+                {label}
+                <input
+                  maxLength={field === "name" ? 80 : 99}
+                  value={s.agent![field]}
+                  onChange={(e) => {
+                    const agent = { ...s.agent!, [field]: e.target.value };
+                    change({ ...s, agent, queries: agentQueries(agent) });
+                  }}
+                />
+              </label>
+            ))}
+            <b>Exact searches</b>
+            <ol>
+              {s.queries.map((q, i) => (
+                <li key={i}>{q}</li>
+              ))}
+            </ol>
+          </>
+        ) : (
+          <>
+            <Lines
+              label="Search queries, one per line"
+              rows={s.queries}
+              change={(queries) => change({ ...s, queries })}
+            />
+            <small>
+              Leave blank to search the first eight clues. Include any
+              counterqueries here.
+            </small>
+          </>
+        )}
         <Lines
           label="Excluded domains, one per line"
           rows={s.exclude}

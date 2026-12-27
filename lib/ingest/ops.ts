@@ -5,6 +5,8 @@ import {
   type Firm,
   GTM_STAGE_TEMPLATES,
   newSource,
+  agentQueries,
+  type SearchAgent,
   searchQueries,
   type GtmStage,
   type GtmStageId,
@@ -120,14 +122,27 @@ export function updateGtmStage(
 
 export function addSourceStep(
   config: Plan,
-  kind: "search" | "website",
+  kind: "search" | "website" | "search-agent",
 ): { plan: Plan; nodeId: string } {
   if (config.sources.length >= 8)
     throw Error("A workflow can include up to 8 sources.");
   const source = newSource(
-    kind,
+    kind === "search-agent" ? "search" : kind,
     config.sources.map((s) => s.id),
   );
+  if (kind === "search-agent" && source.kind === "search") {
+    const { thesis, clues, against } = config.brief;
+    const agent: SearchAgent = {
+      name: "Search agent " + source.id.slice("search".length),
+      objective: (thesis?.segment ?? "").slice(0, 99),
+      supporting: (clues.find(Boolean) ?? "").slice(0, 99),
+      contrary: (against.find(Boolean) ?? "").slice(0, 99),
+    };
+    source.agent = agent;
+    source.queries = agentQueries(agent);
+    source.results = 5;
+    source.read = 2;
+  }
   return {
     plan: { ...config, sources: [...config.sources, source] },
     nodeId: source.id,

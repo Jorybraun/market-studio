@@ -10,13 +10,87 @@ import {
   canvasContext,
   firstQuestion,
 } from "../../lib/ingest/conversation";
-import { GTM_STAGE_TEMPLATES, initialPlan } from "../../lib/ingest/plan";
+import { GTM_STAGE_TEMPLATES, initialPlan, plan } from "../../lib/ingest/plan";
 const request = {
   history: [],
   message: "Find freight operators",
   fresh: true,
   canvas: "{}",
 };
+it("Eve proposes a bounded search agent and revises both searches without changing other sources", async () => {
+  const original = initialPlan();
+  const turn = await converse(
+    {
+      ...request,
+      fresh: false,
+      message: "Add a search agent for UK advisers",
+      canvas: JSON.stringify(canvasContext(original, "")),
+    },
+    async () => ({
+      reply: "Review the two searches.",
+      draft: null,
+      actions: [
+        {
+          action: "searchAgent",
+          target: "new",
+          values: [
+            "Mandates",
+            "UK advisers",
+            "new mandate",
+            "completed transactions",
+          ],
+        },
+      ],
+    }),
+  );
+  const draft = applyCanvasActions(original, turn.actions);
+  expect(draft.focus).toBe("search2");
+  expect(draft.plan.sources[0]).toEqual(original.sources[0]);
+  const edited = applyCanvasActions(draft.plan, [
+    { action: "objective", target: draft.focus, values: ["Irish advisers"] },
+  ]);
+  const parsed = plan.parse(edited.plan);
+  validateWorkflow(parsed);
+  const agent = parsed.sources[1];
+  if (agent.kind !== "search") throw Error("Expected search");
+  expect(agent.queries).toEqual([
+    "Irish advisers new mandate",
+    "Irish advisers completed transactions",
+  ]);
+  expect(canvasContext(parsed, draft.focus).sources[1]).toMatchObject({
+    agent: { name: "Mandates", objective: "Irish advisers" },
+  });
+  expect(draft.plan.sources[1]).toMatchObject({
+    queries: ["UK advisers new mandate", "UK advisers completed transactions"],
+  });
+  for (const change of [
+    { account: true },
+    { queries: ["unexpected", "query"] },
+    { agent: { ...agent.agent, contrary: "new mandate" } },
+  ]) {
+    expect(
+      plan.safeParse({ ...parsed, sources: [{ ...agent, ...change }] }).success,
+    ).toBe(false);
+  }
+  expect(() =>
+    applyCanvasActions(parsed, [
+      {
+        action: "queries",
+        target: draft.focus,
+        values: ["raw search", "different search"],
+      },
+    ]),
+  ).toThrow(/terms/);
+  expect(() =>
+    applyCanvasActions(parsed, [
+      {
+        action: "objective",
+        target: draft.focus,
+        values: ["https://fictional.example"],
+      },
+    ]),
+  ).toThrow();
+});
 it("accepts public email workflow topics but blocks contact details before generation", async () => {
   const input = (query: string) => ({
     ...request,
