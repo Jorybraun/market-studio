@@ -85,7 +85,11 @@ export function RunPanel({
           ))}
         </fieldset>
       )}
-      <small>Fictional data. No provider or model is called.</small>
+      <small>
+        {workspace.testData
+          ? "Test data. No provider or model is called."
+          : "This run can read live sources and call models you allow above."}
+      </small>
       <div className="gs-line">
         <button className="primary" disabled={busy}>
           Start run

@@ -641,6 +641,7 @@ export function GraphStudio() {
                 ? `Layout only: ${change.moved} moved`
                 : `Saved r${saved.revision}`}
         </span>
+        {workspace.testData && <span className="gs-state">Test data</span>}
         <span className="push" />
         {viewing ? (
           <button onClick={leaveRun}>Back to editing</button>

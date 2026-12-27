@@ -61,6 +61,7 @@ export type Workspace = {
   ports: Record<string, Ports>;
   grants: { id: string; title: string; ready: boolean }[];
   runs: RunSnapshot[];
+  testData: boolean;
 };
 
 // Same shape as graphProposal in lib/agents/graph-builder.
@@ -117,7 +118,7 @@ export const command = z.discriminatedUnion("op", [
     graph: id,
     revision: z.int().positive(),
     event: z.string().trim().min(1).max(120),
-    grants: z.array(id).max(20),
+    grants: z.array(z.string().min(1).max(80)).max(20),
   }),
   z.strictObject({
     op: z.literal("snapshot"),

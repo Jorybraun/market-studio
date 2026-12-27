@@ -1,3 +1,4 @@
+import { jevVersionHash } from "../agents/workflow-models/jev";
 import {
   graphDefinition,
   type GraphDefinition,
@@ -221,6 +222,83 @@ const compareRule = graph(
   ],
 );
 
+const qualifyCompany = graph(
+  "qualify-company",
+  "Qualify one company",
+  { item: required("company") },
+  { result: required("company") },
+  [
+    operation("rules", "Apply fixed rules", "route-company", {
+      name: "qualification",
+      cases: [
+        {
+          route: "notQualified",
+          when: {
+            not: { field: "company.status", op: "equals", value: "active" },
+          },
+        },
+      ],
+      otherwise: "askJev",
+    }),
+    operation("jev", "Ask Jev", "decide-company", {
+      name: "qualification",
+      agent: "jev",
+      versionHash: jevVersionHash,
+      question:
+        "Does the evidence show that this company finds acquisition targets for clients?",
+      choices: [
+        {
+          route: "qualified",
+          meaning: "The evidence states that it offers this service",
+        },
+        {
+          route: "notQualified",
+          meaning: "The evidence shows that it offers something else",
+        },
+      ],
+      minProbability: 0.8,
+    }),
+  ],
+  [
+    "input.item > rules.company",
+    "rules.askJev > jev.company",
+    "rules.notQualified > output.result",
+    "rules.unknown > output.result",
+    "jev.qualified > output.result",
+    "jev.notQualified > output.result",
+    "jev.unknown > output.result",
+  ],
+);
+
+const qualifyCompanies = graph(
+  "qualify-companies",
+  "Qualify companies",
+  { cohort: required("cohort") },
+  { cohort: required("cohort") },
+  [
+    operation("split", "Take each company", "split-cohort"),
+    {
+      kind: "foreach",
+      id: "each",
+      title: "Qualify each company",
+      brief: "",
+      body: { graph: "qualify-company", revision: 1 },
+      maxItems: 1000,
+      concurrency: 4,
+      onItemFailure: "collect",
+    },
+    operation("gather", "Gather the decisions", "collect-companies"),
+  ],
+  [
+    "input.cohort > split.cohort",
+    "input.cohort > gather.cohort",
+    "split.items > each.items",
+    "each.results > gather.results",
+    "gather.cohort > output.cohort",
+    "gather.unknown > output.cohort",
+  ],
+);
+
 const marketPlan = graph(
   "market-plan",
   "Market plan",
@@ -271,6 +349,13 @@ const marketPlan = graph(
       brief: "",
       body: { graph: "compare-one-rule", revision: 1 },
     },
+    {
+      kind: "subgraph",
+      id: "qualify",
+      title: "Qualify companies",
+      brief: "Sort companies into qualified, not qualified or needs evidence.",
+      body: { graph: "qualify-companies", revision: 1 },
+    },
     operation("review", "Review the research packet", "review-packet"),
   ],
   [
@@ -280,8 +365,9 @@ const marketPlan = graph(
     "find.incomplete > output.incomplete",
     "split.items > research.items",
     "research.results > gather.results",
-    "gather.cohort > review.cohort",
-    "gather.unknown > review.cohort",
+    "gather.cohort > qualify.cohort",
+    "gather.unknown > qualify.cohort",
+    "qualify.cohort > review.cohort",
     "gather.cohort > test-rule.cohort",
     "gather.unknown > test-rule.cohort",
     "test-rule.comparison > output.comparison",
@@ -297,5 +383,7 @@ export const starterGraphs: readonly GraphDefinition[] = [
   findCompanies,
   researchCompany,
   compareRule,
+  qualifyCompany,
+  qualifyCompanies,
   marketPlan,
 ];

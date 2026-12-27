@@ -457,6 +457,7 @@
 .gs-form,
 .gs-trace {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 13px;
   min-width: 0;
 }
@@ -537,10 +538,18 @@
 }
 .gs-hold {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 9px;
   border: 1px solid var(--ink);
   border-radius: 9px;
   padding: 11px;
+}
+.gs-hold .gs-line {
+  flex-wrap: wrap;
+}
+.gs-hold p {
+  margin: 2px 0;
+  overflow-wrap: anywhere;
 }
 .gs-hold strong {
   font-size: 13px;

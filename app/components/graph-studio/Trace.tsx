@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { z } from "zod";
 import type { GraphDefinition } from "../../../lib/workflow/contract";
 import { Status } from "./GraphCanvas";
 import {
@@ -32,6 +33,63 @@ export function pathTitles(
   });
 }
 
+const packet = z.object({
+  companies: z.array(
+    z.object({
+      accountId: z.string(),
+      name: z.string(),
+      facts: z.array(
+        z.object({
+          fact: z.object({
+            context: z.object({ source: z.object({ url: z.string() }) }),
+            proposal: z.object({ passage: z.object({ excerpt: z.string() }) }),
+          }),
+        }),
+      ),
+      unknowns: z.array(z.string()),
+      decisions: z.record(
+        z.string(),
+        z.object({ choice: z.string().nullable(), reason: z.string() }),
+      ),
+    }),
+  ),
+});
+
+function Packet({ payload }: { payload: Hold["payload"] }) {
+  const parsed = packet.safeParse(payload);
+  if (!parsed.success) return null;
+  return (
+    <ul className="gs-items" aria-label="Companies to review">
+      {parsed.data.companies.map((c) => (
+        <li key={c.accountId}>
+          <div>
+            <strong>{c.name}</strong>
+            {Object.entries(c.decisions).map(([name, d]) => (
+              <p key={name}>
+                {words(name)}: {d.choice ? words(d.choice) : "Needs evidence"}.{" "}
+                {d.reason}
+              </p>
+            ))}
+            {c.facts.map(({ fact }, i) => (
+              <p key={i}>
+                <q>{fact.proposal.passage.excerpt}</q>{" "}
+                <a
+                  href={fact.context.source.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Source
+                </a>
+              </p>
+            ))}
+            {!c.facts.length && <p>No verified facts.</p>}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Decision({
   hold,
   title,
@@ -48,6 +106,7 @@ function Decision({
     <section className="gs-hold" aria-label={`Decision: ${title}`}>
       <strong>{title}</strong>
       <p>{hold.reason}</p>
+      <Packet payload={hold.payload} />
       {!retry && (
         <label>
           Note

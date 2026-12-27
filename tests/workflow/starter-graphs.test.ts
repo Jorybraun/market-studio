@@ -7,6 +7,7 @@ import {
   type OperationDependencies,
 } from "../../lib/workflow-operations";
 import { starterGraphs } from "../../lib/workflow-templates";
+import { testDependencies } from "../../lib/workflow-test-data";
 import { connect, save, statuses, summary, workspace } from "./workspace";
 
 const sentence = "We identify acquisition targets for corporate buyers.";
@@ -111,6 +112,7 @@ function dependencies(store: Store, calls: string[]) {
         }),
       ],
     ]),
+    decisionModels: testDependencies(store, ingest).decisionModels,
   } satisfies OperationDependencies;
 }
 
@@ -166,8 +168,16 @@ test("the starter market plan runs across restarts and replays offline", async (
     approved: {
       note: "Checked",
       companies: [
-        { name: "Alder Search", facts: [{ status: "supported" }] },
-        { name: "Birch Search", facts: [] },
+        {
+          name: "Alder Search",
+          facts: [{ status: "supported" }],
+          decisions: { qualification: { choice: "qualified" } },
+        },
+        {
+          name: "Birch Search",
+          facts: [],
+          decisions: { qualification: { choice: null } },
+        },
       ],
     },
     comparison: { sameInput: true },
