@@ -79,6 +79,14 @@ it("does not promote uncertain, stale, negated or restricted evidence", () => {
       description:
         "Do not integrate customer systems. Build production services.",
     },
+    {
+      description:
+        "You don’t need to integrate customer systems. Ship production services.",
+    },
+    {
+      description:
+        "We don't integrate customer systems. Ship production services.",
+    },
     { description: description + " No agencies." },
     { description: description + " Pre-sales demos." },
     { description: "Integrate customer systems." },

@@ -63,7 +63,7 @@ const generic = new Set(
   ),
 );
 const negative =
-  /\b(?:not(?! limited to\b)|no|never|without|won['’]t|cannot)\b/i;
+  /(?:\b(?:not(?! limited to\b)|no|never|without|cannot)|n['’]t)\b/i;
 
 function icpGap(icp: string, description: string) {
   const phrases = quoted(icp);
