@@ -372,6 +372,14 @@ it("Distinguish experience as a product outcome from prior work", async () => {
   expect(role.checks[1].support).not.toBeNull();
 });
 
+it("Keep coordinated verbs with their object", async () => {
+  await feed([
+    { ...job, descriptionPlain: "Build and then deploy integrations." },
+  ]);
+  const role = store.open(key).packet!.screen.roles[0];
+  expect(role.checks[1].support).not.toBeNull();
+});
+
 it("checks Greenhouse totals and decodes escaped markup, and includes Lever list duties and notices", () => {
   const gh: Board = { ...board, provider: "Greenhouse" };
   const jobs = [

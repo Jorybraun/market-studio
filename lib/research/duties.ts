@@ -100,7 +100,7 @@ const verifier: ResearchModel = {
       /\b(?:own|responsible|end[- ]to[- ]end|operate|run(?:ning)?|maintain|support|on[- ]call|monitor|lead deployments)\b.{0,160}\b(?:production|in prod|live|launch|go-live|in service)\b|\bproduction\b.{0,60}\bown it\b/i,
     ][duties.findIndex((d) => d.label === duty)];
     const clauses = text.split(
-      /(?:[,;]\s*|\s+)(?:but|then|however|whereas|yet)\s+|;\s*/i,
+      /(?:[,;]\s*|\s+)(?:but|then(?! (?:deploy|ship|build|maintain|implement|support|run|operate)\b)|however|whereas|yet)\s+|;\s*/i,
     );
     const risk = clauses.some(
       (clause) => task?.test(clause) && negative.test(clause),
