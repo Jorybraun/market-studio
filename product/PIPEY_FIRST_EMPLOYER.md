@@ -2,6 +2,8 @@
 
 **Research note · 27 December 2026 · Decision: where to spend the next hour**
 
+**Follow-up:** [London employer checks](PIPEY_LONDON_EMPLOYER_CHECKS.md) supersede the research order below. Investigate Kaluza first; do not approach Hebbia.
+
 Start with **London software teams hiring an engineer to ship a customer integration into production**. Investigate Hebbia first. Its first London hire has to sit with users, write production code and travel. Those are three concrete requirements a recruiter can check. The first thing to find out is whether the team has a hiring problem it wants an outside recruiter to solve.
 
 Ask for **one authorised permanent search**, not a meeting to show CVs. Count the first employer that instructs PIPEY in writing on an agreed role and terms as the first client. Report a fee-bearing mandate, a waived pilot, a hire and cash received separately. None is established here.
