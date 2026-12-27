@@ -8,6 +8,7 @@ beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "studio-"));
   vi.stubEnv("STUDIO_DIRECTORY", directory);
   vi.stubEnv("STUDIO_TEST_DATA", "1");
+  vi.stubEnv("AI_GATEWAY_API_KEY", "live-key");
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -59,4 +60,11 @@ it("can still stop a run after 20 newer ones", async () => {
   expect(
     await handle(server, { op: "stop", run: ids[0] } as never, signal),
   ).toMatchObject({ id: ids[0], number: 1, state: "cancelled" });
+});
+
+it("never connects a live model to test data", async () => {
+  const { workflowServer } = await import("../../lib/workflow-server");
+  const { models } = await workflowServer();
+  expect(models.graphBuilderModel).toBeUndefined();
+  expect(models.missing).toEqual(["Live models are off while test data is on"]);
 });

@@ -49,7 +49,10 @@ const logBuilderCall: CallLog = ({ version, model, maxCostMicros }) => {
 };
 
 async function create() {
-  const models = workflowModels({ logBuilderCall });
+  // Test data must never reach a live, billed model.
+  const models: ReturnType<typeof workflowModels> = testData()
+    ? { missing: ["Live models are off while test data is on"] }
+    : workflowModels({ logBuilderCall });
   const dependencies = testData()
     ? testDependencies(store(), ingest())
     : {
