@@ -1,6 +1,6 @@
 # Ticket 1 · PIPEY prove-out over MCP
 
-Checked 27 December 2026. This is a worked example, not product policy. Market Studio did not send email or store email credentials. Nothing was deployed.
+Checked 27 December 2026 on revision `e395052`. This is a worked example, not product policy. Market Studio did not send email or store email credentials. Nothing was deployed.
 
 ## Approved sources and spend cap
 
