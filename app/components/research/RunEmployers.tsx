@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { BuyerChecks } from "./BuyerChecks";
+import { savedHypothesis } from "../../../lib/research/buyer-checks";
 import type {
   EmployerResult,
   ReplayResult,
@@ -13,16 +14,23 @@ const link = (row: EmployerResult) =>
 const label = { investigate: "Investigate", hold: "Hold", exclude: "Excluded" };
 const id = (row: EmployerResult | ReplayResult) =>
   row.document + row.url + row.title + row.employer;
+const evidenceType = {
+  posting: "Public page",
+  search: "Search result",
+  link: "Board link",
+};
 
 // Employers found by this run's own sources, judged against its saved market.
 export function RunEmployers({
   employers,
+  mixed,
   version,
   open,
   markets = [],
   replay,
 }: {
   employers: EmployerResult[];
+  mixed?: ReadonlySet<EmployerResult>;
   version?: IngestVersion;
   open: (document: number) => void;
   // Other saved versions of this workflow's market, and a replay of the
@@ -61,18 +69,23 @@ export function RunEmployers({
   const rows = employers.toSorted(
     (a, b) => order.indexOf(a.decision) - order.indexOf(b.decision),
   );
-  const lead = rows[0]?.decision === "investigate" && rows[0];
+  const postings = rows.filter((row) => row.kind === "posting");
+  const lead = postings.find(
+    (row) => row.decision === "investigate" && !mixed?.has(row),
+  );
   return (
-    <section className="saved-evidence" aria-label="Employers from this run">
-      <h3>Employers from this run · {rows.length}</h3>
+    <section className="saved-evidence" aria-label="Job evidence from this run">
+      <h3>Job evidence from this run</h3>
       <p>
         {!rows.length
           ? "This run saved no job postings to judge."
-          : lead
-            ? "Research " +
-              lead.employer +
-              " first. Investigate means worth researching, not cleared to approach."
-            : "No employer is ready to research. Each hold is explained below."}
+          : !postings.length
+            ? "These are leads only. Board names do not identify employers."
+            : lead
+              ? "Research " +
+                lead.employer +
+                " first. Investigate means worth researching, not cleared to approach."
+              : "No employer is ready to research. See the reasons below."}
       </p>
       {replay && markets.length > 0 && rows.length > 0 && (
         <div className="line wrap">
@@ -109,8 +122,18 @@ export function RunEmployers({
       {rows.map((row) => (
         <article key={id(row)}>
           <strong>
-            {label[row.decision]} · {row.employer}
+            {row.kind === "posting"
+              ? label[row.decision] + " · " + row.employer
+              : (row.kind === "search" ? "Search lead" : "Link lead") +
+                " · Board: " +
+                row.employer}
           </strong>
+          {mixed?.has(row) && (
+            <p>
+              Employer name on hold · Saved postings disagree. This decision
+              applies to this role only.
+            </p>
+          )}
           <p>
             <a href={link(row)} target="_blank" rel="noreferrer">
               {row.title} ↗
@@ -122,8 +145,10 @@ export function RunEmployers({
             <blockquote>“{row.excerpt}”</blockquote>
           )}
           <small>
-            {row.origin === "live" ? "Public page" : "Fixture, not evidence"} ·{" "}
-            {row.agentId} · {row.coverage} · read{" "}
+            {row.origin === "live"
+              ? evidenceType[row.kind]
+              : "Fixture, not evidence"}{" "}
+            · {row.agentId} · {row.coverage} · observed{" "}
             {row.observed.slice(0, 16).replace("T", " ")} UTC · saved v
             {row.revision}
           </small>
@@ -135,10 +160,12 @@ export function RunEmployers({
           <button onClick={() => open(row.document)}>
             Saved receipt #{row.document}
           </button>
-          <details>
-            <summary>Buyer and agency checks</summary>
-            <BuyerChecks result={row} version={version} />
-          </details>
+          {row.kind === "posting" && savedHypothesis(row, version) && (
+            <details>
+              <summary>Buyer and agency checks</summary>
+              <BuyerChecks result={row} version={version} />
+            </details>
+          )}
         </article>
       ))}
     </section>

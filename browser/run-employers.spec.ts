@@ -120,7 +120,9 @@ test("a run's own employers lead its results, apart from the shared watchlist", 
     return route.abort();
   });
   await page.goto("/ingest?run=4");
-  const found = page.getByRole("region", { name: "Employers from this run" });
+  const found = page.getByRole("region", {
+    name: "Job evidence from this run",
+  });
   await expect(found.getByText("Research Contoso first")).toBeVisible();
   await expect(found.locator("article").first()).toContainText(
     "Investigate · Contoso",

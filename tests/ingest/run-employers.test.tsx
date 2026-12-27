@@ -53,7 +53,36 @@ test("leads with the employer to research and never implies clearance", () => {
   expect(html).toContain("Public page");
   expect(html).toContain("Fixture, not evidence");
   expect(html).toContain("Saved receipt #31");
-  expect(html).toContain("Hiring owner unverified");
+  expect(html).not.toContain("Buyer and agency checks");
+});
+
+test("marks every conflicting receipt without recommending the held employer", () => {
+  const rows: EmployerResult[] = [
+    { ...row, origin: "live", decision: "investigate" },
+    { ...row, origin: "live", decision: "exclude", document: 32 },
+  ];
+  const html = renderToStaticMarkup(
+    <RunEmployers employers={rows} mixed={new Set(rows)} open={() => {}} />,
+  );
+  expect(html).not.toContain("Research Northwind first");
+  expect(html.match(/Employer name on hold/g)).toHaveLength(2);
+  expect(html).toContain("Saved receipt #31");
+  expect(html).toContain("Saved receipt #32");
+});
+
+test("search and link leads are board labels, not employers or buyer hypotheses", () => {
+  const html = render([
+    { ...row, kind: "search", origin: "live" },
+    { ...row, kind: "link", origin: "live", employer: "other-board" },
+  ]);
+  expect(html).toContain("Search lead · Board: Northwind");
+  expect(html).toContain("Link lead · Board: other-board");
+  expect(html).toContain("Board names do not identify employers");
+  expect(html).toContain("Search result · careers · complete · observed");
+  expect(html).toContain("Board link · careers · complete · observed");
+  expect(html).not.toContain("Public page");
+  expect(html).not.toContain("Employers from this run");
+  expect(html).not.toContain("Buyer and agency checks");
 });
 
 test("keeps a job ID that the saved source carries in its query", () => {
