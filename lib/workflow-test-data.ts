@@ -2,6 +2,7 @@ import { jevVersion, jevVersionHash } from "./agents/workflow-models";
 import type { Ingest } from "./ingest/store";
 import { agentVersion, type ResearchModel } from "./research";
 import type { Store } from "./store";
+import type { GraphDefinition } from "./workflow";
 import type { OperationDependencies } from "./workflow-operations";
 
 // Fictional companies and stand-in models, used only with STUDIO_TEST_DATA=1.
@@ -60,12 +61,34 @@ function researchModel(
   };
 }
 
+const contacts = companies.map((c) => ({
+  accountId: "GB:" + c.number,
+  name: "Sam " + c.name.split(" ")[0],
+  role: "Founder",
+  email: `sam@company-${c.number}.example`,
+}));
+
+// Adds fictional contacts, so the outbound graph has someone to write to.
+export const withTestContacts = (graph: GraphDefinition): GraphDefinition => ({
+  ...graph,
+  nodes: graph.nodes.map((n) =>
+    n.kind === "operation" && n.operation === "choose-contact"
+      ? { ...n, config: { ...n.config, contacts } }
+      : n,
+  ),
+});
+
 export function testDependencies(
   store: Store,
   ingest: Ingest,
 ): OperationDependencies {
   return {
     ingest,
+    // Records nothing and contacts nobody.
+    sendMessage: async ({ idempotencyKey }) => ({
+      receipt: "test-" + idempotencyKey.slice(0, 12),
+      costMicros: 0,
+    }),
     searchRegister: async (market, sic, start, size) => {
       const found = companies.filter(
         (c) =>

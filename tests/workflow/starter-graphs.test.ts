@@ -129,7 +129,8 @@ test("the starter market plan runs across restarts and replays offline", async (
   };
 
   let session = open();
-  const ref = await save(session, ...starterGraphs);
+  await save(session, ...starterGraphs);
+  const ref = { graph: "market-plan", revision: 1 };
   const grants = await session.workflow.grantsFor(ref);
   const { id } = await session.workflow.start({
     ...ref,

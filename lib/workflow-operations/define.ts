@@ -33,7 +33,12 @@ type Emit<O extends Outputs> = {
     summary: string;
   };
 }[keyof O];
-type Wait = { reason: string; choices: string[]; payload: unknown };
+type Wait = {
+  reason: string;
+  choices: string[];
+  payload: unknown;
+  timer?: { afterMs: number; choice: string };
+};
 
 export type OperationSpec<
   C extends z.ZodType,

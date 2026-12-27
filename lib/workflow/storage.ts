@@ -108,7 +108,9 @@ export type Hold = {
   decision: (Decision & { at: string }) | null;
 };
 
-export type NewHold = Omit<Hold, "decision">;
+export type NewHold = Omit<Hold, "decision"> & {
+  timer?: { afterMs: number; choice: string };
+};
 
 export type Note = {
   path: readonly string[];

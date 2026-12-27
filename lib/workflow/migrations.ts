@@ -26,6 +26,8 @@ ${immutable("workflow_effects", "update", "when old.state<>'started'")}
 ${immutable("workflow_holds", "update", "when old.choice is not null")}
 create trigger workflow_runs_pins before update of id,event,graph,revision,inputs,as_of,seed,grants,manifest,created on workflow_runs begin select raise(abort,'Run pins are immutable'); end;
 `,
+  `create table workflow_timers(hold text primary key references workflow_holds(id),due integer not null,choice text not null);
+create index workflow_timers_due on workflow_timers(due);`,
 ];
 
 export function migrate(store: Store) {

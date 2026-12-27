@@ -377,6 +377,134 @@ const marketPlan = graph(
   ],
 );
 
+const contactOnce = graph(
+  "send-and-wait",
+  "Send one message and wait",
+  { state: required("outreach") },
+  { continue: optional("outreach"), complete: optional("outreach") },
+  [
+    operation("draft", "Draft the next message", "draft-message", {
+      messages: [
+        {
+          subject: "Question for {{company}}",
+          body: 'Hi {{name}},\n\nYour site says: "{{evidence}}"\n\nIs finding the right companies still slow for your team?',
+        },
+        {
+          subject: "Following up with {{company}}",
+          body: "Hi {{name}},\n\nIs this worth a short call, or should I close it off?",
+        },
+      ],
+    }),
+    operation("approve", "Approve the message", "approve-message"),
+    operation("send", "Send the approved message", "send-message", {
+      doNotContact: [],
+    }),
+    operation("wait", "Wait for a reply", "wait-for-reply", { days: 4 }),
+  ],
+  [
+    "input.state > draft.outreach",
+    "draft.drafted > approve.outreach",
+    "draft.finished > output.complete",
+    "draft.unknown > output.complete",
+    "approve.approved > send.outreach",
+    "approve.rejected > output.complete",
+    "send.sent > wait.outreach",
+    "send.blocked > output.complete",
+    "wait.replied > output.complete",
+    "wait.noReply > output.continue",
+  ],
+);
+
+const contactCompany = graph(
+  "contact-company",
+  "Contact one company",
+  { item: required("outreach") },
+  { result: required("outreach") },
+  [
+    operation("contact", "Choose a contact", "choose-contact", {
+      contacts: [],
+      roles: ["Founder", "Managing Director"],
+    }),
+    operation(
+      "check",
+      "Check the do-not-contact list",
+      "check-do-not-contact",
+      { list: [] },
+    ),
+    {
+      kind: "loop",
+      id: "messages",
+      title: "Message until they reply",
+      brief: "Stops on a reply, a rejection or the last message.",
+      body: { graph: "send-and-wait", revision: 1 },
+      maxIterations: 5,
+    },
+  ],
+  [
+    "input.item > contact.outreach",
+    "contact.found > check.outreach",
+    "contact.missing > output.result",
+    "check.clear > messages.state",
+    "check.blocked > output.result",
+    "messages.complete > output.result",
+    "messages.exhausted > output.result",
+  ],
+);
+
+const outbound = graph(
+  "outbound",
+  "Outbound",
+  { packet: required("packet") },
+  { report: required("outreach-report") },
+  [
+    operation("prepare", "Take qualified companies", "prepare-outreach", {
+      decision: "qualification",
+      route: "qualified",
+    }),
+    {
+      kind: "foreach",
+      id: "contact",
+      title: "Contact each company",
+      brief: "",
+      body: { graph: "contact-company", revision: 1 },
+      maxItems: 1000,
+      concurrency: 4,
+      onItemFailure: "collect",
+    },
+    operation("report", "Report outcomes", "report-outreach"),
+  ],
+  [
+    "input.packet > prepare.packet",
+    "prepare.items > contact.items",
+    "contact.results > report.results",
+    "report.report > output.report",
+  ],
+);
+
+const campaign = graph(
+  "campaign",
+  "Full campaign",
+  {},
+  { report: optional("outreach-report") },
+  [
+    {
+      kind: "subgraph",
+      id: "plan",
+      title: "Market plan",
+      brief: "Find, research and qualify companies, then review them.",
+      body: { graph: "market-plan", revision: 1 },
+    },
+    {
+      kind: "subgraph",
+      id: "outbound",
+      title: "Outbound",
+      brief: "Contact only approved, qualified companies.",
+      body: { graph: "outbound", revision: 1 },
+    },
+  ],
+  ["plan.approved > outbound.packet", "outbound.report > output.report"],
+);
+
 // Children come before the graphs that use them. Each is saved as revision 1.
 export const starterGraphs: readonly GraphDefinition[] = [
   findFromSignals,
@@ -386,4 +514,8 @@ export const starterGraphs: readonly GraphDefinition[] = [
   qualifyCompany,
   qualifyCompanies,
   marketPlan,
+  contactOnce,
+  contactCompany,
+  outbound,
+  campaign,
 ];

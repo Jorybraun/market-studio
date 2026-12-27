@@ -113,7 +113,14 @@ export type OperationContext = {
 
 export type OperationResult =
   | { type: "emit"; port: string; value: Json; summary: string }
-  | { type: "wait"; reason: string; choices: string[]; payload: Json };
+  | {
+      type: "wait";
+      reason: string;
+      choices: string[];
+      payload: Json;
+      // Takes this choice if nobody has answered in time. Survives restarts.
+      timer?: { afterMs: number; choice: string };
+    };
 
 export type Operation = {
   id: string;

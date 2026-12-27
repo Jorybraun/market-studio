@@ -183,7 +183,63 @@ const standing = z.strictObject({
   evidence: hash.nullable(),
 });
 
+const contact = z.strictObject({
+  name: text(120),
+  role: z.string().max(120),
+  email: z.email().max(254),
+});
+const message = z.strictObject({
+  to: z.email(),
+  subject: text(200),
+  body: text(5000),
+});
+export const outreach = z.strictObject({
+  accountId: z.string(),
+  company: z.string(),
+  // Verified quotes a message may use.
+  evidence: z.array(z.string()),
+  contact: contact.nullable(),
+  draft: message.nullable(),
+  // The digest of the exact message a person approved.
+  approved: hash.nullable(),
+  sent: z.array(z.strictObject({ message: hash, receipt: z.string() })),
+  status: z.enum([
+    "ready",
+    "noContact",
+    "doNotContact",
+    "rejected",
+    "waiting",
+    "noReply",
+    "replied",
+  ]),
+  reply: z.string().nullable(),
+});
+export type Outreach = z.infer<typeof outreach>;
+
 export const portTypes = {
+  outreach,
+  "Item<outreach>[]": z.array(
+    z.strictObject({ key: z.string(), value: outreach }),
+  ),
+  "ItemResult<outreach>[]": z.array(
+    z.discriminatedUnion("status", [
+      z.strictObject({
+        key: z.string(),
+        status: z.literal("complete"),
+        value: outreach,
+      }),
+      z.strictObject({
+        key: z.string(),
+        status: z.enum(["failed", "skipped", "cancelled"]),
+        error: z.json(),
+      }),
+    ]),
+  ),
+  "outreach-report": z.strictObject({
+    counts: z.record(z.string(), z.int()),
+    companies: z.array(outreach),
+    failed: z.array(z.string()),
+  }),
   event: z.strictObject({
     id: text(200),
     type: text(120),

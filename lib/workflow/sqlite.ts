@@ -382,39 +382,53 @@ export class SqliteWorkflowStorage implements WorkflowStorage {
     });
   }
 
-  async decide(id: string, { choice, note, value, by }: Decision) {
-    this.store.tx(() => {
-      const row = this.store.one<HoldRow>(
-        "select * from workflow_holds where id=?",
-        id,
-      );
-      if (!row) throw Error("Unknown hold");
-      const hold = toHold(row);
-      if (hold.decision) {
-        const { choice: c, note: n, value: v = null } = hold.decision;
-        if (digest([c, n, v]) === digest([choice, note, value ?? null])) return;
-        throw Error("This hold already has a decision");
-      }
-      if (!hold.choices.includes(choice)) throw Error("Choose a listed option");
-      if (!by.trim()) throw Error("Name the person making this decision");
-      const status = this.open(hold.run);
-      this.store.write(
-        "update workflow_holds set choice=?,note=?,value=?,decided_by=?,decided_at=? where id=?",
-        choice,
-        note,
-        value === undefined ? null : json(value),
-        by,
-        this.at(),
-        id,
-      );
-      this.push(hold.run, { cause: "decision" });
-      if (status !== "running") this.status(hold.run, "queued");
-    });
+  async decide(id: string, decision: Decision) {
+    this.store.tx(() => this.resolve(id, decision));
+  }
+
+  private resolve(id: string, { choice, note, value, by }: Decision) {
+    const row = this.store.one<HoldRow>(
+      "select * from workflow_holds where id=?",
+      id,
+    );
+    if (!row) throw Error("Unknown hold");
+    const hold = toHold(row);
+    if (hold.decision) {
+      const { choice: c, note: n, value: v = null } = hold.decision;
+      if (digest([c, n, v]) === digest([choice, note, value ?? null])) return;
+      throw Error("This hold already has a decision");
+    }
+    if (!hold.choices.includes(choice)) throw Error("Choose a listed option");
+    if (!by.trim()) throw Error("Name the person making this decision");
+    const status = this.open(hold.run);
+    this.store.write(
+      "update workflow_holds set choice=?,note=?,value=?,decided_by=?,decided_at=? where id=?",
+      choice,
+      note,
+      value === undefined ? null : json(value),
+      by,
+      this.at(),
+      id,
+    );
+    this.push(hold.run, { cause: "decision" });
+    if (status !== "running") this.status(hold.run, "queued");
+  }
+
+  private fireTimers(now: number) {
+    for (const { hold, choice } of this.store.many<{
+      hold: string;
+      choice: string;
+    }>(
+      "select t.hold,t.choice from workflow_timers t join workflow_holds h on h.id=t.hold join workflow_runs r on r.id=h.run where t.due<=? and h.choice is null and r.status in ('held','running','queued','blocked') order by t.due,t.hold",
+      now,
+    ))
+      this.resolve(hold, { choice, note: "Time ran out", by: "timer" });
   }
 
   async claim(leaseMs: number) {
     const now = this.now();
     return this.store.tx(() => {
+      this.fireTimers(now);
       for (;;) {
         const row = this.store.one<{
           id: number;
@@ -612,12 +626,19 @@ export class SqliteWorkflowStorage implements WorkflowStorage {
           json(hold.payload),
           this.at(),
         );
-      if (changes)
-        this.append(lease.run, {
-          path: hold.path,
-          status: "held",
-          summary: hold.reason,
-        });
+      if (!changes) return;
+      if (hold.timer)
+        this.store.write(
+          "insert into workflow_timers values(?,?,?)",
+          hold.id,
+          this.now() + hold.timer.afterMs,
+          hold.timer.choice,
+        );
+      this.append(lease.run, {
+        path: hold.path,
+        status: "held",
+        summary: hold.reason,
+      });
     });
   }
 

@@ -4,7 +4,7 @@ import { active } from "./ingest/store";
 import { search } from "./source";
 import { store } from "./worker";
 import { SqliteWorkflowStorage, startWorkers, Workflow } from "./workflow";
-import { testDependencies } from "./workflow-test-data";
+import { testDependencies, withTestContacts } from "./workflow-test-data";
 import { createOperationCatalog } from "./workflow-operations";
 import { starterGraphs } from "./workflow-templates";
 
@@ -50,8 +50,10 @@ async function create() {
     // A source collection is one call and can take several minutes.
     effectTimeoutMs: 15 * 60_000,
   });
-  if (!(await storage.graphs()).length)
-    for (const graph of starterGraphs) await workflow.save(graph, 0);
+  const saved = new Set((await storage.graphs()).map((g) => g.graph));
+  for (const graph of starterGraphs)
+    if (!saved.has(graph.id))
+      await workflow.save(testData() ? withTestContacts(graph) : graph, 0);
   return { models, catalog, storage, workflow };
 }
 

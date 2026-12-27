@@ -5,6 +5,14 @@ import type { ResearchModel } from "../research";
 import type { search } from "../source";
 import type { DecisionModel } from "./agents";
 
+export type SendMessage = (request: {
+  idempotencyKey: string;
+  to: string;
+  subject: string;
+  body: string;
+  signal: AbortSignal;
+}) => Promise<{ receipt: string; costMicros: number | null }>;
+
 // The server supplies these. A missing dependency stops its operation with an
 // explicit error and never falls back to sample data.
 export type OperationDependencies = {
@@ -22,6 +30,8 @@ export type OperationDependencies = {
   researchModels?: ReadonlyMap<string, ResearchModel>;
   // Bounded decision agents, such as Jev, by version hash.
   decisionModels?: ReadonlyMap<string, DecisionModel>;
+  // Sends one approved message. The provider must honour the idempotency key.
+  sendMessage?: SendMessage;
 };
 
 export function need<T>(value: T | undefined, name: string): T {

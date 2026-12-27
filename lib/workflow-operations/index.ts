@@ -11,6 +11,7 @@ import type { OperationDependencies } from "./dependencies";
 import { marketOperations } from "./markets";
 import { agentOperations } from "./agents";
 import { enrichmentOperations } from "./enrichment";
+import { outboundOperations } from "./outbound";
 import { packetOperations } from "./packet";
 import { routingOperations } from "./routing";
 import { sourceOperations } from "./sources";
@@ -39,6 +40,7 @@ export function createOperationCatalog(
     ...routingOperations,
     ...statisticsOperations,
     ...packetOperations,
+    ...outboundOperations(dependencies),
   ];
   const catalog = new Map<string, Operation>();
   for (const operation of operations) {

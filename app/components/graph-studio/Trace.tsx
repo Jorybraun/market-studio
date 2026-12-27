@@ -55,6 +55,25 @@ const packet = z.object({
   ),
 });
 
+const message = z.object({
+  to: z.string(),
+  subject: z.string(),
+  body: z.string(),
+});
+
+function Message({ payload }: { payload: Hold["payload"] }) {
+  const parsed = message.safeParse(payload);
+  if (!parsed.success) return null;
+  const { to, subject, body } = parsed.data;
+  return (
+    <div aria-label="Message to approve">
+      <p>To: {to}</p>
+      <strong>{subject}</strong>
+      <p style={{ whiteSpace: "pre-wrap" }}>{body}</p>
+    </div>
+  );
+}
+
 function Packet({ payload }: { payload: Hold["payload"] }) {
   const parsed = packet.safeParse(payload);
   if (!parsed.success) return null;
@@ -107,6 +126,7 @@ function Decision({
       <strong>{title}</strong>
       <p>{hold.reason}</p>
       <Packet payload={hold.payload} />
+      <Message payload={hold.payload} />
       {!retry && (
         <label>
           Note

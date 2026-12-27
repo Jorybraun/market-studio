@@ -388,6 +388,14 @@ function checkResult(
 ): OperationResult {
   if (result.type === "wait") {
     if (!result.choices.length) throw Error("A wait needs at least one choice");
+    const { timer } = result;
+    if (
+      timer &&
+      (!Number.isSafeInteger(timer.afterMs) ||
+        timer.afterMs < 1 ||
+        !result.choices.includes(timer.choice))
+    )
+      throw Error("Invalid wait timer");
     return { ...result, payload: toJson(result.payload) };
   }
   if (!Object.hasOwn(outputs, result.port))
@@ -504,6 +512,7 @@ class LiveHost implements Host {
       reason: result.reason,
       choices: result.choices,
       payload: result.payload,
+      timer: result.timer,
     });
     pause();
   }

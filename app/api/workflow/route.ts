@@ -121,6 +121,7 @@ const grantLimits: Record<string, { title: string; budgetMicros: number }> = {
     title: "Search the Companies House register",
     budgetMicros: 0,
   },
+  "message.send": { title: "Send messages you approve", budgetMicros: 0 },
   "source.read": { title: "Read public sources", budgetMicros: 0 },
   "model.call": {
     title: "Ask AI models, up to $1 per run",
@@ -171,8 +172,9 @@ async function handle(server: Server, c: Command, signal: AbortSignal) {
             testData() ||
             (id === "model.call"
               ? !!models.decisionModels
-              : id !== "companies-house.read" ||
-                !!process.env.COMPANIES_HOUSE_KEY),
+              : id === "companies-house.read"
+                ? !!process.env.COMPANIES_HOUSE_KEY
+                : id !== "message.send"),
         })),
         runs: await snapshots(server),
         testData: testData(),
