@@ -1,0 +1,279 @@
+import { createHash } from "node:crypto";
+import { decode, html, mentions } from "./extract";
+import {
+  keywords,
+  type DocumentRow,
+  type Plan,
+  type SourceStatus,
+} from "./plan";
+import type { Ingest } from "./store";
+import {
+  boardLead,
+  publicIndex,
+  publishedJobs,
+  type Vacancy,
+} from "./vacancies";
+
+type Decision = "investigate" | "hold" | "exclude";
+export type EmployerResult = Omit<Vacancy, "description" | "expires"> & {
+  mode: "saved";
+  run: number;
+  version: number;
+  revision: number;
+  agentId: string;
+  document: number;
+  sourceUrl: string;
+  hash: string;
+  observed: string;
+  origin: DocumentRow["origin"];
+  coverage: SourceStatus;
+  decision: Decision;
+  reason: string;
+  excerpt: string;
+};
+
+const quoted = (s: string) =>
+  Array.from(s.matchAll(/["“]([^"”]+)["”]/g), (m) => m[1].trim()).filter(
+    Boolean,
+  );
+const normalize = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[-\s]+/g, " ")
+    .replace(/\bfdes?\b/g, "forward deployed engineer")
+    .replace(/\b(engineer|architect|developer)s\b/g, "$1");
+const tokens = (s: string) =>
+  normalize(s)
+    .match(/[\p{L}\p{N}]+/gu)
+    ?.join(" ") ?? "";
+const contains = (text: string, phrase: string) =>
+  !!tokens(phrase) &&
+  (" " + tokens(text) + " ").includes(" " + tokens(phrase) + " ");
+const role =
+  /\b(?:forward deployed|solutions?|deployment|implementation|applied ai|software|security|devops|data|sales) (?:engineer|architect|developer)\b/g;
+const city =
+  /\b(?:london|edinburgh|manchester|bristol|birmingham|leeds|glasgow|cardiff|belfast)\b/g;
+const uk =
+  /\b(?:uk|gb|united kingdom|england|scotland|wales|northern ireland)\b/i;
+const agency =
+  /\b(?:no (?:recruitment )?agencies|unsolicited (?:cvs?|resumes?|applications?)|recruitment agencies|agency fees?)\b/i;
+const generic = new Set(
+  keywords(
+    "uk gb united kingdom company companies employer employers team teams look hire hiring hires role roles must need needs seeking requiring required work working",
+  ),
+);
+const negative = /\b(?:not|no|never|without|won['’]t|cannot)\b/i;
+
+function icpGap(icp: string, description: string) {
+  const phrases = quoted(icp);
+  const terms = phrases.length
+    ? phrases
+    : keywords(icp).filter((w) => !generic.has(w) && !w.match(city));
+  if (!terms.length) return "No specific posting terms in the saved ICP";
+  const passages = description
+    .split(/\n+|(?<=[.!?])\s+/)
+    .filter((p) => !negative.test(p));
+  const supported = new Set(keywords(passages.join(" ")));
+  const missing = terms.find((w) =>
+    phrases.length ? !passages.some((p) => contains(p, w)) : !supported.has(w),
+  );
+  return missing ? "No affirmative posting evidence for ICP: " + missing : null;
+}
+
+// A literal screen of one vacancy. Never assemble a positive from multiple
+// jobs, search snippets or the sample watchlist.
+export function assessVacancy(
+  brief: Plan["brief"],
+  v: Vacancy,
+  observed: string,
+  coverage: SourceStatus,
+  now: number,
+) {
+  const hold = (reason: string, excerpt = v.title) => ({
+    decision: "hold" as const,
+    reason,
+    excerpt,
+  });
+  const exclude = (reason: string) => ({
+    decision: "exclude" as const,
+    reason,
+    excerpt: v.title,
+  });
+  const t = brief.thesis;
+  if (!t) return hold("No saved market and ICP");
+  const titles = quoted(t.segment);
+  if (!titles.length) titles.push(...(normalize(t.segment).match(role) ?? []));
+  if (v.kind === "search" || v.kind === "link")
+    return hold(
+      (titles.some((x) => contains(v.title, x))
+        ? "Possible segment match. "
+        : "Title unconfirmed. ") +
+        "Approve the individual posting to check the employer, location and ICP.",
+    );
+  const excluded = [
+    ...quoted(t.exclusions),
+    ...(normalize(t.exclusions).match(role) ?? []),
+  ];
+  const disallowed = excluded.find((x) => contains(v.title, x));
+  if (disallowed) return exclude("Excluded title: " + disallowed);
+  if (titles.length && !titles.some((x) => contains(v.title, x)))
+    return exclude("Title outside segment: " + titles.join(" or "));
+  if (v.kind === "index")
+    return hold(
+      "Index lead only. Check the current employer posting and ICP before investigating.",
+    );
+  if (!titles.length)
+    return hold(
+      "No testable role. Quote a required job title in the saved segment.",
+    );
+  const market = normalize(t.segment + " " + t.icp);
+  const cities = market.match(city) ?? [];
+  if (cities.length && !cities.some((c) => contains(v.location, c)))
+    return hold("Location not established: " + cities.join(" or "));
+  if (
+    (brief.geography === "GB" || uk.test(market)) &&
+    !uk.test(v.location) &&
+    !normalize(v.location).match(city)
+  )
+    return hold("UK eligibility not established");
+  if (
+    (brief.geography === "GB" || uk.test(market) || cities.length) &&
+    /\b(?:USA?|United States|Canada|Ontario|Australia)\b/i.test(v.location)
+  )
+    return hold("Conflicting location: verify UK eligibility");
+  if (coverage !== "complete") return hold("Source coverage: " + coverage);
+  if (now - Date.parse(observed) > 7 * 86400000 || Date.parse(observed) > now)
+    return hold("Recheck the posting: observation outside the last seven days");
+  if (
+    !v.dated ||
+    !Number.isFinite(Date.parse(v.dated)) ||
+    Date.parse(v.dated) > Date.parse(observed) ||
+    (v.expires && !(Date.parse(v.expires) > now))
+  )
+    return hold("Check the posting date or expiry");
+  if (agency.test(v.description))
+    return hold("Agency wording: verify supplier restrictions");
+  const findings = mentions(v.description, brief.clues, brief.against);
+  const contrary = findings.find((f) => f.stance === "against");
+  if (contrary)
+    return hold("Contrary clue: " + contrary.clue, contrary.excerpt);
+  const missing = icpGap(t.icp, v.description);
+  if (missing) return hold(missing);
+  const gap = brief.clues.find((c) => !findings.some((f) => f.clue === c));
+  if (gap) return hold("Missing supporting clue: " + gap);
+  if (findings.some((f) => negative.test(f.excerpt)))
+    return hold("Check negation in the supporting passage");
+  return {
+    decision: "investigate" as const,
+    reason: "Title, ICP wording and supporting clues match. Verify: " + t.hold,
+    excerpt: findings[0].excerpt,
+  };
+}
+
+type Saved = Pick<
+  DocumentRow,
+  "id" | "source" | "kind" | "url" | "title" | "observed" | "origin" | "hash"
+> & { body: Uint8Array; receipt: string };
+
+function vacancies(doc: Saved, website: boolean): Vacancy[] {
+  const lead = boardLead(doc.url, doc.title, "search");
+  if (!website) return lead ? [lead] : [];
+  const raw = Buffer.from(doc.body);
+  if (
+    doc.kind === "record" &&
+    doc.url.startsWith("https://hire-pipe.com/api/v1/jobs?")
+  )
+    return publicIndex(raw.toString("utf8")).roles;
+  const type = JSON.parse(doc.receipt).contentType;
+  if (
+    doc.kind !== "page" ||
+    !/^text\/html|^application\/xhtml\+xml/i.test(type)
+  )
+    return [];
+  const body = decode(raw, type);
+  const jobs = publishedJobs(body, doc.url);
+  if (jobs.length) return jobs;
+  if (lead) return [lead];
+  const links: Vacancy[] = [];
+  for (const { url, label } of html(body, doc.url).links) {
+    const item = boardLead(url, label, "link");
+    if (item && !links.some((l) => l.url === item.url)) links.push(item);
+    if (links.length === 25) break;
+  }
+  return links;
+}
+
+export function employerResults(
+  store: Ingest,
+  run: number,
+  now = Date.now(),
+): EmployerResult[] {
+  const { version } = store.run(run);
+  const plan = store.version(version);
+  if (!plan.brief.thesis) return [];
+  const statuses = new Map(
+    store.branches(run).map((b) => [b.source, b.state.status]),
+  );
+  const results: EmployerResult[] = [];
+  for (const source of plan.sources) {
+    if (source.kind !== "website" && source.kind !== "search") continue;
+    const coverage = statuses.get(source.id);
+    if (!coverage || coverage === "not allowed" || coverage === "disconnected")
+      continue;
+    const rows = store.s.db
+      .prepare(
+        "select d.id,d.source,d.kind,d.url,d.title,d.observed,d.origin,d.raw hash,d.receipt,b.body from ingest_documents d join ingest_blobs b on b.hash=d.raw where d.run=? and d.source=? order by d.id",
+      )
+      .iterate(run, source.id);
+    const seen = new Set<string>();
+    for (const row of rows) {
+      const doc = row as Saved;
+      if (createHash("sha256").update(doc.body).digest("hex") !== doc.hash)
+        throw Error("Altered job evidence");
+      for (const vacancy of vacancies(doc, source.kind === "website")) {
+        const key = JSON.stringify([
+          vacancy.url,
+          vacancy.title,
+          vacancy.employer,
+        ]);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const { employer, title, url, kind, dated, location } = vacancy;
+        const assessment = assessVacancy(
+          plan.brief,
+          vacancy,
+          doc.observed,
+          coverage,
+          now,
+        );
+        results.push({
+          mode: "saved",
+          run,
+          version,
+          revision: plan.revision,
+          agentId: source.id,
+          document: doc.id,
+          sourceUrl: doc.url,
+          hash: doc.hash,
+          observed: doc.observed,
+          origin: doc.origin,
+          coverage,
+          employer,
+          title,
+          url,
+          kind,
+          dated,
+          location,
+          ...assessment,
+          ...(doc.origin !== "live"
+            ? ({
+                decision: "hold",
+                reason: "Fixture only — not public evidence",
+              } as const)
+            : {}),
+        });
+      }
+    }
+  }
+  return results;
+}
