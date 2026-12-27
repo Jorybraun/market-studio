@@ -168,7 +168,7 @@ function ukLocations(location: string) {
         ? " "
         : label,
     )
-    .split(/[·;/|\r\n]+|\bor\b/i)
+    .split(/[;/|\r\n]+|\bor\b/i)
     .map((entry) => entry.trim())
     .filter(Boolean);
   return entries.length > 0 && entries.every(ukEntry);
@@ -273,7 +273,8 @@ export function assessVacancy(
       ". ";
   }
   const requiresUK = brief.geography === "GB" || uk.test(market);
-  if (requiresUK && !ukLocations(v.location))
+  // Each middle-dot component is a separate published address, even if blank.
+  if (requiresUK && !v.location.split("·").every(ukLocations))
     return hold("UK eligibility not established for every listed location");
   if (coverage !== "complete") return hold("Source coverage: " + coverage);
   if (

@@ -400,5 +400,17 @@ it("uses only bounded structured postings and cites the page rather than an embe
       url,
     },
   ]);
+  const incomplete = {
+    ...posting,
+    jobLocation: [posting.jobLocation, { address: { postalCode: "02139" } }],
+  };
+  const [job] = publishedJobs(
+    '<script type="application/ld+json">' +
+      JSON.stringify(incomplete) +
+      "</script>",
+    url,
+  );
+  expect(job.location).toBe("London, GB · ");
+  expect(screen({}, job).decision).toBe("hold");
   expect(publishedJobs(JSON.stringify(posting), url)).toEqual([]);
 });
