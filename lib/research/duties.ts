@@ -102,6 +102,10 @@ const verifier: ResearchModel = {
     ][duties.findIndex((d) => d.label === duty)];
     const ambiguous =
       weak.test(text) ||
+      (duty === duties[1].label &&
+        /\b(?:they|customers?|clients?|users|developers|engineers|teams?)\s+(?:(?:can|will|to|who|how|as|themselves|are)\s+)*(?:write|build|develop|implement|modify|change|maintain|ship|adapt|refactor|writing|building)\b/i.test(
+          text,
+        )) ||
       /\?|directly or through|(?:customers?|clients?)['’]s (?:IT landscape|systems|data)|\b(?:company|lab|organisation|platform|product|startup) (?:that |is )?(?:build|develop|ship|operat|serv)|\b(?:our team|our engineers|a change in|the team|other engineers)\b/i.test(
         text,
       ) ||

@@ -210,6 +210,17 @@ it("distinguishes whole qualifications sections from responsibilities", async ()
   expect(store.open(key).packet?.screen.roles[0].count).toBe(1);
 });
 
+it("does not credit a coach for software their customers write", async () => {
+  await feed([
+    {
+      ...job,
+      descriptionPlain:
+        "Work with customers. Coach customers as they write code. Own the live deployment.",
+    },
+  ]);
+  expect(store.open(key).packet?.screen.roles[0].checks[1].support).toBeNull();
+});
+
 it("checks Greenhouse totals and decodes escaped markup, and includes Lever list duties and notices", () => {
   const gh: Board = { ...board, provider: "Greenhouse" };
   const jobs = [
