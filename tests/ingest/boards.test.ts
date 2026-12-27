@@ -280,6 +280,16 @@ it("resumes duty checks at an activity heading", async () => {
   expect(store.open(key).packet?.screen.roles[0].count).toBe(3);
 });
 
+it.each(["Meet with customers.", "Engage directly with customers."])(
+  "recognizes direct user work: %s",
+  async (descriptionPlain) => {
+    await feed([{ ...job, descriptionPlain }]);
+    expect(
+      store.open(key).packet?.screen.roles[0].checks[0].support,
+    ).not.toBeNull();
+  },
+);
+
 it("checks Greenhouse totals and decodes escaped markup, and includes Lever list duties and notices", () => {
   const gh: Board = { ...board, provider: "Greenhouse" };
   const jobs = [
