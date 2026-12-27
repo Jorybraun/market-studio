@@ -640,10 +640,17 @@ export default function DataIngestion() {
         <Link className="brand" href="/" aria-label="Back to Market Studio">
           <Layers size={17} />
         </Link>
-        <strong>Market Studio</strong>
+        <strong>
+          <Link href="/">Market Studio</Link>
+        </strong>
         <span className="workspace-path">
-          <span className="slash">/</span> Workflow
+          <span className="slash">/</span> <Link href="/">Workflow editor</Link>
         </span>
+        {!run && index.runs.length > 0 && (
+          <a href={"/ingest?run=" + index.runs[0].id}>
+            Saved run #{index.runs[0].id}
+          </a>
+        )}
         <button
           className="quiet watch-open"
           disabled={busy}
@@ -659,11 +666,9 @@ export default function DataIngestion() {
         >
           CSV discovery <ArrowUpRight size={13} />
         </Link>
-        {index.fixture && (
-          <Link href="/research" prefetch={false}>
-            Demo · fictional data
-          </Link>
-        )}
+        <Link href="/research" prefetch={false}>
+          Demo · fictional data
+        </Link>
         <select
           className="push"
           aria-label="Plans and run history"

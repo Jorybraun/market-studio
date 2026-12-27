@@ -12,6 +12,16 @@ For a separately approved private instance, keep the server on loopback behind a
 
 Only for an authenticated gateway that rewrites both Host and Origin, set `STUDIO_PRIVATE_PROXY_ORIGIN` to its exact upstream loopback origin (e.g. `http://localhost:4260`). Keep cross-origin requests disabled. The gateway must preserve Sec-Fetch-Site and X-Studio-Origin; the latter contains the encoded public origin, not a credential. A shared upstream must not be accessible via other gateways.
 
+## Build a workflow
+
+At `/`, start with the labelled fictional example or choose **Workflows & runs → New workflow**. Select an employer input (pasted rows, a frozen employer list, or the example). **Add card** fills the selected card’s first free exit, if any. Drag a labelled output dot to the left input on another card, or choose the destination in **Connections**. Choose **Not connected** to remove an edge. **Edit with Eve** proposes an insertion using local rules; inspect and apply it before saving.
+
+**Save & run** pins a graph revision and the input rows in SQLite. Each exit carries one employer to one destination. Paths may converge but do not aggregate rows. Up to 250 rows and 32 cards are supported; unrestricted loops, missing exits and disconnected cards are rejected. Text filters are literal and excerpts can be partial. Result lists are run-local, not registry changes or permission to contact anyone. Close the tab and reopen the run from history to review waiting rows or inspect the recorded trace without rerunning the graph.
+
+The optional Jev card is experimental, not a validated eligibility rule. It remains disconnected by default. Only after separate evaluation and authorization, a server operator can set `STUDIO_ENABLE_JEV=1` with `AI_GATEWAY_API_KEY`. Each excerpt still waits for explicit permission before one potentially billable model call. There is no automatic retry after an uncertain dispatch. No live-provider evidence is claimed.
+
+**Research with Eve** keeps existing source plans and acquisition runs at `/ingest?new`. From a saved employer list choose **Use in workflow editor**. The acquisition plan itself is not converted into a graph.
+
 ## Start without a company list
 
 1. **Build with Eve** opens an editable template at `/ingest?new`. Answer one question at a time about your offer. If you don’t know your first buyer, Eve proposes a niche, a signal and a counterexample. Choose **Use this signal** to apply it, **Another signal** to explore alternatives, or **Skip interview** for a direct request. Local rules use a guided script; a configured model receives the conversation and can propose a draft. Select a card to edit it, or choose **Workflow options → Set up manually**. Use **Test flow** to try the supporting and contrary phrases on sample text without network calls. It does not establish timing or buying intent. **Save workflow** saves a version; it does not grant access.

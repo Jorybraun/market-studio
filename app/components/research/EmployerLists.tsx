@@ -109,6 +109,9 @@ export function EmployerLists({
       {list && (
         <section aria-label="Frozen employer list" className="site-queue">
           <h3>Frozen employer list</h3>
+          <a href={`/?run=${run}&epoch=${list.epoch}`}>
+            Use in workflow editor
+          </a>
           <small>
             Run #{run} · v{list.revision} · {date(list.frozenAt)}
           </small>

@@ -941,7 +941,7 @@ test("one goal builds editable cards and requires approval before packet review"
     page.on("request", (r) => {
       if (r.url().endsWith("/api/ingest")) ops.push(r.postDataJSON().op);
     });
-    await page.goto("/");
+    await page.goto("/ingest?new");
     await expect(history(page)).toBeEnabled();
     const input = page.getByLabel("Your company website or research goal");
     await expect(page.getByRole("textbox")).toHaveCount(1);
@@ -1743,7 +1743,7 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
   await expect(
     page.getByRole("alert").filter({ hasText: "replace" }),
   ).toContainText("replace");
-  await page.goto("/");
+  await page.goto("/ingest?new");
   await model.selectOption(sol);
   await page
     .locator("#goal")
@@ -1768,7 +1768,7 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
   expect(
     requests.filter((r) => r.op === "converse").map((r) => r.model),
   ).toEqual([sol, sol]);
-  await page.goto("/");
+  await page.goto("/ingest?new");
   await expect(model.locator("option:checked")).toContainText(luna);
   await model.selectOption(sol);
   await page
@@ -2083,7 +2083,7 @@ test("Eve asks, edits the shared canvas, opens a card and undoes without losing 
     return route.fulfill({ json: replies[turns.length - 1] });
   });
   await page.setViewportSize({ width: 870, height: 783 });
-  await page.goto("/");
+  await page.goto("/ingest?new");
   const send = async (text: string) => {
     await page.locator("#goal").fill(text);
     await page.locator("#goal").press("Enter");
