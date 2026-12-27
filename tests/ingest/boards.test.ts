@@ -228,6 +228,20 @@ it("holds UK jobs with a US office requirement", async () => {
   expect(store.open(key).packet?.screen.roles[0].decision).toBe("hold");
 });
 
+it("preserves emphasis in a not-only construction", async () => {
+  await feed([
+    {
+      ...job,
+      descriptionPlain:
+        "You not only write production code but also mentor teammates.",
+    },
+  ]);
+  expect(store.open(key).packet?.screen.roles[0].checks[1]).toMatchObject({
+    support: { excerpt: expect.stringContaining("not only") },
+    conflict: null,
+  });
+});
+
 it("checks Greenhouse totals and decodes escaped markup, and includes Lever list duties and notices", () => {
   const gh: Board = { ...board, provider: "Greenhouse" };
   const jobs = [

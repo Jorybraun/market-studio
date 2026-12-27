@@ -28,7 +28,7 @@ const duties = [
   },
 ];
 const negative =
-  /\b(?:never|no|not|without|won['’]t|don['’]t|doesn['’]t|isn['’]t|cannot|can['’]t|rather than|instead of)\b/i;
+  /\b(?:never|no|not(?! (?:only|just)\b)|without|won['’]t|don['’]t|doesn['’]t|isn['’]t|cannot|can['’]t|rather than|instead of)\b/i;
 const weak =
   /\b(?:experience|years? of|ability to|nice to have|a plus|optional|ideally|might|may|could|comfortable|familiarity with|previously|preferably|passion for|skills? in|looking for|other teams?|our customers (?:can|use)|we (?:build|work|write|develop|own|ship))\b/i;
 const policy =
