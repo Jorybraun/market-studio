@@ -173,6 +173,14 @@ export async function dispatchRun(runId: string) {
   await start(graphRunWorkflow, [runId, tenantId()]);
 }
 
+export async function dispatchIngest(run: number) {
+  if (!hosted()) return;
+  const { start } = await import("workflow/api");
+  const { ingestRunWorkflow } = await import("../workflows/ingest-run");
+  const { tenantId } = await import("./hosted");
+  await start(ingestRunWorkflow, [run, tenantId()]);
+}
+
 export async function resumeRun(runId: string) {
   if (!hosted()) return;
   const { resumeHook } = await import("workflow/api");

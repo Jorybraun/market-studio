@@ -126,20 +126,33 @@ async function agentModel<T extends z.ZodType>(
   generating = true;
   try {
     if (configured.kind === "vercel-ai-gateway") {
-      const { assertSpendAvailable } = await import("../../spend");
-      await assertSpendAvailable(50_000);
+      const { reserveSpend, settleSpend } = await import("../../spend");
+      const reservation = await reserveSpend(50_000);
       const gw = createGateway({
         ...(configured.apiKey ? { apiKey: configured.apiKey } : {}),
       });
-      const { output } = await generateText({
-        model: gw(configured.model),
-        instructions: prompt,
-        prompt: JSON.stringify({ goal, seller }),
-        output: Output.object({ schema: zodSchema }),
-        maxOutputTokens: 2500,
-        abortSignal: AbortSignal.timeout(60000),
-      });
-      return output;
+      try {
+        const result = await generateText({
+          model: gw(configured.model),
+          instructions: prompt,
+          prompt: JSON.stringify({ goal, seller }),
+          output: Output.object({ schema: zodSchema }),
+          maxOutputTokens: 2500,
+          abortSignal: AbortSignal.timeout(60000),
+        });
+        const { gatewayReceipt } = await import("../workflow-models/limits");
+        const receipt = gatewayReceipt(result.providerMetadata);
+        await settleSpend(
+          reservation,
+          receipt.costMicros ?? 50_000,
+          configured.model,
+          receipt.receipt,
+        );
+        return result.output;
+      } catch (error) {
+        await settleSpend(reservation, 50_000, configured.model, "unknown");
+        throw error;
+      }
     }
     const response = await fetch(configured.baseUrl + "/chat/completions", {
       method: "POST",

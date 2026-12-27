@@ -9,6 +9,9 @@ import {
 } from "./sql";
 
 const { Pool } = pg;
+// count(*) and bigserial values arrive as strings unless parsed.
+pg.types.setTypeParser(20, (value) => Number(value));
+pg.types.setTypeParser(1700, (value) => Number(value));
 
 type Client = pg.PoolClient;
 
@@ -27,7 +30,7 @@ export function postgresPool() {
       ssl:
         url.includes("localhost") || url.includes("127.0.0.1")
           ? undefined
-          : { rejectUnauthorized: false },
+          : { rejectUnauthorized: true },
     });
   }
   return pool;

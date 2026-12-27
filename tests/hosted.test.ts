@@ -3,11 +3,7 @@ import { toPostgres } from "../lib/db/sql";
 import { spendCapUsd } from "../lib/hosted";
 import { guarded } from "../app/api/guard";
 import { uiAuthorized } from "../lib/access";
-import {
-  resetLocalSpend,
-  assertSpendAvailable,
-  recordSpend,
-} from "../lib/spend";
+import { resetLocalSpend, reserveSpend, settleSpend } from "../lib/spend";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -26,8 +22,9 @@ it("translates sqlite placeholders and json_extract for postgres", () => {
 it("defaults the hosted spend cap to five dollars and fails closed", async () => {
   vi.stubEnv("STUDIO_SPEND_CAP_USD", undefined);
   expect(spendCapUsd()).toBe(5);
-  await recordSpend(5_000_000, "test", "r");
-  await expect(assertSpendAvailable(1)).rejects.toThrow(/spend cap/);
+  const reservation = await reserveSpend(5_000_000);
+  await settleSpend(reservation, 5_000_000, "test", "r");
+  await expect(reserveSpend(1)).rejects.toThrow(/spend cap/);
 });
 
 it("refuses anonymous hosted UI and API access", () => {

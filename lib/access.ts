@@ -47,10 +47,7 @@ export function uiAuthorized(req: Request) {
   const expected = accessToken();
   if (!tokenConfigured(expected)) return false;
   const presented = requestToken(req);
-  if (presented && safeEqual(presented, expected)) return true;
-  const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
-  const header = req.headers.get("x-vercel-protection-bypass") ?? "";
-  return Boolean(bypass && header && safeEqual(header, bypass));
+  return Boolean(presented && safeEqual(presented, expected));
 }
 
 export function mcpAuthorized(req: Request) {

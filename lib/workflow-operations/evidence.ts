@@ -28,7 +28,7 @@ export async function savedEvidence(
     hash: string;
     body: Uint8Array;
   }>(
-    "select d.run,d.text,d.text_hash textHash,d.raw hash,b.body from ingest_documents d join ingest_blobs b on b.hash=d.raw where d.id=?",
+    'select d.run,d.text,d.text_hash as "textHash",d.raw hash,b.body from ingest_documents d join ingest_blobs b on b.hash=d.raw where d.id=?',
     id,
   );
   if (

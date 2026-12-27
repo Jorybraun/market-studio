@@ -21,7 +21,7 @@ const client = new pg.Client({
   ssl:
     url.includes("localhost") || url.includes("127.0.0.1")
       ? undefined
-      : { rejectUnauthorized: false },
+      : { rejectUnauthorized: true },
 });
 
 await client.connect();

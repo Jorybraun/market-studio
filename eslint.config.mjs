@@ -15,5 +15,11 @@ export default defineConfig([
     },
   },
   prettier,
-  globalIgnores([".studio/**", "test-results/**", "playwright-report/**"]),
+  globalIgnores([
+    ".studio/**",
+    "test-results/**",
+    "playwright-report/**",
+    "app/.well-known/**",
+    ".workflow-data/**",
+  ]),
 ]);

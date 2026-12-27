@@ -529,7 +529,7 @@ export class HostedIngest {
     const d = await this.version((await this.run(run)).version);
     return (
       await this.s.many<Omit<DocumentRow, "mentions"> & { text: string }>(
-        "select id,source,kind,url,title,publisher,dated,basis dateBasis,observed,change,raw hash,origin,text from ingest_documents where run=? order by id",
+        'select id,source,kind,url,title,publisher,dated,basis as "dateBasis",observed,change,raw hash,origin,text from ingest_documents where run=? order by id',
         run,
       )
     ).map(({ text, ...r }) => ({
@@ -546,7 +546,7 @@ export class HostedIngest {
         body: Uint8Array;
       }
     >(
-      "select d.id,run,source,kind,url,title,publisher,dated,basis dateBasis,observed,change,raw hash,origin,text,receipt,b.body from ingest_documents d join ingest_blobs b on b.hash=d.raw where d.id=?",
+      'select d.id,run,source,kind,url,title,publisher,dated,basis as "dateBasis",observed,change,raw hash,origin,text,receipt,b.body from ingest_documents d join ingest_blobs b on b.hash=d.raw where d.id=?',
       id,
     );
     if (!r) throw Error("Unknown document");

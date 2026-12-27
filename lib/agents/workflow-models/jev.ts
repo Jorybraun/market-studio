@@ -60,8 +60,8 @@ export function createJev(options: {
         price,
       });
       request.signal.throwIfAborted();
-      const { assertSpendAvailable, recordSpend } = await import("../../spend");
-      await assertSpendAvailable(jevVersion.maxCostMicros);
+      const { reserveSpend, settleSpend } = await import("../../spend");
+      const reservation = await reserveSpend(jevVersion.maxCostMicros);
       try {
         const { answers, providerMetadata } = await experimental_decide({
           model: gateway.decisionModel(jevModel),
@@ -76,7 +76,8 @@ export function createJev(options: {
         });
         const { choice, probabilities } = answers.decision;
         const receipt = gatewayReceipt(providerMetadata);
-        await recordSpend(
+        await settleSpend(
+          reservation,
           receipt.costMicros ?? jevVersion.maxCostMicros,
           jevModel,
           receipt.receipt,
@@ -87,6 +88,12 @@ export function createJev(options: {
           ...receipt,
         };
       } catch (error) {
+        await settleSpend(
+          reservation,
+          jevVersion.maxCostMicros,
+          jevModel,
+          "unknown",
+        );
         // A refusal is an answer. The SDK does not pass on its cost.
         if (!DecisionRefusalError.isInstance(error)) throw error;
         return {

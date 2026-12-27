@@ -152,7 +152,7 @@ export class PostgresWorkflowStorage implements WorkflowStorage {
   private async assertLease({ job, run, token }: Lease) {
     if (
       !(await this.db.one(
-        "select 1 from workflow_jobs where id=? and run=? and token=? and status='leased'",
+        "select 1 from workflow_jobs where id=? and run=? and token=? and status='leased' for update",
         job,
         run,
         token,
@@ -624,7 +624,7 @@ export class PostgresWorkflowStorage implements WorkflowStorage {
   async startEffect(lease: Lease, effect: NewEffect) {
     await this.leased(lease, async () => {
       const run = (await this.db.one<{ grants: string }>(
-        "select grants from workflow_runs where id=?",
+        "select grants from workflow_runs where id=? for update",
         lease.run,
       ))!;
       const grant = (JSON.parse(run.grants) as Run["grants"]).find(

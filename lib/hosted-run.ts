@@ -23,3 +23,21 @@ export async function hostedRunStatus(runId: string, tenant: string) {
 export function hookToken(runId: string, tenant = tenantId()) {
   return "studio-run-" + tenant + "-" + runId;
 }
+
+export async function hostedNextDeadline(runId: string, tenant: string) {
+  if (tenant !== tenantId()) throw Error("Unknown tenant");
+  const { postgresQueryable } = await import("./db/postgres");
+  const row = await postgresQueryable.one<{ due: number | null }>(
+    "select min(t.due) due from workflow_timers t join workflow_holds h on h.id=t.hold where h.run=? and h.choice is null",
+    runId,
+  );
+  return row?.due ? Number(row.due) : null;
+}
+
+export async function hostedDriveIngest(run: number, tenant: string) {
+  if (tenant !== tenantId()) throw Error("Unknown tenant");
+  const { HostedIngest } = await import("./ingest/hosted-store");
+  const ingest = new HostedIngest();
+  await ingest.drive(run, new AbortController().signal);
+  return (await ingest.run(run)).status;
+}

@@ -152,7 +152,9 @@ export async function POST(req: Request) {
           return Response.json(await s.preview(q.config, q.allowed));
         case "start": {
           const run = await s.start(q.version, q.allowed, q.step, q.nonce);
-          void s.drive(run, req.signal);
+          const { dispatchIngest } =
+            await import("../../../lib/workflow-server");
+          await dispatchIngest(run);
           return Response.json(run);
         }
         case "control":
@@ -161,8 +163,11 @@ export async function POST(req: Request) {
             q.action === "resume" ||
             q.action === "retry" ||
             q.action === "step"
-          )
-            void s.drive(q.run, req.signal);
+          ) {
+            const { dispatchIngest } =
+              await import("../../../lib/workflow-server");
+            await dispatchIngest(q.run);
+          }
           return Response.json(true);
         case "events":
           return Response.json(await s.events(q.run, q.after));

@@ -69,38 +69,46 @@ export async function send(
     AbortSignal.timeout(call.timeoutMs),
   ]);
   if (endpoint.kind === "vercel-ai-gateway") {
-    const { assertSpendAvailable, recordSpend } = await import("../../spend");
-    await assertSpendAvailable(call.maxCostMicros);
+    const { reserveSpend, settleSpend } = await import("../../spend");
+    const reservation = await reserveSpend(call.maxCostMicros);
     const gateway = createGateway({
       ...(endpoint.apiKey ? { apiKey: endpoint.apiKey } : {}),
       fetch: request,
     });
-    const result = await generateText({
-      model: gateway(model),
-      instructions: call.strict ? call.system : described,
-      prompt: call.input,
-      ...(!call.raw && {
-        output: call.strict
-          ? Output.object({ schema: jsonSchema(call.schema) })
-          : Output.json(),
-      }),
-      maxOutputTokens: call.maxOutputTokens,
-      maxRetries: 0,
-      abortSignal: signal,
-      // Do not send a failed call on to another provider.
-      providerOptions: { gateway: { only: [model.split("/")[0]] } },
-    });
-    if (result.finishReason === "length" && !call.raw)
-      throw Error("The model reached its output limit");
-    const receipt = gatewayReceipt(result.providerMetadata);
-    if (receipt.costMicros)
-      await recordSpend(receipt.costMicros, model, receipt.receipt);
-    else await recordSpend(call.maxCostMicros, model, receipt.receipt);
-    return {
-      model,
-      text: result.text,
-      ...receipt,
-    };
+    try {
+      const result = await generateText({
+        model: gateway(model),
+        instructions: call.strict ? call.system : described,
+        prompt: call.input,
+        ...(!call.raw && {
+          output: call.strict
+            ? Output.object({ schema: jsonSchema(call.schema) })
+            : Output.json(),
+        }),
+        maxOutputTokens: call.maxOutputTokens,
+        maxRetries: 0,
+        abortSignal: signal,
+        // Do not send a failed call on to another provider.
+        providerOptions: { gateway: { only: [model.split("/")[0]] } },
+      });
+      if (result.finishReason === "length" && !call.raw)
+        throw Error("The model reached its output limit");
+      const receipt = gatewayReceipt(result.providerMetadata);
+      await settleSpend(
+        reservation,
+        receipt.costMicros ?? call.maxCostMicros,
+        model,
+        receipt.receipt,
+      );
+      return {
+        model,
+        text: result.text,
+        ...receipt,
+      };
+    } catch (error) {
+      await settleSpend(reservation, call.maxCostMicros, model, "unknown");
+      throw error;
+    }
   }
   const response = await request(endpoint.baseUrl + "/chat/completions", {
     method: "POST",
