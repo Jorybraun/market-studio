@@ -1,0 +1,566 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import {
+  ArrowUpRight,
+  CheckCircle2,
+  CircleHelp,
+  Layers,
+  RefreshCw,
+} from "lucide-react";
+import { api } from "../../client";
+import type { BoardIndex, BoardPacket } from "../../../lib/ingest/board-store";
+import type { Posting } from "../../../lib/ingest/boards";
+import type { Passage } from "../../../lib/research/facts";
+import styles from "./boards.module.css";
+
+const path = "/research/saved/packet";
+const decisions = ["investigate", "hold", "reject"];
+const date = (v: string) => v.slice(0, 16).replace("T", " ") + " UTC";
+const read = (key: string, poll?: number) =>
+  api<BoardPacket>("boardPacket", { key, poll }, path);
+const index = () => api<BoardIndex>("boardIndex", {}, path);
+
+function savedSelection(key: string, role: string, filter: string) {
+  const url = new URL(location.href);
+  url.searchParams.set("boards", key);
+  url.searchParams.set("role", role);
+  url.searchParams.set("filter", filter);
+  history.replaceState(null, "", url);
+}
+
+function Original({
+  account,
+  poll,
+  role,
+  quote,
+}: {
+  account: string;
+  poll: number;
+  role: string;
+  quote?: Passage;
+}) {
+  const [source, setSource] = useState<Posting>();
+  const [error, setError] = useState(false);
+  const points = Array.from(source?.text ?? "");
+  const start = quote?.locator.start ?? 0,
+    end = quote?.locator.end ?? 0;
+  return (
+    <details
+      onToggle={async (e) => {
+        if (!e.currentTarget.open || source) return;
+        try {
+          setSource(
+            await api<Posting>(
+              "boardSource",
+              { key: account, poll, role },
+              path,
+            ),
+          );
+          setError(false);
+        } catch {
+          setError(true);
+        }
+      }}
+    >
+      <summary>{quote ? "Show context" : "Read saved description"}</summary>
+      {error ? (
+        <p role="alert">Could not verify saved evidence.</p>
+      ) : source ? (
+        <div className={styles.source}>
+          {points.slice(0, start).join("")}
+          <mark
+            ref={(node) => {
+              if (node && quote) node.scrollIntoView({ block: "nearest" });
+            }}
+          >
+            {points.slice(start, end).join("")}
+          </mark>
+          {points.slice(end).join("")}
+        </div>
+      ) : (
+        <p>Opening…</p>
+      )}
+    </details>
+  );
+}
+
+function Review({
+  data,
+  role,
+  decision,
+  onSaved,
+}: {
+  data: BoardPacket;
+  role: string;
+  decision: string;
+  onSaved: (p: BoardPacket) => void;
+}) {
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const history = data.reviews.filter((r) => r.role === role);
+  return (
+    <section>
+      <h2>Human review</h2>
+      {history.map((r) => (
+        <p key={r.id}>
+          <b>{r.decision}</b> · {date(r.at)}
+          <br />
+          {r.note}
+        </p>
+      ))}
+      {data.history[0].id === data.receipt.id && (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const form = e.currentTarget;
+            const values = new FormData(form);
+            setBusy(true);
+            try {
+              const result = await api<BoardPacket>(
+                "boardReview",
+                {
+                  key: data.receipt.account,
+                  poll: data.receipt.id,
+                  role,
+                  previous: data.reviews.at(-1)?.id ?? 0,
+                  decision: values.get("decision"),
+                  note: values.get("note"),
+                },
+                path,
+              );
+              onSaved(result);
+              form.reset();
+              setMessage("Review saved. Original recommendation preserved.");
+            } catch (e) {
+              setMessage(
+                e instanceof Error ? e.message : "Could not save review.",
+              );
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <label>
+            Research decision
+            <select
+              name="decision"
+              defaultValue={history.at(-1)?.decision ?? decision}
+            >
+              {decisions.map((d) => (
+                <option key={d}>{d}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Reason or next check
+            <textarea rows={3} name="note" maxLength={2000} required />
+          </label>
+          <button type="submit" className="primary" disabled={busy}>
+            Save review
+          </button>
+          <p role="status">{message}</p>
+        </form>
+      )}
+      <small>
+        Research only. A posting does not prove buying intent, a mandate or
+        permission to submit candidates.
+      </small>
+    </section>
+  );
+}
+
+function Packet({
+  data,
+  role,
+  filter,
+  select,
+  open,
+  onSaved,
+}: {
+  data: BoardPacket;
+  role: string;
+  filter: string;
+  select: (id: string, filter: string) => void;
+  open: (poll: number, role?: string) => void;
+  onSaved: (p: BoardPacket) => void;
+}) {
+  const { packet, receipt, history, basis, hold } = data;
+  const roles = packet?.screen.roles ?? [];
+  const visible = roles.filter((r) => !filter || r.decision === filter);
+  const check = visible.find((r) => r.id === role) ?? visible[0];
+  const records = new Map(packet?.roles.map((r) => [r.id, r]));
+  const post = records.get(check?.id);
+  const key = receipt.account;
+  const events = receipt.coverage === "complete" ? (packet?.events ?? []) : [];
+  const decision = hold ? "hold" : check?.decision;
+  const source = { account: key, poll: basis?.id ?? 0 };
+  return (
+    <div className={styles.packet} key={receipt.id}>
+      <div className={styles.row}>
+        <h2>{packet?.account.name ?? key}</h2>
+        <select
+          aria-label="Board history"
+          value={receipt.id}
+          onChange={(e) => open(Number(e.target.value))}
+        >
+          {history.map((r) => (
+            <option key={r.id} value={r.id}>
+              #{r.id} · {date(r.observed)} · {r.coverage}
+            </option>
+          ))}
+        </select>
+      </div>
+      {hold && (
+        <p className={styles.warning}>
+          <b>Hold · </b>
+          {hold}. {receipt.issue}
+        </p>
+      )}
+      <details className={styles.receipt}>
+        <summary>
+          Source receipt · {events.length} changes · 1 request · $0
+        </summary>
+        <p>
+          <a href={receipt.url} target="_blank" rel="noreferrer">
+            {receipt.url}
+          </a>
+        </p>
+        <p>
+          {receipt.http ?? "No response"} · {receipt.coverage} · observed{" "}
+          {receipt.observed}
+        </p>
+        {receipt.hash && <small>SHA-256 · {receipt.hash}</small>}
+        {events.map((e) => (
+          <div key={e.role.id} className={styles.event}>
+            <b>{e.change}</b> · {e.role.title} · {e.role.location} · event time{" "}
+            {e.eventAt ?? "unknown"}
+            {e.before && (
+              <small>
+                Previously: {e.before.title} · {e.before.location} ·{" "}
+                {e.before.digest}
+              </small>
+            )}
+            <small>{e.role.digest}</small>
+            <button
+              onClick={() =>
+                e.change === "withdrawn"
+                  ? open(receipt.previous!, e.role.id)
+                  : select(e.role.id, "")
+              }
+            >
+              {e.change === "withdrawn"
+                ? "Hold · last seen packet"
+                : "Inspect role"}
+            </button>
+          </div>
+        ))}
+      </details>
+      {packet && basis && (
+        <>
+          <div className={styles.pickers}>
+            <select
+              aria-label="Filter recommendations"
+              value={filter}
+              onChange={(e) => select("", e.target.value)}
+            >
+              <option value="">All roles ({roles.length})</option>
+              {decisions.map((d) => (
+                <option key={d} value={d}>
+                  {d} ({roles.filter((r) => r.decision === d).length})
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Role"
+              value={post?.id ?? ""}
+              onChange={(e) => select(e.target.value, filter)}
+              disabled={!post}
+            >
+              {visible.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {records.get(r.id)?.title} · {records.get(r.id)?.location}
+                </option>
+              ))}
+            </select>
+          </div>
+          {!post ? (
+            <p>No roles in this selection.</p>
+          ) : (
+            <div key={post.id}>
+              <section>
+                <div className={styles.row}>
+                  <span className={styles.badge} data-decision={decision}>
+                    {decision}
+                  </span>
+                  <small>
+                    {check.count} / 3 duties · rules v{packet.revision}
+                  </small>
+                </div>
+                <h3>
+                  <a href={post.url} target="_blank" rel="noreferrer">
+                    {post.title} <ArrowUpRight size={17} />
+                  </a>
+                </h3>
+                <p>
+                  {post.location} · {post.team ?? "Team unknown"} ·{" "}
+                  {post.dated
+                    ? post.dateBasis + " " + post.dated.slice(0, 10)
+                    : "Posting date unknown"}
+                </p>
+                <small>
+                  Observed {date(basis.observed)} · {packet.account.key} · legal
+                  identity needs review
+                </small>
+                {check.reasons.map((reason) => (
+                  <p key={reason}>
+                    <b>{reason}</b>
+                  </p>
+                ))}
+                {check.conflict && (
+                  <blockquote className={styles.warning}>
+                    “{check.conflict.excerpt}”
+                  </blockquote>
+                )}
+                {packet.screen.agency.map((p) => (
+                  <div key={p.quote.excerpt} className={styles.warning}>
+                    “{p.quote.excerpt}”{" "}
+                    <a href={p.url} target="_blank" rel="noreferrer">
+                      {p.title} ↗
+                    </a>
+                    <Original {...source} role={p.role} quote={p.quote} />
+                  </div>
+                ))}
+                {check.reporting && (
+                  <p>Reporting line · “{check.reporting.excerpt}”</p>
+                )}
+                <p>
+                  <b>Next check · </b>
+                  {hold
+                    ? "Refresh the board before relying on this role."
+                    : packet.screen.agency.length
+                      ? "Verify supplier terms and the authorised agency route."
+                      : check.conflict
+                        ? "Resolve conflicting scope with the hiring team."
+                        : check.count < 3
+                          ? "Check the missing duties before prioritising this role."
+                          : !check.uk
+                            ? "Confirm UK location."
+                            : "Which team owns the rollout, and can it engage an external recruiter?"}
+                </p>
+                <Original {...source} role={post.id} />
+              </section>
+              <section>
+                <h2>In the employer’s words</h2>
+                {check.checks.map((c) => (
+                  <div key={c.label} className={styles.duty}>
+                    <div className={styles.line}>
+                      {c.support && !c.conflict ? (
+                        <CheckCircle2 size={17} />
+                      ) : (
+                        <CircleHelp size={17} />
+                      )}
+                      <b>{c.label}</b>
+                      <small>
+                        {c.conflict
+                          ? "Conflict"
+                          : c.support
+                            ? "Supported"
+                            : "Unknown"}
+                      </small>
+                    </div>
+                    {c.support && (
+                      <>
+                        <blockquote>“{c.support.excerpt}”</blockquote>
+                        <Original
+                          {...source}
+                          role={post.id}
+                          quote={c.support}
+                        />
+                      </>
+                    )}
+                    {c.conflict && (
+                      <blockquote className={styles.warning}>
+                        “{c.conflict.excerpt}”
+                      </blockquote>
+                    )}
+                  </div>
+                ))}
+                <small>
+                  Local phrase and context checks on this posting only. Unknown
+                  means no supported wording, not absence of work.
+                </small>
+              </section>
+              <Review
+                data={data}
+                role={post.id}
+                decision={decision}
+                onSaved={onSaved}
+              />
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+export default function EmployerBoards() {
+  const [items, setItems] = useState<BoardIndex>([]);
+  const [data, setData] = useState<BoardPacket>();
+  const [role, setRole] = useState("");
+  const [filter, setFilter] = useState("");
+  const [busy, setBusy] = useState("Opening saved boards…");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    const query = new URLSearchParams(location.search);
+    index()
+      .then(async (items) => {
+        const selected =
+          items.find((b) => b.key === query.get("boards") && b.receipt) ??
+          items.find((b) => b.receipt);
+        const packet = selected && (await read(selected.key));
+        if (cancelled) return;
+        setItems(items);
+        setData(packet);
+        setRole(query.get("role") ?? "");
+        setFilter(decisions.find((d) => d === query.get("filter")) ?? "");
+      })
+      .catch(() => {
+        if (!cancelled) setError("Unable to open boards. Reload to retry.");
+      })
+      .finally(() => {
+        if (!cancelled) setBusy("");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function open(key: string, poll?: number, id = "") {
+    setError("");
+    setBusy("Opening packet…");
+    try {
+      setData(await read(key, poll));
+      setRole(id);
+      setFilter("");
+      savedSelection(key, id, "");
+    } catch {
+      setError("Could not verify this packet. Reload and retry.");
+    } finally {
+      setBusy("");
+    }
+  }
+  async function refresh(selection: BoardIndex) {
+    setError("");
+    try {
+      for (const item of selection) {
+        setBusy("Reading " + item.employer + "…");
+        await api("boardPoll", { key: item.key }, path);
+      }
+      setItems(await index());
+      await open(selection[0].key);
+    } catch {
+      setError(
+        "Could not read boards. Check that public sources are enabled and reload.",
+      );
+    } finally {
+      setBusy("");
+    }
+  }
+  const first = items.filter((i) => i.provider === "Ashby");
+  return (
+    <main className={styles.boards}>
+      <header>
+        <div className={styles.line}>
+          <Layers size={18} />
+          <a href="/research">Research</a> / Employer boards
+        </div>
+        <a href="/ingest">Workspace</a>
+      </header>
+      <div className={styles.shell}>
+        <small>PIPEY / UK · FORWARD DEPLOYED ENGINEERING</small>
+        <h1>Employer research</h1>
+        <div className={styles.row}>
+          <p>Compare public job descriptions, not just titles.</p>
+          <button
+            className="primary"
+            disabled={!!busy || !first.length}
+            onClick={() => refresh(first)}
+          >
+            <RefreshCw size={15} />
+            Read five Ashby boards · $0
+          </button>
+        </div>
+        {busy && <p role="status">{busy}</p>}
+        {error && <p role="alert">{error}</p>}
+        <div className={styles.grid}>
+          <aside>
+            <h2>Employers</h2>
+            {items.map((b) => (
+              <div
+                className={styles.board}
+                key={b.key}
+                data-current={b.key === data?.receipt.account}
+              >
+                <button
+                  disabled={!!busy || !b.receipt}
+                  onClick={() => open(b.key)}
+                >
+                  <strong>{b.employer}</strong>
+                  <small>
+                    {b.provider} ·{" "}
+                    {b.stale
+                      ? "stale"
+                      : b.receipt?.coverage === "complete"
+                        ? b.count + " roles"
+                        : (b.receipt?.coverage ?? "not read")}
+                  </small>
+                </button>
+                <button
+                  disabled={!!busy}
+                  aria-label={"Read " + b.employer + " board"}
+                  title={"Read " + b.employer + " · 1 request · $0"}
+                  onClick={() => refresh([b])}
+                >
+                  <RefreshCw size={15} />
+                </button>
+              </div>
+            ))}
+            <p>
+              Each refresh reads one public JSON feed per employer. No contact
+              data lookup or sending.
+            </p>
+          </aside>
+          {data ? (
+            <Packet
+              data={data}
+              role={role}
+              filter={filter}
+              select={(id, f) => {
+                setRole(id);
+                setFilter(f);
+                savedSelection(data.receipt.account, id, f);
+              }}
+              open={(poll, id) => open(data.receipt.account, poll, id)}
+              onSaved={setData}
+            />
+          ) : (
+            <section>
+              <h2>Start with a board</h2>
+              <p>
+                Read the five Ashby boards together or refresh one employer. The
+                first read establishes a baseline. Later reads show new, changed
+                and withdrawn listings.
+              </p>
+              <p>
+                Saved snapshots reopen without network requests to employers.
+              </p>
+            </section>
+          )}
+        </div>
+      </div>
+    </main>
+  );
+}

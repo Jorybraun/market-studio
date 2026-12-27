@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { guarded } from "../../../api/guard";
 import { ingest } from "../../../../lib/ingest/worker";
+import { BoardStore, boardCommand } from "../../../../lib/ingest/board-store";
+import { boards, boardKey } from "../../../../lib/registry/employers";
 import { summarizeCoverage } from "../../../../lib/ingest/market";
 import { searchQueries } from "../../../../lib/ingest/plan";
 import { checkedPage, nextCheck, workflowEvidence } from "./evidence";
@@ -325,6 +327,18 @@ export async function POST(req: Request) {
   if (!guarded(req, 16000)) return new Response(null, { status: 403 });
   try {
     const body = await req.json();
+    if (typeof body?.op === "string" && body.op.startsWith("board")) {
+      const input = boardCommand.parse(body);
+      const store = new BoardStore(ingest().s);
+      if (input.op === "boardIndex") return Response.json(store.index());
+      const board = boards.find((b) => boardKey(b) === input.key)!;
+      if (input.op === "boardPoll")
+        return Response.json(await store.poll(board));
+      if (input.op === "boardSource")
+        return Response.json(store.source(board, input.poll, input.role));
+      if (input.op === "boardReview") return store.review(input);
+      return Response.json(store.open(input.key, input.poll));
+    }
     if (body?.op === "check") {
       const input = checkRequest.parse(body);
       try {

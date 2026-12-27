@@ -1,0 +1,228 @@
+import { beforeEach, afterEach, expect, it, vi } from "vitest";
+import { BoardStore, boardCommand } from "../../lib/ingest/board-store";
+import { postings } from "../../lib/ingest/boards";
+import * as net from "../../lib/ingest/net";
+import { Ingest } from "../../lib/ingest/store";
+import { boardKey, boardUrl, type Board } from "../../lib/registry/employers";
+import { Store } from "../../lib/store";
+
+const board: Board = {
+  employer: "Example",
+  provider: "Ashby",
+  slug: "example",
+};
+const key = boardKey(board);
+const job = {
+  id: "a",
+  title: "Deployment Specialist",
+  location: "London",
+  team: "Engineering",
+  isListed: true,
+  publishedAt: "2025-01-03T10:00:00Z",
+  jobUrl: "https://jobs.ashbyhq.com/example/a",
+  descriptionPlain:
+    "🚀 Team\nYou work directly with customer users. You write production code. You own the production deployment.",
+};
+const bytes = (body: unknown) => Buffer.from(JSON.stringify(body));
+let store: BoardStore;
+let response: net.Reply;
+function feed(jobs: unknown[], status = 200) {
+  response = {
+    status,
+    body: bytes({ jobs }),
+    url: boardUrl(board),
+    headers: {},
+    hops: [],
+  };
+  return store.poll(board);
+}
+beforeEach(() => {
+  vi.stubEnv("STUDIO_FIXTURE_ORIGIN", "");
+  vi.spyOn(net, "read").mockImplementation(async () => response);
+  store = new BoardStore(new Ingest(new Store(":memory:")).s);
+});
+afterEach(() => {
+  store.s.db.close();
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+});
+
+it("accepts only named public boards and disables reads in fixture mode", async () => {
+  expect(
+    boardCommand.safeParse({ op: "boardPoll", key: "https://example.test" })
+      .success,
+  ).toBe(false);
+  vi.stubEnv("STUDIO_FIXTURE_ORIGIN", "http://127.0.0.1:4197");
+  await expect(store.poll(board)).rejects.toThrow();
+  expect(net.read).not.toHaveBeenCalled();
+});
+
+it("captures complete snapshots only; a recovery compares with the last good read", async () => {
+  const first = await feed([job]);
+  expect(first).toMatchObject({ coverage: "complete", url: boardUrl(board) });
+  expect(store.open(key).packet?.events[0]).toMatchObject({
+    change: "new",
+    eventAt: "2025-01-03T10:00:00.000Z",
+  });
+  await feed([job]);
+  expect(store.open(key).packet?.events).toEqual([]);
+  expect((await feed([], 403)).coverage).toBe("denied");
+  expect((await feed([], 500)).coverage).toBe("failed");
+  expect((await feed([], 206)).coverage).toBe("partial");
+  expect((await feed([job, job])).coverage).toBe("partial");
+  expect(
+    (await feed([{ ...job, jobUrl: "https://example.test/" }])).coverage,
+  ).toBe("partial");
+  expect(store.open(key).hold).toContain("unavailable");
+  expect(store.open(key).basis?.id).toBe(2);
+  await feed([{ ...job, location: "Bristol" }]);
+  expect(store.open(key).packet?.events[0]).toMatchObject({
+    change: "changed",
+    before: { location: "London" },
+    eventAt: null,
+  });
+  await feed([]);
+  expect(store.open(key).packet?.events[0]).toMatchObject({
+    change: "withdrawn",
+    role: { location: "Bristol" },
+    eventAt: null,
+  });
+  expect(store.open(key, first.id).packet?.roles[0].location).toBe("London");
+  expect(store.open(key, first.id).hold).toMatch(/Historical/);
+  expect(() => store.s.db.exec("delete from board_receipts")).toThrow(
+    "Immutable",
+  );
+  await feed([job]);
+  expect(store.open(key).packet?.events[0].change).toBe("new");
+});
+
+it("keeps citations bound to one posting and never promotes titles, skills or denials", async () => {
+  const other = (
+    id: string,
+    descriptionPlain: string,
+    title = "Forward deployed engineer",
+  ) => ({
+    ...job,
+    id,
+    title,
+    jobUrl: "https://jobs.ashbyhq.com/example/" + id,
+    descriptionPlain,
+  });
+  await feed([
+    job,
+    other(
+      "b",
+      "Experience writing production code. Ability to work with customers.",
+    ),
+    other("c", job.descriptionPlain + " You will not write code."),
+    other("d", "Manage payroll.", "Finance Manager"),
+    other("e", job.descriptionPlain + " Our team is based in New York."),
+    other("f", "You work with customers."),
+    other("g", "You own the production rollout. You write code."),
+  ]);
+  const packet = store.open(key).packet!;
+  expect(packet.account).toMatchObject({
+    key,
+    identity: "review",
+    registryId: null,
+  });
+  const roles = new Map(packet.screen.roles.map((r) => [r.id, r]));
+  expect(roles.get("a")).toMatchObject({ count: 3, decision: "investigate" });
+  for (const c of roles.get("a")!.checks) {
+    const { locator, excerpt } = c.support!;
+    expect(
+      Array.from(job.descriptionPlain)
+        .slice(locator.start, locator.end)
+        .join(""),
+    ).toBe(excerpt);
+  }
+  expect(roles.get("b")).toMatchObject({ decision: "hold", count: 0 });
+  expect(roles.get("c")?.decision).toBe("hold");
+  expect(roles.get("c")?.checks[1].conflict?.excerpt).toMatch(/not write/);
+  expect(roles.get("d")?.decision).toBe("reject");
+  expect(roles.get("e")?.decision).toBe("hold");
+  expect(roles.get("f")?.count).toBe(1);
+  expect(roles.get("g")?.count).toBe(2);
+});
+
+it("cites a different role's agency policy and keeps original decisions after corrections", async () => {
+  const poll = await feed([
+    job,
+    {
+      ...job,
+      id: "b",
+      jobUrl: "https://jobs.ashbyhq.com/example/b",
+      title: "Recruiter",
+      descriptionPlain: "Reduce reliance on agencies.",
+    },
+  ]);
+  const packet = store.open(key).packet!;
+  expect(packet.screen.agency[0]).toMatchObject({
+    role: "b",
+    title: "Recruiter",
+  });
+  expect(packet.screen.roles[0].decision).toBe("hold");
+  const input = {
+    op: "boardReview",
+    key,
+    poll: poll.id,
+    role: "a",
+    previous: 0,
+    decision: "hold",
+    note: "Check access",
+  } as const;
+  // Review input in the app is restricted to configured board keys.
+  expect(boardCommand.safeParse(input).success).toBe(false);
+  expect(store.review(input).status).toBe(200);
+  expect(store.review(input).status).toBe(409);
+  expect(
+    store.review({
+      ...input,
+      previous: 1,
+      decision: "reject",
+      note: "No approved route",
+    }).status,
+  ).toBe(200);
+  expect(store.open(key).reviews.map((r) => r.decision)).toEqual([
+    "hold",
+    "reject",
+  ]);
+  expect(store.open(key).packet?.screen.roles[0].decision).toBe("hold");
+  expect(store.source(board, poll.id, "a").text).toBe(job.descriptionPlain);
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.now() + 8 * 86400000);
+  expect(store.open(key).hold).toContain("seven days");
+});
+
+it("checks Greenhouse totals and decodes escaped markup, and includes Lever list duties and notices", () => {
+  const gh: Board = { ...board, provider: "Greenhouse" };
+  const jobs = [
+    {
+      id: 4,
+      title: "Engineer",
+      location: { name: "UK" },
+      absolute_url: "https://job-boards.greenhouse.io/example/jobs/4",
+      content: "&lt;p&gt;Write code&lt;/p&gt;",
+    },
+  ];
+  expect(postings(gh, bytes({ jobs, meta: { total: 1 } }))[0].text).toBe(
+    "Write code",
+  );
+  expect(() => postings(gh, bytes({ jobs, meta: { total: 2 } }))).toThrow();
+  const lever: Board = { ...board, provider: "Lever" };
+  const data = [
+    {
+      id: "a",
+      text: "Engineer",
+      hostedUrl: "https://jobs.lever.co/example/a",
+      categories: { location: "London" },
+      descriptionPlain: "UK",
+      lists: [{ text: "Duties", content: "<li>Write code</li>" }],
+      additionalPlain: "No agencies.",
+    },
+  ];
+  expect(postings(lever, bytes(data))[0].text).toBe(
+    "UK\nDuties\nWrite code\nNo agencies.",
+  );
+});

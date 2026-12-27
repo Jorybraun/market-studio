@@ -227,6 +227,7 @@ export default function ResearchCanvas({ research }: { research: Research }) {
             <Layers size={17} />
           </span>
           <strong>Market Studio</strong> / Research
+          <a href="/research/saved?boards">Employer boards</a>
           <button
             disabled={!!replay || journal.saving}
             onClick={() => {
