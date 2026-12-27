@@ -75,6 +75,17 @@ it("screens the same posting against saved segment, ICP and exclusions", () => {
   expect(screen(seniorOnly, { title: "Sales Engineer" }).reason).toMatch(
     /Excluded title/,
   );
+  const code = { icp: "Employers requiring production code" };
+  expect(
+    screen(code, {
+      description:
+        "Create production reports for a customer. Provide interview code samples.",
+    }).decision,
+  ).toBe("hold");
+  expect(
+    screen(code, { description: "Ship production code for a customer." })
+      .decision,
+  ).toBe("investigate");
   const cambridge = { segment: "Cambridge software employers hiring FDEs" };
   expect(screen(cambridge, { location: "London, GB" }).decision).toBe("hold");
   expect(

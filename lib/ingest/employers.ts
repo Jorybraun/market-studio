@@ -77,10 +77,15 @@ function icpGap(icp: string, description: string) {
   const passages = description
     .split(/\n+|(?<=[.!?])\s+/)
     .filter((p) => !negative.test(p));
-  const supported = new Set(keywords(passages.join(" ")));
+  const requirement = terms.join(" ");
   const missing =
     phrases.find((w) => !passages.some((p) => contains(p, w))) ??
-    terms.find((w) => !supported.has(w));
+    (requirement &&
+    !passages.some((p) =>
+      (" " + keywords(p).join(" ") + " ").includes(" " + requirement + " "),
+    )
+      ? requirement
+      : null);
   return missing
     ? "No affirmative match for the saved ICP wording “" +
         missing +
