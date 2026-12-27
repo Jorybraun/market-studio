@@ -137,11 +137,36 @@ export function WorkflowGraph({
           ? "Agent · " + brief.plannerModel.split("/").pop()
           : "Workflow",
       title: "Define market",
-      info: brief.question || "Describe the market to investigate",
+      info:
+        brief.thesis?.segment ||
+        brief.question ||
+        "Describe the market to investigate",
       caption: "Edit market",
     },
   ]);
 
+  if (brief.thesis) {
+    rows.push(
+      [
+        {
+          id: "buyer",
+          tag: "Hypothesis",
+          title: "ICP & buyer",
+          info: brief.thesis.buyer + " · " + brief.thesis.icp,
+          caption: "Edit buyer",
+        },
+      ],
+      [
+        {
+          id: "signal",
+          tag: "Evidence test",
+          title: "Signal & holds",
+          info: brief.thesis.trigger,
+          caption: "Edit signal",
+        },
+      ],
+    );
+  }
   const planner = byId.get("source-planner");
   if (planner)
     rows.push([
@@ -295,7 +320,7 @@ export function WorkflowGraph({
           : "View config";
     const state =
       branch?.state.status ??
-      (c.id === "market" || c.id === "source-planner"
+      (["market", "buyer", "signal", "source-planner"].includes(c.id)
         ? "Saved"
         : compare || packet
           ? reading
@@ -331,6 +356,8 @@ export function WorkflowGraph({
 
   const edgeLabel = (from: string, to: string) => {
     if (from === "market") return "MarketSpec";
+    if (from === "buyer") return "BuyerHypothesis";
+    if (from === "signal") return "SignalTest";
     if (from === "source-planner") return "SourcePlan";
     if (from === "identity") return "FrozenCohort";
     if (from === "enrichment") return "CohortEnrichment";
