@@ -1,38 +1,27 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
-import type {
-  IngestRun,
-  IngestVersion,
-  Source,
-} from "../../../lib/ingest/plan";
+import type { IngestRun, Plan, Source } from "../../../lib/ingest/plan";
 import {
   marketCoverage,
   type MarketEvidence,
 } from "../../../lib/registry/market-coverage";
 
-const decisions = {
-  investigate: "Potential match",
-  hold: "Hold",
-  exclude: "Excluded",
-};
-
 export function MarketCoverage({
   run,
-  savedVersion,
+  config,
   data,
   coverage,
 }: {
   run: IngestRun;
-  savedVersion: IngestVersion;
+  config: Plan;
   data: MarketEvidence;
   coverage: { source: Source; status: string }[];
 }) {
   const [expanded, setExpanded] = useState(false);
-  const { config } = savedVersion;
   const {
     accounts,
     unresolvedNumbers,
-    labels,
+    names,
     counts,
     fixtures,
     skipped,
@@ -54,11 +43,11 @@ export function MarketCoverage({
       <div>
         <b>{accounts.size}</b> registered{" "}
         {accounts.size === 1 ? "account" : "accounts"} observed
-        {labels.length > 0 && (
+        {names > 0 && (
           <>
             {" "}
-            · <b>{labels.length}</b> unresolved employer{" "}
-            {labels.length === 1 ? "name" : "names"}
+            · <b>{names}</b> unresolved employer{" "}
+            {names === 1 ? "name" : "names"}
           </>
         )}
         {unresolvedNumbers > 0 && (
@@ -69,7 +58,7 @@ export function MarketCoverage({
       </div>
       {!thesis ? (
         <small>ICP unknown · No profile saved for this version.</small>
-      ) : labels.length ? (
+      ) : names ? (
         <div>
           <b>Provisional ICP fit</b> · By name, not legal identity
           <div>
@@ -123,25 +112,11 @@ export function MarketCoverage({
           {accounts.size > 0 && (
             <small>Registration numbers: {[...accounts].join(", ")}</small>
           )}
-          {labels.length > 0 && (
-            <>
-              <p>
-                Each distinct employer name counts once. Mixed decisions stay on
-                hold.
-              </p>
-              {labels.map(({ name, decision, mixed, rows }) => (
-                <p key={name}>
-                  <b>{name}</b> · {decisions[decision]}
-                  {mixed && " · Mixed evidence"}
-                  {rows.map((row, index) => (
-                    <small key={index}>
-                      #{row.document} · {row.observed.slice(0, 10)} ·{" "}
-                      {row.reason}
-                    </small>
-                  ))}
-                </p>
-              ))}
-            </>
+          {names > 0 && (
+            <p>
+              Each distinct employer name from public postings counts once.
+              Mixed decisions stay on hold.
+            </p>
           )}
         </div>
       )}

@@ -908,15 +908,15 @@ export default function DataIngestion() {
           )}
         </div>
         {run &&
-        (!saved ||
+        (dirty ||
           saved.revision !== run.revision ||
           saved.config.revision !== run.revision) ? (
           <p role="alert">No matching saved market version for this run.</p>
-        ) : run && saved ? (
+        ) : run ? (
           <RunReport
             key={run.id}
             run={run}
-            savedVersion={saved}
+            config={config}
             offsets={offsets}
             setOffsets={setOffsets}
             retryable={retryable.map((b) => b.source)}
@@ -1877,16 +1877,15 @@ function RunReport({
   offsets,
   setOffsets,
   run,
-  savedVersion,
+  config,
   retryable,
 }: {
   run: IngestRun;
-  savedVersion: IngestVersion;
+  config: Plan;
   retryable: string[];
   offsets: React.ComponentProps<typeof WorkflowGraph>["offsets"];
   setOffsets: React.ComponentProps<typeof WorkflowGraph>["setOffsets"];
 }) {
-  const { config } = savedVersion;
   const [card, setCard] = useState("packet");
   const [panel, setPanel] = useState<"Config" | "Live trace" | "Results">(
     "Results",
@@ -2137,7 +2136,7 @@ function RunReport({
               {data && (showResults || !canToggle) && (
                 <MarketCoverage
                   run={run}
-                  savedVersion={savedVersion}
+                  config={config}
                   data={data}
                   coverage={coverage}
                 />

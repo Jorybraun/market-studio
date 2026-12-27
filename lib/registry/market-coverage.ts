@@ -53,7 +53,7 @@ export function marketCoverage(
 
   // Deduplicate labels for the screen only. Neither a label nor a shared
   // posting host can join a role to a registered account.
-  const groups = new Map<string, EmployerResult[]>();
+  const groups = new Map<string, EmployerResult["decision"]>();
   const thesis = plan.brief.thesis;
   let skipped = 0;
   let leads = 0;
@@ -85,22 +85,18 @@ export function marketCoverage(
       leads++;
       continue;
     }
-    const rows = groups.get(key) ?? [];
-    rows.push(row);
-    groups.set(key, rows);
+    const previous = groups.get(key);
+    groups.set(
+      key,
+      previous && previous !== row.decision ? "hold" : row.decision,
+    );
   }
   const counts = { investigate: 0, exclude: 0, hold: 0 };
-  const labels = Array.from(groups.values(), (rows) => {
-    const first = rows[0];
-    const mixed = rows.some((r) => r.decision !== first.decision);
-    const decision = mixed ? "hold" : first.decision;
-    counts[decision]++;
-    return { name: first.employer, decision, mixed, rows };
-  });
+  for (const decision of groups.values()) counts[decision]++;
   return {
     accounts,
     unresolvedNumbers,
-    labels,
+    names: groups.size,
     counts,
     leads,
     skipped,

@@ -66,7 +66,7 @@ it("counts exact registry identities once, never treating sites, labels or fixtu
   expect([...summary.accounts]).toEqual(["GB:00123456", "GB:SC123456"]);
   expect(summary.unresolvedNumbers).toBe(2);
   expect(summary.fixtures).toBe(1);
-  expect(summary.labels).toHaveLength(1);
+  expect(summary.names).toBe(1);
 });
 
 it("partitions names across matches, exclusions and holds, abstaining on conflicting roles", () => {
@@ -80,11 +80,7 @@ it("partitions names across matches, exclusions and holds, abstaining on conflic
     { ...result, employer: "Birch", decision: "exclude" },
   );
   expect(summary.counts).toEqual({ investigate: 1, exclude: 1, hold: 2 });
-  expect(summary.labels).toHaveLength(4);
-  expect(summary.labels.at(-1)).toMatchObject({
-    decision: "hold",
-    mixed: true,
-  });
+  expect(summary.names).toBe(4);
 });
 
 it("does not count board slugs or let a duplicate lead override a screened posting", () => {
@@ -95,7 +91,7 @@ it("does not count board slugs or let a duplicate lead override a screened posti
     { ...result, kind: "link", decision: "hold" },
   );
   expect(summary.leads).toBe(2);
-  expect(summary.labels).toHaveLength(1);
+  expect(summary.names).toBe(1);
   expect(summary.counts).toEqual({ investigate: 1, exclude: 0, hold: 0 });
 });
 
@@ -115,12 +111,12 @@ it("rejects cross-run, stale, fixture and untraceable results and does not infer
   ];
   expect(
     summarize(...invalid.map((fields) => ({ ...result, ...fields }))),
-  ).toMatchObject({ labels: [], skipped: invalid.length });
+  ).toMatchObject({ names: 0, skipped: invalid.length });
   const replay = { ...result, mode: "replay", evaluatedVersion: 2 };
   expect(summarize(result, replay as EmployerResult)).toMatchObject({
     counts: { investigate: 1, hold: 0, exclude: 0 },
     skipped: 1,
   });
   delete plan.brief.thesis;
-  expect(summarize(result).labels).toEqual([]);
+  expect(summarize(result).names).toBe(0);
 });
