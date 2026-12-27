@@ -12,6 +12,7 @@ import { marketOperations } from "./markets";
 import { agentOperations } from "./agents";
 import { enrichmentOperations } from "./enrichment";
 import { customOperations } from "./custom";
+import { functionOperations } from "./function";
 import { confirmOperations } from "./confirm";
 import { outboundOperations } from "./outbound";
 import { packetOperations } from "./packet";
@@ -41,6 +42,7 @@ export function createOperationCatalog(
     ...agentOperations(dependencies),
     ...routingOperations,
     ...statisticsOperations,
+    ...functionOperations(dependencies.findData),
     ...customOperations,
     ...packetOperations,
     ...confirmOperations(dependencies),

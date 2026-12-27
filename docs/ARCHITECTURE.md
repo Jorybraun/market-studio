@@ -55,6 +55,12 @@ cutoff-safe signal study
 
 Each retrieval branch has independent scope, query, cursor, cap, cost, status and retry state. One failed source cannot erase successful evidence from another.
 
+### Data and Function
+
+A data type is a saved list of fields. A change makes a new revision, and a graph names the exact revision in its port types, for example `data:lead@1`. Each field holds a value and its evidence: source, URL, date and exact quote. Null means unknown.
+
+A Function runs a person's JavaScript in the sandbox on typed inputs. It returns only their own data types, so code cannot create companies or checked facts. The runtime refuses evidence that was not in the inputs. A value without evidence is shown as having no source.
+
 ## Data stores
 
 The local acquisition build uses one SQLite database per workspace. It keeps content-addressed bytes in the immutable `ingest_blobs` table, not yet in a separate directory. The following is the target split for the full vertical slice:

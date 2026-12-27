@@ -9,14 +9,19 @@ import type {
   Json,
   Port,
 } from "../../../lib/workflow/contract";
+import type { DataDefinition } from "../../../lib/workflow/data";
+import { DataTypes } from "./DataTypes";
 import type { Selection } from "./GraphCanvas";
 import {
   bodyOf,
   connect,
+  isFunction,
   operationOf,
   operationsIn,
   portsOf,
   titleOf,
+  typeLabel,
+  typeOptions,
   words,
   type Context,
   type Issue,
@@ -25,13 +30,42 @@ import {
 type Schema = z.core.JSONSchema.BaseSchema;
 type Edit = (next: GraphDefinition, merge?: string) => void;
 
+function TypeSelect({
+  value,
+  options,
+  context,
+  onChange,
+}: {
+  value: string;
+  options: string[];
+  context: Context;
+  onChange: (type: string) => void;
+}) {
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)}>
+      {!value && (
+        <option value="" disabled>
+          {options.length ? "Choose data…" : "Create data first"}
+        </option>
+      )}
+      {[...new Set([...options, value].filter(Boolean))].map((t) => (
+        <option key={t} value={t}>
+          {typeLabel(t, context)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 function Field({
   name,
   schema,
   value,
+  context,
   onChange,
 }: {
   name: string;
+  context: Context;
   schema: Schema;
   value: Json | undefined;
   onChange: (value: Json) => void;
@@ -61,6 +95,7 @@ function Field({
                 <Field
                   key={k}
                   name={k}
+                  context={context}
                   schema={p as Schema}
                   value={(r as Record<string, Json>)[k]}
                   onChange={(v) =>
@@ -110,7 +145,17 @@ function Field({
   return (
     <label>
       {label}
-      {schema.enum ? (
+      {schema.types ? (
+        <TypeSelect
+          value={String(value ?? "")}
+          options={typeOptions(
+            schema.types === "outputs" ? "outputs" : "inputs",
+            context,
+          )}
+          context={context}
+          onChange={onChange}
+        />
+      ) : schema.enum ? (
         <select
           value={String(value ?? "")}
           onChange={(e) => onChange(e.target.value)}
@@ -151,10 +196,12 @@ function PortList({
   side,
   definition,
   types,
+  context,
   edit,
 }: {
   side: "inputs" | "outputs";
   definition: GraphDefinition;
+  context: Context;
   types: string[];
   edit: Edit;
 }) {
@@ -210,16 +257,12 @@ function PortList({
             </label>
             <label>
               Type
-              <select
+              <TypeSelect
                 value={port.type}
-                onChange={(e) =>
-                  save(set([name, { ...port, type: e.target.value }]))
-                }
-              >
-                {types.map((t) => (
-                  <option key={t}>{t}</option>
-                ))}
-              </select>
+                options={types}
+                context={context}
+                onChange={(type) => save(set([name, { ...port, type }]))}
+              />
             </label>
             <label className="gs-check">
               <input
@@ -297,7 +340,7 @@ function Connections({
         return (
           <div className="gs-takes" key={name}>
             <small>
-              {words(name)} · {port.type}
+              {words(name)} · {typeLabel(port.type, context)}
               {port.required ? "" : " · optional"}
             </small>
             {definition.edges
@@ -358,6 +401,7 @@ export function Config({
   onOpen,
   onSelect,
   onExtractFunction,
+  onSaveData,
 }: {
   definition: GraphDefinition;
   context: Context;
@@ -369,6 +413,10 @@ export function Config({
   onOpen: (node: string) => void;
   onSelect: (selection: Selection) => void;
   onExtractFunction: (node: GraphNode & { kind: "operation" }) => Promise<void>;
+  onSaveData: (
+    definition: DataDefinition,
+    baseRevision: number,
+  ) => Promise<boolean>;
 }) {
   const node =
     selected?.type === "node"
@@ -412,11 +460,14 @@ export function Config({
   const resolved = node ? portsOf(node.id, definition, context.ports) : null;
   const names = (ports: Record<string, { type: string }>) =>
     Object.entries(ports)
-      .map(([name, port]) => `${words(name)} (${port.type})`)
+      .map(
+        ([name, port]) => `${words(name)} (${typeLabel(port.type, context)})`,
+      )
       .join(", ") || "Nothing";
   const types = [
     ...new Set([
       "campaign-request",
+      ...typeOptions("inputs", context),
       ...Object.values(context.ports).flatMap((p) =>
         [...Object.values(p.inputs), ...Object.values(p.outputs)].map(
           (x) => x.type,
@@ -514,6 +565,7 @@ export function Config({
                     <Field
                       key={name}
                       name={name}
+                      context={context}
                       schema={schema as Schema}
                       value={
                         node.config[name] ??
@@ -711,16 +763,19 @@ export function Config({
             </label>
             <PortList
               side="inputs"
+              context={context}
               definition={definition}
               types={types}
               edit={edit}
             />
             <PortList
               side="outputs"
+              context={context}
               definition={definition}
               types={types}
               edit={edit}
             />
+            <DataTypes data={context.data} save={onSaveData} />
           </>
         )}
         {(node || selected?.id === "output") && selected && (
@@ -734,7 +789,7 @@ export function Config({
         {operation && operation.grants.length > 0 && (
           <p className="gs-note">Needs access: {operation.grants.join(", ")}</p>
         )}
-        {node?.kind === "operation" && node.operation === "custom-function" && (
+        {node?.kind === "operation" && isFunction(node) && (
           <button onClick={() => void onExtractFunction(node)}>
             Save as reusable function
           </button>

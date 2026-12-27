@@ -1,12 +1,20 @@
+import { z } from "zod";
 import { buildGraph } from "./agents/graph-builder";
 import {
   checkGraph,
+  evidence,
   nodePorts,
+  type DataDefinition,
   type GraphDefinition,
   type Library,
   type Run,
+  type SavedData,
 } from "./workflow";
-import { describeOperations } from "./workflow-operations";
+import {
+  createOperationCatalog,
+  describeOperations,
+  portTypes,
+} from "./workflow-operations";
 import { testData, workflowServer } from "./workflow-server";
 import {
   digest,
@@ -45,7 +53,7 @@ async function loadAll({ storage }: Server): Promise<Library> {
 }
 
 function check(
-  { catalog }: Server,
+  { catalog }: Pick<Server, "catalog">,
   definition: GraphDefinition,
   library: Library,
 ): Checked {
@@ -64,6 +72,16 @@ function check(
   );
   return { ports, issues };
 }
+
+const fields = z.record(
+  z.string(),
+  z.strictObject({ value: z.json(), evidence: z.array(evidence) }),
+);
+const records = z.union([
+  fields,
+  z.array(z.strictObject({ key: z.string(), value: fields })).min(1),
+]);
+const isRecords = (value: unknown) => records.safeParse(value).success;
 
 async function snapshot(
   { storage }: Server,
@@ -86,6 +104,10 @@ async function snapshot(
     grants: run.grants.map((g) => g.id),
     state: run.status === "queued" ? "running" : run.status,
     trace: await storage.trace(run.id),
+    // Only a person's own data. Built-in values have their own views.
+    data: (await storage.outcomes(run.id)).filter(({ value }) =>
+      isRecords(value),
+    ),
     holds: holds
       .filter((h) => !h.decision)
       .map(({ id, path, attempt, reason, choices, payload }) => ({
@@ -178,6 +200,8 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
                 !!process.env.COMPANIES_HOUSE_KEY),
         })),
         runs: await snapshots(server),
+        data: storage.allData(),
+        types: Object.keys(portTypes),
         testData: testData(),
       } satisfies Workspace;
     }
@@ -192,6 +216,11 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
         layoutRevision: 1,
       } satisfies SavedGraph;
     }
+    case "saveData":
+      return {
+        definition: c.definition,
+        revision: storage.saveData(c.definition, c.baseRevision),
+      } satisfies SavedData;
     case "propose": {
       if (!models.graphBuilderModel)
         throw new Refused(
@@ -199,6 +228,14 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
           422,
         );
       const library = await loadAll(server);
+      // Data Eve proposes is not saved until the operator applies it.
+      const withData = (drafts: readonly DataDefinition[]) =>
+        createOperationCatalog({
+          ...server.dependencies,
+          findData: (data, revision) =>
+            storage.data(data, revision) ??
+            (revision === 1 ? drafts.find((d) => d.id === data) : undefined),
+        });
       const result = await buildGraph(
         {
           goal: c.goal,
@@ -206,7 +243,9 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
           current: { revision: 0, definition: c.definition },
           library: library.filter((g) => g.definition.id !== c.definition.id),
           catalog,
-          validate: (graph, all) => checkGraph(graph, all, catalog),
+          data: storage.allData(),
+          validate: (graph, all, drafts) =>
+            checkGraph(graph, all, withData(drafts)),
           signal,
         },
         models.graphBuilderModel,
@@ -222,7 +261,7 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
         baseDigest: digest(c.definition),
         proposal,
         preview,
-        ports: check(server, preview, [
+        ports: check({ catalog: withData(proposal.data) }, preview, [
           ...library,
           ...proposal.subgraphs.map((definition) => ({
             revision: 1,

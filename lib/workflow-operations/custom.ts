@@ -17,7 +17,7 @@ const facts = (company: Company, status: string) =>
     .map(({ kind, value }) => ({ kind, value }));
 
 // Only checked facts reach the code, as they do for agents.
-const view = (company: Company) => ({
+export const view = (company: Company) => ({
   name: company.row.company_name ?? "",
   number: company.row.registration_number ?? "",
   status: company.row.status ?? "",
@@ -35,15 +35,15 @@ const view = (company: Company) => ({
 
 const custom = defineOperation({
   id: "custom-function",
-  title: "Function",
+  title: "Company filter",
   description:
-    "Run your own JavaScript once for each company. Select this card and tell Eve what it should do, or write the code. `company` has name, number, status, region, industries (SIC codes), facts and contradicted (each with kind and value), and decisions (choice and reason by name). Return { keep: true, false or null, reason }. null holds a company without enough evidence. The code has no network, files, clock or randomness, and no other company data, such as age or size.",
+    "Keep, exclude or hold companies with your own JavaScript, run once for each company. Select this card and tell Eve what it should do, or write the code. `company` has name, number, status, region, industries (SIC codes), facts and contradicted (each with kind and value), and decisions (choice and reason by name). Return { keep: true, false or null, reason }. null holds a company without enough evidence. The code has no network, files, clock or randomness, and no other company data, such as age or size.",
   config: z.strictObject({
     name: z.string().trim().min(1).max(80),
     code: z.string().trim().min(1).max(8000),
   }),
   defaultConfig: {
-    name: "Function",
+    name: "Company filter",
     code: 'return { keep: true, reason: "No rule yet" };',
   },
   inputs: { cohort: { type: "cohort" } },

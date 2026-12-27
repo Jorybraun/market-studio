@@ -106,7 +106,7 @@ async function outbound(
   const client = new Client({ name: "test", version: "1" });
   const [near, far] = InMemoryTransport.createLinkedPair();
   await createMcpServer(
-    { storage, workflow, catalog, models: { missing: [] } },
+    { storage, workflow, catalog, dependencies: {}, models: { missing: [] } },
     new AbortController().signal,
   ).connect(far);
   await client.connect(near);
@@ -156,6 +156,40 @@ test("only a qualified company's approved draft is handed off", async () => {
     status: "complete",
     outputs: { report: { counts: { rejected: 1 } } },
   });
+});
+
+test("an agent cannot supply an approved packet or draft over MCP", async () => {
+  const run = await outbound();
+  await expect(
+    run.call("start_run", {
+      graph: "outbound",
+      revision: 1,
+      requestId: crypto.randomUUID(),
+      inputs: { packet: {} },
+    }),
+  ).rejects.toThrow('cannot supply the input "packet"');
+  // A list of lists of the agent's own data gets past that check.
+  const type = "Item<Item<data:lead@1>[]>[]";
+  await run.session.workflow.save(
+    {
+      schemaVersion: 1,
+      id: "batches",
+      name: "Batches",
+      inputs: { batches: { type, required: true } },
+      outputs: {},
+      nodes: [],
+      edges: [],
+    },
+    0,
+  );
+  await expect(
+    run.call("start_run", {
+      graph: "batches",
+      revision: 1,
+      requestId: crypto.randomUUID(),
+      inputs: { batches: [] },
+    }),
+  ).rejects.toThrow("add at least one node");
 });
 
 test("one agent claims a draft and only that claim can report it", async () => {

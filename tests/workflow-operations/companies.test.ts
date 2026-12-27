@@ -83,7 +83,9 @@ it("describes every operation as serializable data", () => {
       ...Object.values(operation.ports.outputs),
     ])
       expect(types).toHaveProperty([port.type]);
-    expect(Object.keys(operation.ports.outputs).length).toBeGreaterThan(0);
+    // A new function has no output until someone picks its data.
+    if (operation.id !== "function")
+      expect(Object.keys(operation.ports.outputs).length).toBeGreaterThan(0);
     expect(operation.policy.retry.reason).toBeTruthy();
     expect(operation.effect === "pure").toBe(!operation.grants.length);
   }

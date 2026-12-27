@@ -4,7 +4,11 @@ const limits = { runMs: 250, memoryBytes: 16_000_000, stackBytes: 512_000 };
 
 // Runs operator code in a separate JavaScript engine. It has no network, files,
 // environment or modules. A fixed clock and no randomness keep replays identical.
-export async function sandbox(code: string, asOf: string) {
+export async function sandbox(
+  code: string,
+  asOf: string,
+  parameter = "company",
+) {
   const engine = await getQuickJS();
   return (input: unknown): unknown => {
     const runtime = engine.newRuntime();
@@ -31,7 +35,7 @@ export async function sandbox(code: string, asOf: string) {
         globalThis.Date = FixedDate;
         delete Math.random;
         const input = JSON.parse(${JSON.stringify(JSON.stringify(input))});
-        const run = new Function("company", ${JSON.stringify(code)});
+        const run = new Function(${JSON.stringify(parameter)}, ${JSON.stringify(code)});
         const result = run(input);
         return JSON.stringify(result === undefined ? null : result);
       })()`;

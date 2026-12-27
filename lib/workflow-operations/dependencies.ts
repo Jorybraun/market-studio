@@ -5,10 +5,13 @@ import type { Ingest } from "../ingest/store";
 import type { ResearchModel } from "../research";
 import type { lookupCompany, search } from "../source";
 import type { DecisionModel } from "./agents";
+import type { FindData } from "./types";
 
 // The server supplies these. A missing dependency stops its operation with an
 // explicit error and never falls back to sample data.
 export type OperationDependencies = {
+  // Saved data types, by ID and revision.
+  findData?: FindData;
   // Companies House advanced search from lib/source.
   searchRegister?: typeof search;
   lookupCompany?: typeof lookupCompany;

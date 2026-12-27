@@ -18,6 +18,9 @@ function describe({ proposal, preview }: Proposal) {
     proposal.subgraphs.length
       ? "Creates graph " + proposal.subgraphs.map((g) => g.name).join(", ")
       : "",
+    proposal.data.length
+      ? "Creates data " + proposal.data.map((d) => d.name).join(", ")
+      : "",
     `${plural(count("connect"), "connection")} added, ${count("disconnect")} removed`,
     count("setPorts")
       ? "Returns " + Object.keys(preview.outputs).join(", ")

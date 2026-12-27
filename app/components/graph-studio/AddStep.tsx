@@ -7,6 +7,7 @@ import type {
 } from "../../../lib/workflow/contract";
 import {
   contains,
+  isFunction,
   type CatalogEntry,
   type SavedGraph,
   type Workspace,
@@ -14,11 +15,23 @@ import {
 
 export type Container = Exclude<GraphNode["kind"], "operation">;
 
-const fits = (g: GraphDefinition): Container[] => [
-  "subgraph",
-  ...(g.inputs.state ? (["loop"] as const) : []),
-  ...(g.inputs.item && g.outputs.result ? (["foreach"] as const) : []),
-];
+// The same rules the server applies to a loop or foreach body.
+export function fits({ inputs, outputs }: GraphDefinition): Container[] {
+  const { continue: next, complete, result } = outputs;
+  const routes = Object.keys(outputs).length;
+  const loop =
+    inputs.state &&
+    next?.type === inputs.state.type &&
+    !next.required &&
+    complete?.required === false &&
+    routes === 2;
+  const foreach = inputs.item && !inputs.items && result && routes === 1;
+  return [
+    "subgraph",
+    ...(loop ? (["loop"] as const) : []),
+    ...(foreach ? (["foreach"] as const) : []),
+  ];
+}
 const uses: Record<Container, string> = {
   subgraph: "Run once",
   loop: "Repeat",
@@ -54,14 +67,7 @@ export function AddStep({
       matches(d.name),
   );
   const functions = graphs.filter(({ definition: d }) => {
-    const [node] = d.nodes;
-    return (
-      d.nodes.length === 1 &&
-      node.kind === "operation" &&
-      node.operation === "custom-function" &&
-      d.inputs.cohort?.type === "cohort" &&
-      d.outputs.cohort?.type === "cohort"
-    );
+    return d.nodes.length === 1 && isFunction(d.nodes[0]);
   });
   const flows = graphs.filter((g) => !functions.includes(g));
   if (!open)
@@ -131,6 +137,17 @@ export function AddStep({
           >
             Add function
           </button>
+          {fits(g.definition)
+            .filter((kind) => kind !== "subgraph")
+            .map((kind) => (
+              <button
+                key={kind}
+                aria-label={`${uses[kind]}: ${g.definition.name}`}
+                onClick={() => pick(() => addGraph(g, kind))}
+              >
+                {uses[kind]}
+              </button>
+            ))}
         </div>
       ))}
       {flows.length > 0 && <h4>Your graphs</h4>}

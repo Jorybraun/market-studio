@@ -1,7 +1,16 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { Workspace } from "../../app/components/graph-studio/model";
-import { graphDefinition, graphLayout, id, type Hold } from "../workflow";
+import {
+  baseType,
+  dataDefinition,
+  dataRef,
+  dataType,
+  graphDefinition,
+  graphLayout,
+  id,
+  type Hold,
+} from "../workflow";
 import { grantLimits, handle, type Server } from "../workflow-api";
 import { testData } from "../workflow-server";
 import { guide, guideVersion } from "./guide";
@@ -117,6 +126,30 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
     },
   );
   mcp.registerTool(
+    "list_data",
+    {
+      description:
+        'List the data types people and agents have defined, with every revision. Use one as "data:<id>@<revision>".',
+      annotations: reads,
+    },
+    async () => text(storage.allData()),
+  );
+  mcp.registerTool(
+    "save_data",
+    {
+      description:
+        "Save a data type. Give the revision you started from, or 0 for a new one. Graphs keep the revision they name.",
+      inputSchema: {
+        definition: dataDefinition,
+        baseRevision: z.int().nonnegative(),
+      },
+    },
+    async ({ definition, baseRevision }) => {
+      const revision = storage.saveData(definition, baseRevision);
+      return text({ revision, type: dataType(definition.id, revision) });
+    },
+  );
+  mcp.registerTool(
     "list_graphs",
     { description: "List saved graphs.", annotations: reads },
     async () => text(await storage.graphs()),
@@ -179,10 +212,14 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
         revision: z.int().positive(),
         requestId: z.uuid(),
         event: z.string().trim().min(1).max(80).default("Agent request"),
+        inputs: z
+          .record(z.string(), z.json())
+          .default({})
+          .describe("The graph's market or own-data inputs, by name."),
         grants: z.array(z.string()).max(20).default([]),
       },
     },
-    async ({ graph, revision, requestId, event, grants }) => {
+    async ({ graph, revision, requestId, event, inputs, grants }) => {
       const allowed = allowedGrants();
       const refused = grants.find((grant) => !allowed.includes(grant));
       if (refused)
@@ -191,11 +228,20 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
             refused +
             ". Ask them to start this run in the app.",
         );
+      const definition = await storage.graph({ graph, revision });
+      // Built-in values record approvals and checked facts. An agent cannot
+      // supply those, only the market to search and its own data.
+      for (const name of Object.keys(inputs)) {
+        let type = definition?.inputs[name]?.type ?? "";
+        while (type !== baseType(type)) type = baseType(type);
+        if (type !== "market" && !dataRef(type))
+          throw Error(`Agents cannot supply the input "${name}"`);
+      }
       const run = await server.workflow.start({
         graph,
         revision,
         event: { id: "mcp-" + requestId, type: event },
-        inputs: {},
+        inputs,
         grants: grants.map((grant) => ({
           id: grant,
           budgetMicros: grantLimits[grant].budgetMicros,

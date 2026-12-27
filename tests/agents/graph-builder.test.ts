@@ -64,6 +64,7 @@ const request = (more: Partial<BuildRequest> = {}): BuildRequest => ({
   goal: "Find dental clinics",
   current: { revision: 4, definition: empty },
   library: [],
+  data: [],
   catalog: new Map([[operationKey(define.id, 1), define]]),
   validate: (g) => (g.edges.length ? [] : ["Output market is not connected"]),
   signal: new AbortController().signal,

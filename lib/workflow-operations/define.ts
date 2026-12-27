@@ -5,7 +5,8 @@ import type {
   Operation,
   OperationContext,
 } from "../workflow/contract";
-import { portTypes, type PortType, type PortValue } from "./values";
+import { typeSchema, type FindData } from "./types";
+import type { PortType, PortValue } from "./values";
 
 export type OperationPolicy = {
   // Who decides the result. An agent's output is always a proposal.
@@ -88,7 +89,7 @@ export function defineOperation<
   C extends z.ZodType,
   const I extends Inputs,
   const O extends Outputs,
->(spec: OperationSpec<C, I, O>): CatalogOperation {
+>(spec: OperationSpec<C, I, O>, find?: FindData): CatalogOperation {
   const { id, title, description, config, effect } = spec;
   const parse = (value: unknown) =>
     check(config, value, "configuration") as z.output<C>;
@@ -141,7 +142,7 @@ export function defineOperation<
         const value = call.inputs[name];
         if (value !== undefined)
           inputs[name] = check<unknown>(
-            portTypes[type],
+            typeSchema(type, find),
             value,
             "input " + name,
           );
@@ -163,7 +164,11 @@ export function defineOperation<
       if (!Object.hasOwn(ports.outputs, port))
         throw Error("Undeclared output: " + port);
       const value = toJson(result.value);
-      check<unknown>(portTypes[ports.outputs[port]], value, "output " + port);
+      check<unknown>(
+        typeSchema(ports.outputs[port], find),
+        value,
+        "output " + port,
+      );
       return { type: "emit", port, value, summary: result.summary };
     },
   };

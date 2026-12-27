@@ -7,7 +7,7 @@ const title = z.string().trim().min(1).max(120);
 
 // Edges are valid only between ports with the same type name.
 export const port = z.strictObject({
-  type: z.string().min(1).max(80),
+  type: z.string().min(1).max(200),
   required: z.boolean().default(true),
 });
 const ports = z.record(portName, port);

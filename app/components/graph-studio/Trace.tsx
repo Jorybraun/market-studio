@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { z } from "zod";
 import type { GraphDefinition } from "../../../lib/workflow/contract";
+import { evidence } from "../../../lib/workflow/data";
 import { Status } from "./GraphCanvas";
 import {
   graphKey,
@@ -198,6 +199,56 @@ function Decision({
   );
 }
 
+type Value = z.infer<typeof cited>;
+const cited = z.object({ value: z.json(), evidence: z.array(evidence) });
+const record = z.record(z.string(), cited);
+const rows = z.array(z.object({ key: z.string(), value: record }));
+
+function Data({ value }: { value: unknown }) {
+  const many = rows.safeParse(value);
+  const one = record.safeParse(value);
+  const list = many.success
+    ? many.data
+    : one.success
+      ? [{ key: "", value: one.data }]
+      : [];
+  const text = (v: Value["value"]) =>
+    v === null ? "Unknown" : Array.isArray(v) ? v.join(", ") : String(v);
+  return (
+    <ul className="gs-items">
+      {list.slice(0, 50).map((row) => (
+        <li key={row.key}>
+          <div>
+            {row.key && <strong>{row.key}</strong>}
+            {Object.entries(row.value).map(([name, field]) => (
+              <div key={name}>
+                {words(name)}: {text(field.value)}
+                {field.value !== null && !field.evidence.length && (
+                  <small> (no source)</small>
+                )}
+                {field.evidence.map((e, i) => (
+                  <p key={i}>
+                    <q>{e.quote}</q>{" "}
+                    {e.url && /^https?:/.test(e.url) ? (
+                      <a href={e.url} target="_blank" rel="noreferrer">
+                        {e.source}
+                      </a>
+                    ) : (
+                      e.source
+                    )}
+                    , {e.observedAt.slice(0, 10)}
+                  </p>
+                ))}
+              </div>
+            ))}
+          </div>
+        </li>
+      ))}
+      {list.length > 50 && <li>First 50 of {list.length}</li>}
+    </ul>
+  );
+}
+
 export function Trace({
   run,
   revisions,
@@ -263,6 +314,18 @@ export function Trace({
           </ul>
         </section>
       )}
+      {run.data
+        .filter((d) => startsWith(d.path, at))
+        .slice(-10)
+        .map((d) => (
+          <section key={d.path.join("/")} aria-label={`Data: ${words(d.port)}`}>
+            <h4>
+              {title(d.path) || pathTitles(d.path, root, revisions).at(-1)},{" "}
+              {words(d.port)}
+            </h4>
+            <Data value={d.value} />
+          </section>
+        ))}
       <h4>Events</h4>
       {!visible.length && <p className="gs-note">Not started.</p>}
       {events.length > visible.length && (

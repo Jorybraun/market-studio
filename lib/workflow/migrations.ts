@@ -31,6 +31,9 @@ create index workflow_timers_due on workflow_timers(due);`,
   `create table workflow_builder_calls(id integer primary key,version text not null,model text not null,reserved integer not null,cost integer,receipt text,created text not null);
 ${immutable("workflow_builder_calls", "delete")}
 ${immutable("workflow_builder_calls", "update", "when old.receipt is not null")}`,
+  `create table workflow_data(data text not null,revision integer not null,digest text not null,definition text not null,created text not null,primary key(data,revision));
+${immutable("workflow_data", "update")}
+${immutable("workflow_data", "delete")}`,
 ];
 
 export function migrate(store: Store) {

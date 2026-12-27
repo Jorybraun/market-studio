@@ -7,6 +7,7 @@ import type {
   GraphLayout,
   GraphNode,
 } from "../../../lib/workflow/contract";
+import type { DataDefinition, SavedData } from "../../../lib/workflow/data";
 import { AddStep, type Container } from "./AddStep";
 import { errorText, send } from "./client";
 import { Config } from "./Config";
@@ -491,25 +492,33 @@ export function GraphStudio() {
   const extractFunction = async (node: GraphNode & { kind: "operation" }) => {
     const id = "function-" + crypto.randomUUID().slice(0, 8);
     const bodyNode = { ...node, id: "function" };
+    const ports = workspace.ports[nodeKey(node)];
+    if (!ports || !Object.keys(ports.outputs).length)
+      return setNotice({ text: "Give this function an output first." });
+    const routes = Object.entries(ports.outputs);
     const body: GraphDefinition = {
       schemaVersion: 1,
       id,
       name: node.title,
-      inputs: { cohort: { type: "cohort", required: true } },
-      outputs: { cohort: { type: "cohort", required: true } },
+      inputs: ports.inputs,
+      // Each run uses one output, so several are optional.
+      outputs: Object.fromEntries(
+        routes.map(([name, port]) => [
+          name,
+          { ...port, required: routes.length === 1 },
+        ]),
+      ),
       nodes: [bodyNode],
       edges: [
-        {
-          id: "wire-1",
-          from: { node: "input", port: "cohort" },
-          to: { node: "function", port: "cohort" },
-        },
-        {
-          id: "wire-2",
-          from: { node: "function", port: "cohort" },
-          to: { node: "output", port: "cohort" },
-        },
-      ],
+        ...Object.keys(ports.inputs).map((port) => ({
+          from: { node: "input", port },
+          to: { node: "function", port },
+        })),
+        ...routes.map(([port]) => ({
+          from: { node: "function", port },
+          to: { node: "output", port },
+        })),
+      ].map((edge, i) => ({ id: "wire-" + (i + 1), ...edge })),
     };
     try {
       const saved = await store({
@@ -538,6 +547,34 @@ export function GraphStudio() {
       });
     } catch (error) {
       fail(error);
+    }
+  };
+
+  const saveData = async (definition: DataDefinition, baseRevision: number) => {
+    try {
+      const saved = await send<SavedData>({
+        op: "saveData",
+        definition,
+        baseRevision,
+      });
+      setWorkspace(
+        (w) =>
+          w && {
+            ...w,
+            data: [
+              ...w.data.filter(
+                (d) =>
+                  d.definition.id !== saved.definition.id ||
+                  d.revision !== saved.revision,
+              ),
+              saved,
+            ],
+          },
+      );
+      return true;
+    } catch (error) {
+      fail(error);
+      return false;
     }
   };
 
@@ -617,6 +654,8 @@ export function GraphStudio() {
       return;
     }
     try {
+      for (const d of proposal.proposal.data)
+        if (!(await saveData(d, 0))) return;
       for (const g of proposal.proposal.subgraphs)
         await store({ definition: g, layout: place(g, {}) });
       commit({
@@ -978,6 +1017,7 @@ export function GraphStudio() {
                 onOpen={openNode}
                 onSelect={setSelected}
                 onExtractFunction={extractFunction}
+                onSaveData={saveData}
               />
             ) : run && run.graph === root ? (
               viewing ? (
