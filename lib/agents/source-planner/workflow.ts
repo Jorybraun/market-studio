@@ -593,7 +593,7 @@ const marketTurn = turnSchema.extend({
     .nullable(),
 });
 export const conversationRequest = z.strictObject({
-  preset: z.enum(["pipey", "advisory"]).optional(),
+  preset: plan.shape.brief.shape.starter,
   message: z.string().trim().min(1).max(500),
   history: z.array(chatMessage).max(12),
   model: z.string().trim().min(1).max(120).optional(),
@@ -607,6 +607,7 @@ const conversationPrompt = [
   "Discuss the specific buyer, workflow, pain hypothesis, competing explanation, decision role, timing, offer and channel. Never invent TAM, outcomes, buying intent, facts, sources or completed work. If the goal is unclear ask one useful question. For advice or questions return draft:null and actions:[] unless asked to edit or show a card.",
   "Start from the prompt and any reviewed seller description. When the user describes an offer or asks who to sell to, draft immediately, without an interview. Ask one question only when a missing choice would materially change research. A request to read a website needs its public address and app approval, never pretend to have read it.",
   "In draft.thesis propose a narrow segment, alternative segment and rationale explaining the tradeoff. icp is a falsifiable company eligibility rule, buyer the role owning the work, approver the separate commercial authority to verify. trigger is a new or changed dated event, not stored state. Give a freshness window, exclusions and a hold for missing or conflicting proof. Keep assumptions explicit and use Unknown where warranted. Derive queries and contrary phrases from this thesis. In reply explain why this segment and what would change your mind.",
+  "A starter is an unverified example, not evidence. When selected, draft a tailored hypothesis and searches now. Retain the constraints, make the tradeoff explicit, and name a specific disconfirming observation. Never infer a commercial mandate from a job post.",
   "For an existing thesis use action thesis with target equal to one thesis field name and values containing its new text. Update affected queries and evidence tests together for a changed segment. Preserve unrelated human edits. The buyer and signal cards can also be opened on a canvas with a thesis.",
   "Only for a new research request on a fresh canvas return a draft with a standalone goal incorporating prior answers. Keep URLs out of the draft; for URLs supplied in the latest request use add website and websites actions. Choose a buyer page type for source, primary query, two to four short supporting clues, one distinct competing alternative for against, counterQuery and a falsifiable check. Keep the seller out of queries.",
   "Otherwise draft MUST be null. Edit only what the user requests, using actions in order. target is a card ID. add takes search, website, source-planner, identity, enrichment, qualification or outcome. New sources use first free ID search1, website1 etc. remove takes an existing source or specialist. open takes any existing card, market, criteria, packet, review or test. Use [] for those actions.",
@@ -788,10 +789,12 @@ export async function converse(
     );
   if (input.interview && !fresh)
     throw Error("An interview cannot replace an existing workflow.");
-  if (input.preset) {
-    if (!fresh || input.interview)
-      throw Error("Start a new workflow before choosing a market.");
-    const { goal, thesis, proposal } = marketPreset(input.preset);
+  if (input.preset && (!fresh || input.interview))
+    throw Error("Start a new workflow before choosing a market.");
+  const configured = generate ? undefined : provider(model);
+  const starter = input.preset && marketPreset(input.preset);
+  if (starter && !configured && !generate) {
+    const { goal, thesis, proposal } = starter;
     const draft = await buildWorkflow(
       goal,
       async () => proposal,
@@ -799,6 +802,7 @@ export async function converse(
       model,
     );
     draft.brief.thesis = marketThesis.parse(thesis);
+    draft.brief.starter = input.preset;
     validateWorkflow(draft);
     return {
       draft,
@@ -813,12 +817,12 @@ export async function converse(
     };
   }
   const context = JSON.stringify({
+    starter,
     history,
     canvas: JSON.parse(canvas),
     fresh,
     message,
   });
-  const configured = generate ? undefined : provider(model);
   if (!configured && !generate) {
     if (input.interview)
       return localInterview(
@@ -891,6 +895,8 @@ export async function converse(
         if (!message.split(/\s+/).includes(url))
           throw Error("Include each public website address in your message.");
       }
+  if (starter && !draft)
+    throw Error("Eve did not draft this market. Retry or describe your offer.");
   if (!draft) return { reply, actions };
   if (!fresh)
     throw Error(
@@ -917,5 +923,6 @@ export async function converse(
     resultPlan.brief.plannerModel = configured.model;
   }
   if (thesis) resultPlan.brief.thesis = thesis;
+  if (input.preset) resultPlan.brief.starter = input.preset;
   return { reply, actions, draft: resultPlan };
 }

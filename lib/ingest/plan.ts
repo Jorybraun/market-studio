@@ -204,6 +204,7 @@ export const plan = z.strictObject({
   name,
   brief: z.strictObject({
     thesis: marketThesis.optional(),
+    starter: z.enum(["pipey", "advisory"]).optional(),
     question: z
       .string()
       .trim()

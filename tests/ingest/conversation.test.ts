@@ -1,4 +1,5 @@
 import { it, expect, vi } from "vitest";
+import { marketPreset } from "../../lib/agents/source-planner/markets";
 import {
   converse,
   validateWorkflow,
@@ -443,6 +444,62 @@ it("rejects premature drafts, multiple questions and canvas edits during the int
     /cannot replace/,
   );
 });
+
+it.each([undefined, "pipey" as const])(
+  "routes a fresh prompt with starter %s through the configured planner without fallback",
+  async (preset) => {
+    vi.stubEnv("STUDIO_AGENT_BASE_URL", "https://planner.example/v1");
+    vi.stubEnv("STUDIO_AGENT_API_KEY", "fixture");
+    vi.stubEnv("STUDIO_AGENT_MODEL", "fictional");
+    const { goal, thesis, proposal } = marketPreset("pipey");
+    const buyer = "UK customer platform lead";
+    const response = {
+      reply: "Check launch responsibility before accepting a title.",
+      actions: [],
+      draft: { ...proposal, goal, thesis: { ...thesis, buyer } },
+    };
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(
+        Response.json({
+          choices: [{ message: { content: JSON.stringify(response) } }],
+        }),
+      );
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      const input = {
+        ...request,
+        message:
+          "Which London teams need engineers who ship customer integrations?",
+        preset,
+        company: preset
+          ? undefined
+          : "We recruit engineers to deliver customer integrations.",
+      };
+      await expect(converse(input)).rejects.toThrow(/could not finish/);
+      const { draft } = await converse(input);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      const body = JSON.parse(String(fetcher.mock.calls[1][1]?.body));
+      const user = JSON.parse(body.messages[1].content);
+      expect(user.seller).toEqual(input.company);
+      expect(JSON.parse(user.goal).starter).toEqual(
+        preset && marketPreset(preset),
+      );
+      expect(body.messages[0].content).toContain("without an interview");
+      expect(draft?.brief).toMatchObject({
+        planner: "managed-agent-v1",
+        plannerModel: "fictional",
+        thesis: { buyer },
+      });
+      expect(draft?.brief.starter).toBe(preset);
+      expect(draft?.limits.paidCalls).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  },
+);
 
 it("carries interview context into a managed planner, surfaces failure, and validates a stubbed signal on retry", async () => {
   vi.stubEnv("STUDIO_AGENT_BASE_URL", "https://planner.example/v1");

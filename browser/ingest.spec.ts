@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { marketPreset } from "../lib/agents/source-planner/markets";
 import { open } from "../lib/ingest/collect";
 import {
   defaultGtmStages,
@@ -1138,11 +1139,15 @@ test("one market choice connects buyer, trigger, holds and editable searches wit
     path: info.outputPath("signal-mobile.png"),
     fullPage: true,
   });
-  await card("search1").click();
+  await page
+    .locator(".ordered button")
+    .filter({ hasText: "Web search" })
+    .click();
   const searches = (await page.getByLabel(/Search queries/).inputValue()).split(
     "\n",
   );
   expect(new Set(searches).size).toBeGreaterThanOrEqual(2);
+  await page.setViewportSize({ width: 1360, height: 864 });
   await card("buyer").click();
   await expect(page.getByLabel("Work owner")).toHaveValue(
     "Customer platform manager",
@@ -1159,11 +1164,15 @@ test("one market choice connects buyer, trigger, holds and editable searches wit
   expect(requests.filter((op) => op !== "index")).toEqual(["converse", "save"]);
 });
 
-test("a model can revise the buyer without losing manual edits and Undo restores the exact prior card", async ({
+test("a simulated model drafts from one prompt, revises the buyer and preserves manual edits on Undo", async ({
   page,
-}) => {
+}, info) => {
+  const prompt =
+    "Find UK advisers whose analysts build acquisition target lists.";
+  const operations: string[] = [];
   await page.route("**/api/ingest", async (route) => {
     const req = route.request().postDataJSON();
+    operations.push(req.op);
     if (req.op === "index")
       return route.fulfill({
         json: {
@@ -1174,7 +1183,33 @@ test("a model can revise the buyer without losing manual edits and Undo restores
         },
       });
     if (req.op !== "converse") return route.abort();
-    if (req.preset === "advisory") return route.continue();
+    if (req.fresh) {
+      expect(req.interview).toBe(false);
+      expect(req.message).toBe(prompt);
+      expect(req.preset).toBeUndefined();
+      const { thesis, proposal } = marketPreset("advisory");
+      const draft = initialPlan();
+      draft.name = proposal.name;
+      draft.stages = defaultGtmStages();
+      draft.brief = {
+        question: prompt,
+        thesis,
+        geography: "GB",
+        against: [proposal.against],
+        clues: proposal.clues,
+        reviewQuestion: proposal.check,
+        planner: "managed-agent-v1",
+        plannerModel: "fixture",
+      };
+      const search = newSource("search", []);
+      if (search.kind !== "search") throw Error("Search required");
+      draft.sources = [
+        { ...search, queries: [proposal.query, proposal.counterQuery] },
+      ];
+      return route.fulfill({
+        json: { draft, reply: thesis.rationale, actions: [] },
+      });
+    }
     const context = JSON.parse(req.canvas);
     expect(context.brief.thesis.icp).toBe("Fictional advisory partnerships");
     expect(context.selection).toBe("buyer");
@@ -1188,7 +1223,12 @@ test("a model can revise the buyer without losing manual edits and Undo restores
     });
   });
   await page.goto("/ingest?new");
-  await button(page, "UK buy-side advisory").click();
+  await page.locator("#goal").fill(prompt);
+  await page.locator("#goal").press("Enter");
+  await expect(page.locator(".planner-status")).toContainText(
+    "Managed agent · fixture",
+  );
+  await expect(page.getByLabel("First segment")).toHaveValue(/UK buy-side/);
   const buyer = page.locator('.react-flow__node[data-id="buyer"]');
   await buyer.click();
   const owner = page.getByLabel("Work owner");
@@ -1199,9 +1239,11 @@ test("a model can revise the buyer without losing manual edits and Undo restores
   await page.locator("#goal").press("Enter");
   await expect(owner).toHaveValue("Head of sourcing");
   await expect(icp).toHaveValue("Fictional advisory partnerships");
+  await page.screenshot({ path: info.outputPath("simulated-buyer-edit.png") });
   await button(page, "Undo").click();
   await expect(owner).toHaveValue(before);
   await expect(icp).toHaveValue("Fictional advisory partnerships");
+  expect(operations).toEqual(["index", "converse", "converse"]);
 });
 
 test("a saved offer starts the local interview at the work question", async ({

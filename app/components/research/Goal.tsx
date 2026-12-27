@@ -427,7 +427,9 @@ export function Goal({
                     <p>Using your saved company description.</p>
                   )}
                   <small>
-                    Or open an editable starting point. No searches run.
+                    {model
+                      ? "Or ask the selected model to draft from an example instead of your profile."
+                      : "Or try an editable example. No model or searches."}
                   </small>
                   <div className="line wrap">
                     <button
@@ -440,7 +442,7 @@ export function Goal({
                         )
                       }
                     >
-                      PIPEY · London hiring
+                      {model && "Ask Eve: "}PIPEY · London hiring
                     </button>
                     <button
                       disabled={locked || !!value.trim()}
@@ -452,7 +454,7 @@ export function Goal({
                         )
                       }
                     >
-                      UK buy-side advisory
+                      {model && "Ask Eve: "}UK buy-side advisory
                     </button>
                   </div>
                 </MessageContent>
