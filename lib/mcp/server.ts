@@ -2,7 +2,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { Workspace } from "../../app/components/graph-studio/model";
 import {
+  baseType,
   dataDefinition,
+  dataRef,
   dataType,
   graphDefinition,
   graphLayout,
@@ -213,7 +215,7 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
         inputs: z
           .record(z.string(), z.json())
           .default({})
-          .describe("The graph's inputs by name."),
+          .describe("The graph's market or own-data inputs, by name."),
         grants: z.array(z.string()).max(20).default([]),
       },
     },
@@ -226,6 +228,14 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
             refused +
             ". Ask them to start this run in the app.",
         );
+      const definition = await storage.graph({ graph, revision });
+      // Built-in values record approvals and checked facts. An agent cannot
+      // supply those, only the market to search and its own data.
+      for (const name of Object.keys(inputs)) {
+        const type = baseType(definition?.inputs[name]?.type ?? "");
+        if (type !== "market" && !dataRef(type))
+          throw Error(`Agents cannot supply the input "${name}"`);
+      }
       const run = await server.workflow.start({
         graph,
         revision,

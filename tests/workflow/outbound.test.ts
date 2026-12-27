@@ -158,6 +158,18 @@ test("only a qualified company's approved draft is handed off", async () => {
   });
 });
 
+test("an agent cannot supply an approved packet or draft over MCP", async () => {
+  const run = await outbound();
+  await expect(
+    run.call("start_run", {
+      graph: "outbound",
+      revision: 1,
+      requestId: crypto.randomUUID(),
+      inputs: { packet: {} },
+    }),
+  ).rejects.toThrow('cannot supply the input "packet"');
+});
+
 test("one agent claims a draft and only that claim can report it", async () => {
   const run = await outbound();
   await run.answer("approved");

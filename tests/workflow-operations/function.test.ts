@@ -1,5 +1,12 @@
 import { expect, it } from "vitest";
-import { dataDefinition, type Json } from "../../lib/workflow";
+import { typeOptions } from "../../app/components/graph-studio/model";
+import {
+  dataDefinition,
+  dataType,
+  port,
+  resultsOf,
+  type Json,
+} from "../../lib/workflow";
 import { createOperationCatalog } from "../../lib/workflow-operations";
 import { harness } from "./harness";
 
@@ -97,6 +104,18 @@ it("refuses invented evidence, wrong fields and unlisted outputs", async () => {
   await expect(call(`return { output: "other", value: {} };`)).rejects.toThrow(
     "listed output",
   );
+});
+
+it("offers every saved revision and accepts the longest data name", () => {
+  const older = { revision: 1, definition: lead };
+  const options = typeOptions("outputs", {
+    data: [older, { revision: 2, definition: lead }],
+    types: [],
+  });
+  expect(options).toContain(one);
+  expect(options[0]).toBe("data:lead@2");
+  const longest = resultsOf(dataType("a".repeat(64), 100));
+  expect(port.safeParse({ type: longest }).success).toBe(true);
 });
 
 it("only returns a person's own data, which must be saved", async () => {

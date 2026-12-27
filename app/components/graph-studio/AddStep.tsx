@@ -125,6 +125,17 @@ export function AddStep({
           >
             Add function
           </button>
+          {fits(g.definition)
+            .filter((kind) => kind !== "subgraph")
+            .map((kind) => (
+              <button
+                key={kind}
+                aria-label={`${uses[kind]}: ${g.definition.name}`}
+                onClick={() => pick(() => addGraph(g, kind))}
+              >
+                {uses[kind]}
+              </button>
+            ))}
         </div>
       ))}
       {flows.length > 0 && <h4>Your graphs</h4>}

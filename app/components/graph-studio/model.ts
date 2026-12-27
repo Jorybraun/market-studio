@@ -197,9 +197,10 @@ export function typeOptions(
   side: "inputs" | "outputs",
   { data, types }: Pick<Workspace, "data" | "types">,
 ) {
-  const own = latestData(data).map((d) =>
-    dataType(d.definition.id, d.revision),
-  );
+  // Older revisions stay available, so a new step can join one that uses them.
+  const own = data
+    .toSorted((a, b) => b.revision - a.revision)
+    .map((d) => dataType(d.definition.id, d.revision));
   return side === "outputs"
     ? own.flatMap((t) => [t, listOf(t)])
     : [...own.flatMap((t) => [t, listOf(t), resultsOf(t)]), ...types];
