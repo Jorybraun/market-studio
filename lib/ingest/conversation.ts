@@ -60,7 +60,7 @@ export function asksForWebsite(message: string) {
   );
   return (
     !!command &&
-    /^(?:my|our|the) (?:(?!\b(?:on|through|via|from|for|of|at|in|by|to|with|using|and|or)\b)[a-z'-]+ ){0,3}(?:website|site|web ?page)(?:,? please)?[?!.]*$/.test(
+    /^(?:my|our|the) (?:(?:new|current|existing|updated|redesigned|official|main|public|business|company(?:['’]s)?|corporate|marketing|personal) )*(?:website|site|web ?page)(?:,? please)?[?!.]*$/.test(
       command[1],
     )
   );
