@@ -188,7 +188,16 @@ export class SignalWatch {
     const run = this.ingest.run(page.run);
     if (["running", "stepping", "paused"].includes(run.status))
       return { hold: "Check again after the source run finishes." };
-    const postings = employerResults(this.ingest, run.id).employers.filter(
+    // Two roles with the same title and employer can have different duties.
+    const postings = employerResults(
+      this.ingest,
+      run.id,
+      undefined,
+      undefined,
+      {
+        preserveDuplicates: true,
+      },
+    ).employers.filter(
       (row) => row.document === page.id && row.kind === "posting",
     );
     if (postings.length !== 1)

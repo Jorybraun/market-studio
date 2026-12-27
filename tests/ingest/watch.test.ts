@@ -112,9 +112,12 @@ it("holds a different URL, date or employer name and respects dismissal", () => 
   expect(watch.employer(exact.id).hold).toMatch(/closed/);
 });
 
-it("holds ambiguous roles on one page", () => {
+it.each([
+  ["FDE", "Solutions engineer"],
+  ["FDE", "FDE"],
+])("holds ambiguous roles on one page (%s, %s)", (first, second) => {
   vi.stubEnv("STUDIO_FIXTURE_ORIGIN", "http://127.0.0.1:4197");
-  savePosting(new Ingest(db), ["FDE", "Solutions engineer"]);
+  savePosting(new Ingest(db), [first, second]);
   feed(hiring);
   watch.command(grant);
   expect(watch.employer(watch.snapshot().signals[0].id).hold).toMatch(
