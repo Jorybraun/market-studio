@@ -2230,6 +2230,18 @@ function PageCitation({
   );
 }
 
+const passageLabels = {
+  mixed: "Both sides",
+  support: "Support only",
+  contrary: "Contrary only",
+  unknown: "No matches",
+};
+
+function passageGroup(firm: Firm) {
+  if (firm.support.length) return firm.against.length ? "mixed" : "support";
+  return firm.against.length ? "contrary" : "unknown";
+}
+
 function SavedEvidence({
   tab,
   setTab,
@@ -2251,6 +2263,10 @@ function SavedEvidence({
   const [baseline, setBaseline] = useState(limit > 1 ? 1 : 0);
   const [variant, setVariant] = useState(Math.min(2, limit));
   const [onlyChanges, setOnlyChanges] = useState(false);
+  const [reviewFilter, setReviewFilter] = useState("");
+  const [passageFilter, setPassageFilter] = useState("");
+  const [selected, setSelected] = useState<DocumentRow>();
+  const [reviewed, setReviewed] = useState<Set<string> | null>();
   const comparing = tab === "Compare rules";
   const comparison = comparing
     ? compareSiteRules(data.firms, clues, baseline, variant)
@@ -2259,9 +2275,15 @@ function SavedEvidence({
     ? comparison.rows.filter(
         ({ result }) => !onlyChanges || result.before !== result.after,
       )
-    : data.firms.map((firm) => ({ firm, result: undefined }));
-  const [selected, setSelected] = useState<DocumentRow>();
-  const [reviewed, setReviewed] = useState<Set<string> | null>();
+    : data.firms
+        .filter(
+          (firm) =>
+            (!passageFilter || passageGroup(firm) === passageFilter) &&
+            (!reviewFilter ||
+              !reviewed ||
+              reviewed.has(firm.site) === (reviewFilter === "saved")),
+        )
+        .map((firm) => ({ firm, result: undefined }));
   useEffect(() => {
     if (!data.firms.length) return;
     let cancelled = false;
@@ -2310,11 +2332,70 @@ function SavedEvidence({
         ))}
       </div>
       {tab === "Sites" && (
-        <p>
-          Open a research packet to check the evidence and save a review. A
-          website alone cannot confirm company identity or internal processes.
-          {reviewed === null && " Review status unavailable. Reload to retry."}
-        </p>
+        <section className="site-queue" aria-label="Review queue">
+          <div className="line wrap">
+            <h3>Review queue</h3>
+            <span className="push">
+              {reviewed
+                ? `${reviewed.size} of ${data.firms.length} reviewed`
+                : reviewed === null
+                  ? "Review status unavailable"
+                  : "Checking reviews…"}
+            </span>
+          </div>
+          <div className="line">
+            <label>
+              Review status
+              <select
+                value={reviewFilter}
+                disabled={!reviewed}
+                onChange={(e) => setReviewFilter(e.target.value)}
+              >
+                <option value="">All sites</option>
+                <option value="pending">Not reviewed</option>
+                <option value="saved">Review saved</option>
+              </select>
+            </label>
+            <label>
+              Matched passages
+              <select
+                value={passageFilter}
+                onChange={(e) => setPassageFilter(e.target.value)}
+              >
+                <option value="">All evidence</option>
+                {Object.entries(passageLabels).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <small>
+            {reviewed === null && "Reload to retry. "}
+            {passageFilter === "unknown"
+              ? "No clues matched the saved pages. The workflow is still unknown."
+              : "Passage matches don’t confirm company identity or how a team works."}
+          </small>
+          <div className="line wrap" role="status">
+            {(reviewFilter || passageFilter) && (
+              <>
+                {rows.length
+                  ? `Showing ${rows.length} of ${data.firms.length} sites`
+                  : "No sites match these filters."}
+                <button
+                  className="quiet push"
+                  onClick={() => {
+                    setReviewFilter("");
+                    setPassageFilter("");
+                  }}
+                >
+                  Clear filters
+                </button>
+              </>
+            )}
+          </div>
+        </section>
       )}
       {comparison && (
         <section
@@ -2390,6 +2471,13 @@ function SavedEvidence({
               >
                 <div className="line wrap">
                   <strong>{firm.site}</strong>
+                  {tab === "Sites" && (
+                    <span className="push">
+                      {passageLabels[passageGroup(firm)]}
+                    </span>
+                  )}
+                </div>
+                <div className="line wrap">
                   {reviewed && (
                     <span className="pill">
                       {reviewed.has(firm.site)

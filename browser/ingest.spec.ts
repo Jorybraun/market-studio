@@ -301,6 +301,16 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
       title: "Other",
       text: "Another team can build target lists.",
     },
+    {
+      url: "https://pine.example/tools",
+      title: "Tools",
+      text: "We offer automated deal sourcing.",
+    },
+    {
+      url: "https://spruce.example/about",
+      title: "About",
+      text: "Our office opened in Leeds in 2015.",
+    },
   ];
   const server = createServer(async (req, res) => {
     let body = "";
@@ -374,7 +384,7 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await expect(page.getByLabel("website1 coverage")).toContainText(
       "not allowed",
     );
-    await expect(page.getByLabel("search1 coverage")).toContainText("6 saved");
+    await expect(page.getByLabel("search1 coverage")).toContainText("10 saved");
     await expect(page.getByText(/3 of 3 sources incomplete/)).toBeVisible();
     const firm = page.getByRole("article", {
       name: "juniper.example",
@@ -401,10 +411,29 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
       );
     }
     await expect(firm).not.toContainText("Another team");
+    const queue = page.getByRole("region", { name: "Review queue" });
+    const reviews = queue.getByLabel("Review status");
+    const passages = queue.getByLabel("Matched passages");
+    const sites = page.locator(".saved-evidence article");
+    await expect(queue).toContainText("0 of 4 reviewed");
+    const captured = calls.slice();
+    await reviews.selectOption("pending");
+    for (const [group, site] of [
+      ["unknown", "spruce.example"],
+      ["contrary", "pine.example"],
+      ["support", "other.juniper.example"],
+      ["mixed", "juniper.example"],
+    ]) {
+      await passages.selectOption(group);
+      await expect(sites).toHaveCount(1);
+      await expect(sites).toHaveAttribute("aria-label", site);
+    }
+    await expect(firm).toContainText("We offer automated");
+    await expect(firm).toContainText("Our analysts");
+    await queue.scrollIntoViewIfNeeded();
     await page.screenshot({
       path: test.info().outputPath("fixture-evidence.png"),
     });
-    const captured = calls.slice();
     await page.locator('[data-id="search2"]').click();
     await expect(page.getByLabel("search2 coverage")).toContainText("HTTP 429");
     await expect(page.getByLabel("search1 coverage")).toHaveCount(0);
@@ -412,12 +441,13 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await expect(page.locator(".run-config")).toContainText("UK jobs");
     await expect(page.locator(".run-config")).toContainText("SavedPages/v1");
     await page.locator('[data-id="criteria"]').click();
-    await expect(button(page, "Compare rules · 2")).toHaveAttribute(
+    await expect(button(page, "Compare rules · 4")).toHaveAttribute(
       "aria-pressed",
       "true",
     );
     const rules = page.getByLabel("Compare site rules");
     await expect(rules).toContainText("2 → 1 sites");
+    await expect(rules).toContainText("Outside 2");
     await expect(rules).toContainText("Left 1");
     await expect(firm).toContainText("Left · 1 of 2");
     await expect(firm).toContainText("Not observed: team");
@@ -489,7 +519,21 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     );
     await page.keyboard.press("Escape");
     const before = calls.slice();
-    expect(before).toHaveLength(6);
+    expect(before).toHaveLength(8);
+    await page.route(
+      "**/research/saved/packet",
+      (route) =>
+        route.fulfill({
+          status: 503,
+          json: { error: "Unavailable" },
+        }),
+      { times: 1 },
+    );
+    await page.reload();
+    await expect(queue).toContainText("Review status unavailable");
+    await expect(reviews).toBeDisabled();
+    await expect(firm).not.toContainText("Not reviewed");
+    await expect(sites).toHaveCount(4);
     await page.reload();
     await expect(firm).toContainText("Our analysts");
     await expect(firm).toContainText("Not reviewed");
@@ -592,6 +636,25 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await page.getByRole("link", { name: /Search results/ }).click();
     await expect(firm).toContainText("Review saved");
     await expect(firm).toContainText("Our analysts");
+    await expect(queue).toContainText("1 of 4 reviewed");
+    await page.setViewportSize({ width: 375, height: 812 });
+    await reviews.selectOption("pending");
+    await expect(sites).toHaveCount(3);
+    await passages.selectOption("mixed");
+    await expect(queue).toContainText("No sites match these filters.");
+    await reviews.selectOption("saved");
+    await expect(sites).toHaveCount(1);
+    await expect(firm).toBeVisible();
+    await queue.scrollIntoViewIfNeeded();
+    await expect(reviews).toBeInViewport({ ratio: 1 });
+    await expect(passages).toBeInViewport({ ratio: 1 });
+    expect(await queue.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    await page.screenshot({ path: test.info().outputPath("queue-phone.png") });
+    await button(page, "Clear filters").click();
+    await expect(sites).toHaveCount(4);
+    await page.setViewportSize({ width: 1360, height: 864 });
     expect(calls).toEqual(before);
     failing = false;
     await button(page, "Retry search2").click();
@@ -628,7 +691,7 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await button(page, "Run").click();
     await details.click();
     const capped = page.getByLabel("search1 coverage");
-    await expect(capped).toContainText("6 saved");
+    await expect(capped).toContainText("10 saved");
     await expect(capped).toContainText("0 queued");
     await expect(capped).toContainText("partial");
     await expect(capped).toContainText("Query exhaustion unverified");
@@ -646,7 +709,7 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     );
     await findings.click();
     await expect(firm).toContainText("Our analysts");
-    expect(calls).toHaveLength(before.length + 5);
+    expect(calls).toHaveLength(before.length + 2 + documents.length);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
