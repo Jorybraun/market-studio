@@ -272,9 +272,11 @@ export async function suggestIndustries(
   return ideas;
 }
 
+const searchRequest = /^(?:find|research|identify|show me|which)\s+/i;
+
 function rules(goal: string) {
   const topic = goal
-    .replace(/^(?:find|research|identify|show me|which)\s+/i, "")
+    .replace(searchRequest, "")
     .replace(/[?.!]$/, "")
     .slice(0, 140);
   const [market, work] = topic.split(/\s+(?:that|who|which|with|where)\s+/i);
@@ -840,13 +842,19 @@ export async function converse(
         reply: "Paste the public website address to approve a one-time read.",
         actions: [],
       };
+    if (!searchRequest.test(message))
+      return {
+        reply:
+          "Local rules need a buyer market, not a description of your offer. Which companies should we look for? Try “Find UK employers hiring integration engineers”.",
+        actions: [],
+      };
     const draft = await buildWorkflow(message);
     draft.brief.thesis = marketThesis.parse({
       segment: draft.name,
       alternative: "Compare firms already using " + draft.brief.against[0],
       rationale:
         "Test the described work against the alternative before assuming a need.",
-      icp: message.slice(0, 240),
+      icp: message.replace(searchRequest, "").slice(0, 240),
       buyer: "Unknown · check who owns this workflow",
       approver: "Unknown · verify who controls the budget",
       trigger: "New or updated page describing " + draft.brief.clues[0],

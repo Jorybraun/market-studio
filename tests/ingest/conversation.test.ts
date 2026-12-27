@@ -260,6 +260,25 @@ it("rejects authority changes, invented URLs and invalid batches without mutatin
   expect(original).toEqual(copy);
 });
 
+it("keeps a seller pitch out of local buyer searches and drafts on clarification", async () => {
+  const message = "We recruit engineers to ship customer integrations.";
+  const turn = await converse({ ...request, message });
+  expect(turn.draft).toBeUndefined();
+  expect(turn.reply).toContain("Which companies");
+  const { draft } = await converse({
+    ...request,
+    message: "Find UK employers hiring integration engineers",
+    history: [
+      { role: "user", text: message },
+      { role: "assistant", text: turn.reply },
+    ],
+  });
+  expect(draft?.brief.thesis?.icp).toBe(
+    "UK employers hiring integration engineers",
+  );
+  expect(JSON.stringify(draft?.sources)).not.toContain("We recruit");
+});
+
 it("does not mistake shipping software releases for freight", async () => {
   const { draft } = await converse({
     ...request,

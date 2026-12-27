@@ -419,9 +419,9 @@ export function Goal({
                 <MessageContent>
                   <strong>Who could use what you sell?</strong>
                   <p>
-                    Describe your offer or paste your website. Start with a
-                    market, a likely buyer and evidence that could rule them
-                    out.
+                    {model
+                      ? "Describe your offer or paste your website. Start with a market, a likely buyer and evidence that could rule them out."
+                      : "Start with “Find” and describe your target companies, or paste your website to save a company profile."}
                   </p>
                   {profile && model && (
                     <p>Using your saved company description.</p>
