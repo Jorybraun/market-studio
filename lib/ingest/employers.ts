@@ -120,9 +120,21 @@ function ukAddress(address: string) {
     .trim()
     .replace(/\(([^()]*)\)$/, ", $1")
     .trim();
+  if (
+    negative.test(location) ||
+    /\b(?:outside|except|excluding|excludes?|excluded|excl|non|beyond|other than)\b/.test(
+      location,
+    )
+  )
+    return false;
+  const label = location.split(",").at(-1)!.trim();
+  const prefix = label.replace(
+    /(?:^| )(?:uk|gb|gbr|united kingdom|england|scotland|wales|northern ireland)$/,
+    "",
+  );
   return (
-    /\b(?:uk|gb|gbr|united kingdom)$/.test(location) ||
-    /(?:^|,\s*)(?:england|scotland|wales|northern ireland)$/.test(location)
+    label !== prefix &&
+    (!prefix || prefix === "remote" || prefix.match(city)?.[0] === prefix)
   );
 }
 

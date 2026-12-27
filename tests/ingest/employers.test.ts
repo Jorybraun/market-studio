@@ -142,6 +142,16 @@ it("screens the same posting against saved segment, ICP and exclusions", () => {
 
 it("keeps the country requirement separate from a named place", () => {
   for (const location of [
+    "Remote (outside UK)",
+    "Remote except UK",
+    "Outside London, UK",
+    "Non-UK",
+    "Remote excluding (UK)",
+  ])
+    expect(
+      screen({ segment: "UK FDEs" }, { title: "FDE", location }).decision,
+    ).toBe("hold");
+  for (const location of [
     "Cambridge",
     "Cambridge, MA",
     "Cambridge, MA · London, GB",
