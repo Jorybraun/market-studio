@@ -1,12 +1,21 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import pg from "pg";
 import { migrationUrl } from "../hosted";
+import { hostedMigrations } from "./hosted-migrations";
 
 let pending: Promise<void> | undefined;
 
+export function listHostedMigrations() {
+  return hostedMigrations;
+}
+
 export function migratePostgres() {
-  pending ??= apply();
+  pending ??= apply().catch((error) => {
+    pending = undefined;
+    const message =
+      error instanceof Error ? error.message : "Postgres migration failed";
+    console.error("Postgres migration failed:", message);
+    throw error instanceof Error ? error : Error(message);
+  });
   return pending;
 }
 
@@ -33,19 +42,14 @@ async function apply() {
         (row: { version: number }) => row.version,
       ),
     );
-    const files = readdirSync(join(process.cwd(), "migrations"))
-      .filter((name) => /^\d+_.*\.sql$/.test(name))
-      .sort();
-    for (const file of files) {
-      const version = Number(file.split("_")[0]);
-      if (applied.has(version)) continue;
-      const sql = readFileSync(join(process.cwd(), "migrations", file), "utf8");
+    for (const migration of listHostedMigrations()) {
+      if (applied.has(migration.version)) continue;
       await client.query("begin");
       try {
-        await client.query(sql);
+        await client.query(migration.sql);
         await client.query(
           "insert into studio_migrations(version) values($1)",
-          [version],
+          [migration.version],
         );
         await client.query("commit");
       } catch (error) {

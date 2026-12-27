@@ -5,8 +5,15 @@ export async function register() {
   ) {
     const { hosted } = await import("./lib/hosted");
     if (hosted()) {
-      const { migratePostgres } = await import("./lib/db/migrate");
-      await migratePostgres();
+      try {
+        const { migratePostgres } = await import("./lib/db/migrate");
+        await migratePostgres();
+      } catch (error) {
+        console.error(
+          "Hosted Postgres migration failed. Run npm run migrate. Requests that need the database will fail until migrations apply.",
+          error,
+        );
+      }
       return;
     }
     const { wake } = await import("./lib/worker");
