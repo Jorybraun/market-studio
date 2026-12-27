@@ -335,6 +335,7 @@ it("interviews a first-time seller without counting uncertainty as a buyer or ev
 it.each([
   "We review the website for accessibility.",
   "Review orders placed through the website",
+  "Review the sales per site",
   "Check the website for billing errors",
 ])("keeps %s as an offer rather than requesting a URL", async (message) => {
   const turn = await converse({ ...request, interview: true, message });
