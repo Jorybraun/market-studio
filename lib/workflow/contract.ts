@@ -23,13 +23,26 @@ export const node = z.discriminatedUnion("kind", [
     config: z.record(z.string(), z.json()),
   }),
   z.strictObject({ ...base, kind: z.literal("subgraph"), body: graphRef }),
-  // The body has the output ports "continue" and "complete". A "continue" value
-  // feeds the next iteration. The loop exits by "complete" or "exhausted".
+  // The body has an input port "state" and optional outputs "continue" and
+  // "complete". Exactly one fires per pass. "continue" replaces only "state";
+  // other inputs stay constant. The loop exits by "complete" or "exhausted".
+  // "state", "continue" and "exhausted" share one type.
   z.strictObject({
     ...base,
     kind: z.literal("loop"),
     body: graphRef,
     maxIterations: z.int().min(1).max(100),
+  }),
+  // Runs the body once per { key, value } in the input port "items". Other inputs
+  // are constant. The output port "results" keeps input order and holds each
+  // item's key, status, and value or error. Duplicate keys fail before any run.
+  z.strictObject({
+    ...base,
+    kind: z.literal("foreach"),
+    body: graphRef,
+    maxItems: z.int().min(1).max(10000),
+    concurrency: z.int().min(1).max(20),
+    onItemFailure: z.enum(["collect", "stop"]),
   }),
 ]);
 
@@ -37,14 +50,24 @@ const endpoint = z.strictObject({ node: id, port: portName });
 // The reserved node ids "input" and "output" are the graph's own ports.
 export const edge = z.strictObject({ id, from: endpoint, to: endpoint });
 
+const unique = (items: { id: string }[]) =>
+  new Set(items.map((item) => item.id)).size === items.length;
+
 export const graphDefinition = z.strictObject({
   schemaVersion: z.literal(1),
   id,
   name: title,
   inputs: ports,
   outputs: ports,
-  nodes: z.array(node).max(200),
-  edges: z.array(edge).max(1000),
+  nodes: z
+    .array(node)
+    .max(200)
+    .refine(unique, "Duplicate node ID")
+    .refine(
+      (nodes) => !nodes.some((n) => n.id === "input" || n.id === "output"),
+      "Reserved node ID",
+    ),
+  edges: z.array(edge).max(1000).refine(unique, "Duplicate edge ID"),
 });
 
 // Stored beside the definition. Moving a card never creates a program revision.
@@ -62,9 +85,21 @@ export type Json = z.infer<ReturnType<typeof z.json>>;
 
 export type EffectClass = "pure" | "read" | "model" | "write";
 
+export type EffectResult<T extends Json> = {
+  value: T;
+  // Null when the provider did not report a cost.
+  costMicros: number | null;
+  receipt: Json;
+};
+
 export type OperationContext = {
   runId: string;
-  // Node ids and loop iterations from the root graph to this node.
+  // Fixed when the run starts. Use these instead of the clock or Math.random, so
+  // a restart or replay gives the same result.
+  asOf: string;
+  seed: string;
+  // Node ids from the root graph, with "pass:<n>" for a loop and "item:<key>" for
+  // a foreach.
   path: readonly string[];
   signal: AbortSignal;
   // Every provider or model call goes through here. The runtime checks the grant,
@@ -72,7 +107,7 @@ export type OperationContext = {
   // A call with an unknown outcome is held and never sent again automatically.
   effect<T extends Json>(
     request: { key: string; grant: string; maxCostMicros: number; input: Json },
-    call: (signal: AbortSignal) => Promise<T>,
+    call: (signal: AbortSignal) => Promise<EffectResult<T>>,
   ): Promise<T>;
 };
 
@@ -86,9 +121,15 @@ export type Operation = {
   title: string;
   description: string;
   config: z.ZodType;
-  inputs: Record<string, Port>;
+  // A valid starting config for a new card.
+  defaultConfig: Record<string, Json>;
+  // Resolved on the server from the card's parsed config, so an operator can
+  // define routes and data types. Must be pure.
   // Each result emits on exactly one output port. That port is the route taken.
-  outputs: Record<string, Port>;
+  ports(config: unknown): {
+    inputs: Record<string, Port>;
+    outputs: Record<string, Port>;
+  };
   effect: EffectClass;
   grants: readonly string[];
   run(
@@ -97,7 +138,7 @@ export type Operation = {
       config: unknown;
       inputs: Record<string, Json>;
       // Set when a person resolves an earlier "wait" result.
-      decision?: { choice: string; note: string };
+      decision?: { choice: string; note: string; value?: Json };
     },
   ): Promise<OperationResult>;
 };
@@ -113,7 +154,8 @@ export type NodeStatus =
   | "blocked"
   | "failed"
   | "complete"
-  | "skipped";
+  | "skipped"
+  | "cancelled";
 
 export type TraceEvent = {
   sequence: number;
