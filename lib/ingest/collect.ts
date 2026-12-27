@@ -350,7 +350,15 @@ async function search(
         accept: "application/json",
         maxBytes: 4_000_000,
         signal: c.signal,
-        reserve: c.reserve,
+        reserve: () => {
+          c.reserve();
+          // Saved before sending, so a restart never repeats a billed call.
+          if (s.account) {
+            const sent = structuredClone(state);
+            bump(sent, "interrupted after sending, may have been charged");
+            c.checkpoint(sent);
+          }
+        },
         timeout: 60000,
         body,
         key: s.account ? process.env.CONTEXT_DEV_API_KEY : undefined,
