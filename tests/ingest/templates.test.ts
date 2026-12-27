@@ -239,6 +239,42 @@ it("revokes a pending proposal when a different workflow records a stop", () => 
   expect(() => run(accept(change.id))).toThrow(/changed/);
 });
 
+it("corrects interest to an already suppressed company without keeping its vote", () => {
+  const change = propose();
+  const previous = run().evidence[0].id;
+  run(observation(4, "optOut"));
+  const corrected = run({
+    ...observation(1),
+    previous,
+    number: "00000004",
+    correction: "Transposed number",
+  });
+  expect(corrected).toMatchObject({
+    attempts: 3,
+    qualified: 2,
+    proposal: null,
+  });
+  expect(corrected.evidence.at(-1)?.suppressed).toBe(true);
+  expect(() => run(accept(change.id))).toThrow(/changed/);
+});
+
+it("carries a corrected stop to the right account without releasing the original", () => {
+  run(observation(1));
+  const previous = run(observation(2, "optOut")).evidence.at(-1)!.id;
+  const correct = {
+    ...observation(2, "optOut"),
+    previous,
+    number: "00000001",
+    correction: "Wrong account",
+  };
+  expect(() =>
+    run({ ...correct, outcome: "interested", number: "00000003" }),
+  ).toThrow(/suppressed/);
+  const result = run(correct);
+  expect(result.qualified).toBe(0);
+  expect(result.evidence.every((row) => row.suppressed)).toBe(true);
+});
+
 it("routes zero interest and bounces to review rather than rewriting", () => {
   for (let i = 1; i <= 20; i++) run(observation(i, "silence"));
   expect(run().message).toMatch(/offer or cohort/);

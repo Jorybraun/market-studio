@@ -96,28 +96,37 @@ function record(
   const latest = latestThreads(evidence);
   const prior = latest.get(cmd.reference);
   const stop = cmd.outcome === "optOut" || cmd.outcome === "agency";
+  const suppressed = !!read(s, stopId(account));
+  const correcting =
+    prior && (prior.account !== account || prior.template !== cmd.template);
   if (
     prior?.id !== cmd.previous ||
     (prior &&
       (prior.sent !== cmd.sent || (!stop && cmd.observed < prior.observed))) ||
-    [...latest.values()].some(
-      (row) =>
-        row !== prior &&
-        row.template === cmd.template &&
-        row.account === account,
-    )
+    (!stop &&
+      !suppressed &&
+      [...latest.values()].some(
+        (row) =>
+          row !== prior &&
+          row.template === cmd.template &&
+          row.account === account,
+      ))
   )
     throw Error("Check the latest observation for this account and template.");
-  if (
-    prior &&
-    (prior.account !== account || prior.template !== cmd.template) &&
-    !cmd.correction
-  )
+  if (correcting && !cmd.correction)
     throw Error("Explain the correction to the company or template.");
-  if (read(s, stopId(account)) || (prior && read(s, stopId(prior.account))))
-    throw Error("Account suppressed across workflows.");
+  // A correction can move an observation, never revoke or relabel a stop.
+  if (
+    (suppressed || (prior && read(s, stopId(prior.account)))) &&
+    (!correcting ||
+      prior.outcome !== cmd.outcome ||
+      prior.observed !== cmd.observed)
+  )
+    throw Error(
+      "Account suppressed across workflows. Correct attribution only, keeping the outcome and date.",
+    );
   append(s, "manual:" + version, { id, at, value }, null, null);
-  if (stop)
+  if (stop && !suppressed)
     append(
       s,
       "template-stop",
@@ -172,13 +181,15 @@ function assess(
   const qualified = eligible.filter((e) =>
     ["example", "process", "interested"].includes(e.outcome),
   );
-  const counts = { attempts: rows.length, qualified: qualified.length };
+  const accounts = (items: typeof rows) =>
+    new Set(items.map((row) => row.account)).size;
+  const counts = { attempts: accounts(rows), qualified: qualified.length };
   const hold = (message: string) => ({ ...counts, message, proposal: null });
   if (!template) return hold("No manual outcomes yet. No revision proposed.");
   if (!rows.length)
     return hold("No manual outcomes for this version. No revision proposed.");
-  const bounces = rows.filter((e) => e.outcome === "bounce").length;
-  if (bounces / rows.length >= 0.02)
+  const bounces = accounts(rows.filter((e) => e.outcome === "bounce"));
+  if (bounces / counts.attempts >= 0.02)
     return hold(
       "Pause for a delivery review. Hard bounces reached 2% of attempts.",
     );

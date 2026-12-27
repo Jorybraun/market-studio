@@ -103,16 +103,21 @@ function Observation({
               onChange={(e) => setPrevious(e.target.value)}
             >
               <option value="">New manual send record</option>
-              {[...latest.values()]
-                .filter((row) => !row.suppressed)
-                .map((row) => (
-                  <option key={row.id} value={row.reference}>
-                    {row.reference} · {row.account} · v
-                    {row.template.split(":").at(-1)}
-                  </option>
-                ))}
+              {[...latest.values()].map((row) => (
+                <option key={row.id} value={row.reference}>
+                  {row.reference} · {row.account} · v
+                  {row.template.split(":").at(-1)}
+                  {row.suppressed && " · suppressed"}
+                </option>
+              ))}
             </select>
           </label>
+        )}
+        {prior?.suppressed && (
+          <small>
+            Corrections only. Stops stay in place on the original account and
+            follow a corrected stop to the new account.
+          </small>
         )}
         <label>
           Template used
@@ -159,6 +164,8 @@ function Observation({
           <input
             name="observed"
             type="date"
+            defaultValue={prior?.observed}
+            readOnly={prior?.suppressed}
             required
             min={prior?.sent}
             max={today}
@@ -166,12 +173,20 @@ function Observation({
         </label>
         <label>
           Outcome
-          <select name="outcome" defaultValue="" required>
+          <select
+            name="outcome"
+            defaultValue={prior?.suppressed ? prior.outcome : ""}
+            required
+          >
             <option value="" disabled>
               Choose an outcome
             </option>
             {Object.entries(outcomes).map(([id, label]) => (
-              <option key={id} value={id}>
+              <option
+                key={id}
+                value={id}
+                disabled={prior?.suppressed && prior.outcome !== id}
+              >
                 {label}
               </option>
             ))}
