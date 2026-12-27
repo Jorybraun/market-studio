@@ -1,18 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   CheckCircle2,
   CircleHelp,
-  Layers,
+  Building2,
+  ArrowLeft,
+  X,
   RefreshCw,
 } from "lucide-react";
 import { api } from "../../client";
 import type { BoardIndex, BoardPacket } from "../../../lib/ingest/board-store";
 import type { Posting } from "../../../lib/ingest/boards";
 import type { Passage } from "../../../lib/research/facts";
-import styles from "./boards.module.css";
 
 const path = "/research/saved/packet";
 const decisions = ["investigate", "hold", "reject"];
@@ -32,7 +33,15 @@ function savedSelection(
   url.searchParams.set("role", role);
   url.searchParams.set("filter", filter);
   url.searchParams.set("poll", String(poll));
-  history.replaceState(null, "", url);
+  history.replaceState(history.state, "", url);
+}
+
+export function clearBoardSelection() {
+  const url = new URL(location.href);
+  if (!url.searchParams.has("boards")) return;
+  for (const key of ["boards", "role", "filter", "poll"])
+    url.searchParams.delete(key);
+  history.replaceState(history.state, "", url);
 }
 
 function Original({
@@ -73,7 +82,10 @@ function Original({
       {error ? (
         <p role="alert">Could not verify saved evidence.</p>
       ) : source ? (
-        <div className={styles.source}>
+        <div
+          className="surface"
+          style={{ maxHeight: 250, overflow: "auto", whiteSpace: "pre-wrap" }}
+        >
           {points.slice(0, start).join("")}
           <mark
             ref={(node) => {
@@ -106,7 +118,7 @@ function Review({
   const [busy, setBusy] = useState(false);
   const history = data.reviews.filter((r) => r.role === role);
   return (
-    <section>
+    <section className="surface">
       <h2>Human review</h2>
       {history.map((r) => (
         <p key={r.id}>
@@ -117,6 +129,7 @@ function Review({
       ))}
       {data.history[0].id === data.receipt.id && (
         <form
+          className="form"
           key={history.at(-1)?.id ?? 0}
           onSubmit={async (e) => {
             e.preventDefault();
@@ -202,9 +215,8 @@ function Packet({
   const decision = hold ? "hold" : check?.decision;
   const source = { account: key, poll: basis?.id ?? 0 };
   return (
-    <div className={styles.packet} key={receipt.id}>
-      <div className={styles.row}>
-        <h2>{packet?.account.name ?? key}</h2>
+    <div className="site-queue" key={receipt.id}>
+      <div>
         <select
           aria-label="Board history"
           value={receipt.id}
@@ -218,12 +230,12 @@ function Packet({
         </select>
       </div>
       {hold && (
-        <p className={styles.warning}>
+        <p role="status">
           <b>Hold · </b>
           {hold}. {receipt.issue}
         </p>
       )}
-      <details className={styles.receipt}>
+      <details>
         <summary>
           Source receipt · {events.length} changes · 1 request · $0
         </summary>
@@ -238,7 +250,7 @@ function Packet({
         </p>
         {receipt.hash && <small>SHA-256 · {receipt.hash}</small>}
         {events.map((e) => (
-          <div key={e.role.id} className={styles.event}>
+          <div key={e.role.id} className="surface">
             <b>{e.change}</b> · {e.role.title} · {e.role.location} · event time{" "}
             {e.eventAt ?? "unknown"}
             {e.before && (
@@ -264,7 +276,7 @@ function Packet({
       </details>
       {packet && basis && (
         <>
-          <div className={styles.pickers}>
+          <div className="site-queue">
             <select
               aria-label="Filter recommendations"
               value={filter}
@@ -279,6 +291,7 @@ function Packet({
             </select>
             <select
               aria-label="Role"
+              id="employer-role"
               value={post?.id ?? ""}
               onChange={(e) => select(e.target.value, filter)}
               disabled={!post}
@@ -294,11 +307,9 @@ function Packet({
             <p>No roles in this selection.</p>
           ) : (
             <div key={post.id}>
-              <section>
-                <div className={styles.row}>
-                  <span className={styles.badge} data-decision={decision}>
-                    {decision}
-                  </span>
+              <section className="surface">
+                <div className="line wrap">
+                  <span className="pill">{decision}</span>
                   <small>
                     {check.count} / 3 duties · rules v{packet.revision}
                   </small>
@@ -324,12 +335,12 @@ function Packet({
                   </p>
                 ))}
                 {check.conflict && (
-                  <blockquote className={styles.warning}>
+                  <blockquote className="surface contract">
                     “{check.conflict.excerpt}”
                   </blockquote>
                 )}
                 {packet.screen.agency.map((p) => (
-                  <div key={p.quote.excerpt} className={styles.warning}>
+                  <div key={p.quote.excerpt} className="surface contract">
                     “{p.quote.excerpt}”{" "}
                     <a href={p.url} target="_blank" rel="noreferrer">
                       {p.title} ↗
@@ -359,8 +370,8 @@ function Packet({
               <section>
                 <h2>In the employer’s words</h2>
                 {check.checks.map((c) => (
-                  <div key={c.label} className={styles.duty}>
-                    <div className={styles.line}>
+                  <div key={c.label} className="surface">
+                    <div className="line wrap">
                       {c.support && !c.conflict ? (
                         <CheckCircle2 size={17} />
                       ) : (
@@ -377,7 +388,7 @@ function Packet({
                     </div>
                     {c.support && (
                       <>
-                        <blockquote>“{c.support.excerpt}”</blockquote>
+                        <p>“{c.support.excerpt}”</p>
                         <Original
                           {...source}
                           role={post.id}
@@ -386,7 +397,7 @@ function Packet({
                       </>
                     )}
                     {c.conflict && (
-                      <blockquote className={styles.warning}>
+                      <blockquote className="surface contract">
                         “{c.conflict.excerpt}”
                       </blockquote>
                     )}
@@ -411,7 +422,8 @@ function Packet({
   );
 }
 
-export default function EmployerBoards({ plan }: { plan?: number }) {
+export default function EmployerBoards({ close }: { close: () => void }) {
+  const mounted = useRef(false);
   const [items, setItems] = useState<BoardIndex>([]);
   const [data, setData] = useState<BoardPacket>();
   const [role, setRole] = useState("");
@@ -419,13 +431,16 @@ export default function EmployerBoards({ plan }: { plan?: number }) {
   const [busy, setBusy] = useState("Opening saved boards…");
   const [error, setError] = useState("");
   useEffect(() => {
+    mounted.current = true;
     let cancelled = false;
     const query = new URLSearchParams(location.search);
     index()
       .then(async (items) => {
-        const selected =
-          items.find((b) => b.key === query.get("boards") && b.receipt) ??
-          items.find((b) => b.receipt);
+        if (cancelled) return;
+        setItems(items);
+        const selected = items.find(
+          (b) => b.key === query.get("boards") && b.receipt,
+        );
         const poll = Number(query.get("poll"));
         const packet =
           selected &&
@@ -434,7 +449,6 @@ export default function EmployerBoards({ plan }: { plan?: number }) {
             Number.isSafeInteger(poll) && poll > 0 ? poll : undefined,
           ));
         if (cancelled) return;
-        setItems(items);
         setData(packet);
         setRole(query.get("role") ?? "");
         setFilter(decisions.find((d) => d === query.get("filter")) ?? "");
@@ -447,6 +461,7 @@ export default function EmployerBoards({ plan }: { plan?: number }) {
       });
     return () => {
       cancelled = true;
+      mounted.current = false;
     };
   }, []);
 
@@ -455,6 +470,7 @@ export default function EmployerBoards({ plan }: { plan?: number }) {
     setBusy("Opening packet…");
     try {
       const packet = await read(key, poll);
+      if (!mounted.current) return;
       setData(packet);
       setRole(id);
       setFilter("");
@@ -479,11 +495,13 @@ export default function EmployerBoards({ plan }: { plan?: number }) {
     setError("");
     try {
       for (const item of selection) {
+        if (!mounted.current) return;
         setBusy("Reading " + item.employer + "…");
         await api("boardPoll", { key: item.key, allowed: item.url }, path);
       }
       setItems(await index());
-      await open(selection[0].key);
+      if (selection.length === 1 && mounted.current)
+        await open(selection[0].key);
     } catch {
       setError(
         "Could not read boards. Check that public sources are enabled and reload.",
@@ -494,58 +512,105 @@ export default function EmployerBoards({ plan }: { plan?: number }) {
   }
   const first = items.filter((i) => i.provider === "Ashby");
   return (
-    <main className={styles.boards}>
-      <header>
-        <div className={styles.line}>
-          <Layers size={18} />
-          <a href="/research">Research</a> / Employer boards
+    <aside
+      className="study-review card-inspector"
+      aria-label="Employer evidence"
+    >
+      <div className="line inspector-title">
+        <span className="iconbox">
+          <Building2 size={18} />
+        </span>
+        <div>
+          <h2>
+            {data
+              ? (data.packet?.account.name ?? data.receipt.account)
+              : "Employers"}
+          </h2>
+          <small>PIPEY · UK engineering roles</small>
         </div>
-        {plan ? (
-          <a href={"/ingest?plan=" + plan}>Return to workflow</a>
-        ) : (
-          <a href="/ingest">Workspace</a>
-        )}
-      </header>
-      <div className={styles.shell}>
-        <small>PIPEY / UK · FORWARD DEPLOYED ENGINEERING</small>
-        <h1>Employer research</h1>
-        <div className={styles.row}>
-          <p>Compare public job descriptions, not just titles.</p>
+        <button
+          className="quiet push"
+          aria-label="Close employers"
+          onClick={close}
+        >
+          <X size={17} />
+        </button>
+      </div>
+      {data && (
+        <div className="line inspector-tabs">
           <button
-            className="primary"
-            disabled={!!busy || !first.length}
-            onClick={() => refresh(first)}
+            disabled={!!busy}
+            onClick={() => {
+              clearBoardSelection();
+              setData(undefined);
+              setError("");
+            }}
           >
-            <RefreshCw size={15} />
-            Read five Ashby boards · $0
+            <ArrowLeft size={14} /> Employers
+          </button>
+          <button
+            aria-pressed={true}
+            onClick={() => document.getElementById("employer-role")?.focus()}
+          >
+            Role evidence
           </button>
         </div>
+      )}
+      <div className="inspector-scroll" key={data?.receipt.id ?? 0}>
         {busy && <p role="status">{busy}</p>}
         {error && <p role="alert">{error}</p>}
-        <div className={styles.grid}>
-          <aside>
-            <h2>Employers</h2>
+        {data ? (
+          <Packet
+            data={data}
+            role={role}
+            filter={filter}
+            select={(id, f) => {
+              setRole(id);
+              setFilter(f);
+              savedSelection(data.receipt.account, id, f, data.receipt.id);
+            }}
+            open={(poll, id) => open(data.receipt.account, poll, id)}
+            onSaved={(updated) =>
+              setData((current) =>
+                current?.receipt.id === updated.receipt.id ? updated : current,
+              )
+            }
+          />
+        ) : (
+          <div className="site-queue">
+            <small>Top role per employer · three duty checks</small>
             {items.map((b) => (
-              <div
-                className={styles.board}
-                key={b.key}
-                data-current={b.key === data?.receipt.account}
-              >
+              <div className="line" key={b.key}>
                 <button
+                  style={{
+                    flex: 1,
+                    justifyContent: "space-between",
+                    textAlign: "left",
+                    whiteSpace: "normal",
+                  }}
                   disabled={!!busy || !b.receipt}
                   onClick={() => open(b.key)}
                 >
-                  <strong>{b.employer}</strong>
-                  <small>
-                    {b.provider} ·{" "}
-                    {b.stale
-                      ? "stale"
-                      : b.receipt?.coverage === "complete"
-                        ? b.count + " roles"
-                        : (b.receipt?.coverage ?? "not read")}
-                  </small>
+                  <span>
+                    <b>{b.employer}</b>
+                    <small>
+                      {b.provider} ·{" "}
+                      {b.stale
+                        ? "stale"
+                        : b.receipt?.coverage === "complete"
+                          ? b.count + " roles"
+                          : (b.receipt?.coverage ?? "not read")}
+                    </small>
+                  </span>
+                  {b.decision && (
+                    <span className="pill">
+                      {b.decision}
+                      {b.duties != null && " · " + b.duties + "/3"}
+                    </span>
+                  )}
                 </button>
                 <button
+                  className="quiet"
                   disabled={!!busy}
                   aria-label={"Read " + b.employer + " board"}
                   title={"Read " + b.employer + " · 1 request · $0"}
@@ -555,39 +620,20 @@ export default function EmployerBoards({ plan }: { plan?: number }) {
                 </button>
               </div>
             ))}
-            <p>
-              Each refresh reads one public JSON feed per employer. No contact
-              data lookup or sending.
-            </p>
-          </aside>
-          {data ? (
-            <Packet
-              data={data}
-              role={role}
-              filter={filter}
-              select={(id, f) => {
-                setRole(id);
-                setFilter(f);
-                savedSelection(data.receipt.account, id, f, data.receipt.id);
-              }}
-              open={(poll, id) => open(data.receipt.account, poll, id)}
-              onSaved={setData}
-            />
-          ) : (
-            <section>
-              <h2>Start with a board</h2>
-              <p>
-                Read the five Ashby boards together or refresh one employer. The
-                first read establishes a baseline. Later reads show new, changed
-                and withdrawn listings.
-              </p>
-              <p>
-                Saved snapshots reopen without network requests to employers.
-              </p>
-            </section>
-          )}
-        </div>
+            <button
+              className="primary"
+              disabled={!!busy || !first.length}
+              onClick={() => refresh(first)}
+            >
+              <RefreshCw size={15} /> Read five Ashby boards · $0
+            </button>
+            <small>
+              One request per employer. Select a saved board to review its roles
+              without another read.
+            </small>
+          </div>
+        )}
       </div>
-    </main>
+    </aside>
   );
 }

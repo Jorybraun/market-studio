@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-test("saved workflow opens employer research without polling and retains a valid return link", async ({
+test("employer evidence opens inside the workflow without polling or discarding Eve's draft", async ({
   page,
 }) => {
   const calls: string[] = [];
@@ -8,18 +8,21 @@ test("saved workflow opens employer research without polling and retains a valid
     if (req.method() === "POST" && req.url().endsWith("/research/saved/packet"))
       calls.push(req.postDataJSON().op);
   });
-  await page.goto("/research/saved?boards&plan=42");
+  await page.goto("/ingest?new");
+  const draft = page.locator("#goal");
+  await draft.fill("Keep my unsent notes");
+  await page.getByRole("button", { name: "Employers", exact: true }).click();
+  await expect(page.locator(".study-canvas")).toBeVisible();
+  await expect(page.getByLabel("Eve chat")).toBeVisible();
+  await expect(draft).toHaveValue("Keep my unsent notes");
+  const panel = page.getByRole("complementary", { name: "Employer evidence" });
   await expect(
-    page.getByRole("link", { name: "Return to workflow" }),
-  ).toHaveAttribute("href", "/ingest?plan=42");
-  await expect(
-    page.getByRole("button", { name: "Read five Ashby boards" }),
+    panel.getByRole("button", { name: "Read five Ashby boards" }),
   ).toBeEnabled();
+  await panel.getByRole("button", { name: "Close employers" }).click();
+  await expect(panel).not.toBeVisible();
+  await expect(draft).toHaveValue("Keep my unsent notes");
+  await expect(page).toHaveURL(/\/ingest\?new$/);
   expect(calls).toContain("boardIndex");
   expect(calls).not.toContain("boardPoll");
-  await page.goto("/research/saved?boards&plan=42x");
-  await expect(page.getByRole("link", { name: "Workspace" })).toHaveAttribute(
-    "href",
-    "/ingest",
-  );
 });
