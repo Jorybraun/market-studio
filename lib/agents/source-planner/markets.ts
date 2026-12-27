@@ -8,7 +8,7 @@ export function marketPreset(id: "pipey" | "advisory") {
           "London teams advertising the same delivery work under solutions engineer titles",
         rationale:
           "Start with explicit deployment roles. Solutions roles may uncover more employers, but some hand off implementation after the demo.",
-        icp: "Look for a funded permanent UK hire tied to a customer launch. Check whether the employer’s own shortlist lacks someone who can code and run the rollout.",
+        icp: 'Employers requiring "work with customers", "write production code" and "own deployment"',
         buyer:
           "Verify the deployment lead or hiring engineering manager who sets the technical bar. Consider a founder only if they own the search.",
         approver:
@@ -35,7 +35,7 @@ export function marketPreset(id: "pipey" | "advisory") {
         counterQuery:
           'London UK careers "solutions engineer" customer integrations pre-sales demos',
         check:
-          "Does the employer’s current posting say this hire works with users, writes the integration and owns it in production, or does another team take over after the demo?",
+          "Does this engineer own the customer launch through production? Verify funding and permanent UK employment separately. What evidence shows the employer’s shortlist lacks that experience?",
       },
     };
   }

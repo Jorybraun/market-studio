@@ -1,5 +1,6 @@
 import {
   buildWorkflow,
+  converse,
   planIndustry,
   plannerRuntime,
   suggestIndustries,
@@ -19,6 +20,8 @@ import {
 import { marketPreset } from "../../lib/agents/source-planner/markets";
 import { newSource, requestLimit } from "../../lib/ingest/plan";
 import { mentions } from "../../lib/ingest/extract";
+import { assessVacancy } from "../../lib/ingest/employers";
+import { publishedJobs } from "../../lib/ingest/vacancies";
 
 const cutoffAt = "2026-02-01T00:00:00.000Z";
 const after = "2026-02-01T00:00:00.001Z";
@@ -706,6 +709,88 @@ test("goal builds bounded public sources, counterqueries and a packet question w
   expect(draft.limits.paidCalls).toBe(0);
   expect(draft).not.toHaveProperty("allowed");
 });
+
+test.each([undefined, "pipey" as const, "multiple duties"] as const)(
+  "hiring draft %s screens duties, not internal review questions, on a fixed posting",
+  async (mode) => {
+    const preset = mode === "pipey" ? mode : undefined;
+    const message =
+      mode === "multiple duties"
+        ? "Find London employers recruiting forward deployed engineers who own deployment and ship customer integrations"
+        : "Find London employers hiring forward deployed engineers to ship customer integrations";
+    const { draft } = await converse({
+      fresh: true,
+      canvas: "{}",
+      history: [],
+      message,
+      preset,
+    });
+    if (!draft?.brief.thesis) throw Error("Missing hiring thesis");
+    validateWorkflow(draft);
+    expect(draft.brief.thesis.segment).not.toContain("ship");
+    expect(draft.brief.thesis.icp).not.toMatch(/shortlist|funded/i);
+    if (preset) expect(draft.brief.reviewQuestion).toMatch(/shortlist/);
+    const date = "2026-02-02T00:00:00Z";
+    const posting = (description: string) =>
+      publishedJobs(
+        '<script type="application/ld+json">' +
+          JSON.stringify({
+            "@type": "JobPosting",
+            title: "Forward Deployed Engineer",
+            hiringOrganization: { name: "Fictional" },
+            jobLocation: {
+              address: {
+                addressLocality: "London",
+                addressCountry: "United Kingdom",
+              },
+            },
+            datePosted: "2026-02-01",
+            description,
+          }) +
+          "</script>",
+        "https://fictional.example/jobs/123",
+      )[0];
+    const text =
+      "Work with customers, write production code and own deployment. Ship customer integrations.";
+    const original = posting(text);
+    const screen = (job = original, brief = draft.brief) =>
+      assessVacancy(brief, job, date, "complete", Date.parse(date));
+    expect(screen()).toMatchObject({
+      decision: "investigate",
+      excerpt: expect.stringContaining(
+        mode ? "own deployment" : "Ship customer integrations",
+      ),
+    });
+    expect(screen(posting("Deliver demos.")).decision).toBe("hold");
+    if (mode)
+      expect(
+        screen(
+          posting(
+            "Work with customers and write production code. Ship customer integrations.",
+          ),
+        ).decision,
+      ).toBe("hold");
+    else
+      expect(screen(posting(text + " Role filled."))).toMatchObject({
+        decision: "hold",
+        reason: "Contrary clue: role filled",
+      });
+    expect(screen(posting(text + " No agencies."))).toMatchObject({
+      decision: "hold",
+      reason: expect.stringMatching(/Agency/),
+    });
+    expect(
+      screen(original, {
+        ...draft.brief,
+        thesis: { ...draft.brief.thesis, icp: "build clinical software" },
+      }),
+    ).toMatchObject({
+      decision: "hold",
+      reason: expect.stringContaining("build clinical software"),
+    });
+    expect(screen().decision).toBe("investigate");
+  },
+);
 
 test.each([
   {
