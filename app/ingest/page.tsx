@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { GatewayModel, Goal, savedCompany } from "../components/research/Goal";
 import { MarketThesis } from "../components/research/MarketThesis";
+import { TemplateLearning } from "../components/research/TemplateLearning";
 import { SiteRuleComparison } from "../components/research/SiteRuleComparison";
 import {
   applyCanvasActions,
@@ -1205,6 +1206,18 @@ export default function DataIngestion() {
                                   node={node}
                                 />
                               )}
+                              {node === "buyer" &&
+                                config.brief.thesis &&
+                                (dirty ? (
+                                  <p>
+                                    Save this ICP to review email templates.
+                                  </p>
+                                ) : (
+                                  <TemplateLearning
+                                    key={version}
+                                    version={version}
+                                  />
+                                ))}
                               <h3>Routes</h3>
                               <section className="surface handoff-box">
                                 <b>Handoff</b>
