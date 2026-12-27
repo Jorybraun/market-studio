@@ -199,6 +199,17 @@ it("cites a different role's agency policy and keeps original decisions after co
   expect(store.open(key).hold).toContain("seven days");
 });
 
+it("distinguishes whole qualifications sections from responsibilities", async () => {
+  await feed([
+    {
+      ...job,
+      descriptionPlain:
+        "Qualifications:\n- STEM degree\n- Work with users\n- Run production services\n- Write code\nResponsibilities:\nWork with customers.",
+    },
+  ]);
+  expect(store.open(key).packet?.screen.roles[0].count).toBe(1);
+});
+
 it("checks Greenhouse totals and decodes escaped markup, and includes Lever list duties and notices", () => {
   const gh: Board = { ...board, provider: "Greenhouse" };
   const jobs = [

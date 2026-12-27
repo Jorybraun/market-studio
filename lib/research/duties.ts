@@ -57,6 +57,25 @@ function sentences(text: string): Passage[] {
   return spans;
 }
 
+function dutyPassages(spans: Passage[]) {
+  let qualifications = false;
+  return spans.filter(({ excerpt }) => {
+    if (
+      /^(?:(?:minimum|required|preferred|basic|desired|essential|key) )?(?:nice to have|qualifications|requirements|experience|skills|you might be a fit if you|what you['’]ll bring|about you|what we['’]re looking for|who you are)[: ]*$/i.test(
+        excerpt,
+      )
+    )
+      qualifications = true;
+    if (
+      /^(?:the role|your role|(?:key |your )?responsibilities|duties|what you['’]ll do|what you will do|the opportunity)[: ]*$/i.test(
+        excerpt,
+      )
+    )
+      qualifications = false;
+    return !qualifications;
+  });
+}
+
 // These local adapters check wording only, never likelihood of a placement.
 const readerVersion = agentVersion(
   "reader",
@@ -81,22 +100,13 @@ const verifier: ResearchModel = {
       /\b(?:writ(?:e|es|ing)|build(?:ing)?|develop(?:ing)?|implement(?:ing)?|modify|change|adapt|refactor|maintain|ship(?:ping)?)\b.{0,60}\b(?:code(?! review)|software|integrations?|connectors?|apis?|services|applications?|features|python|typescript|data pipelines|interfaces?|AI models)\b/i,
       /\b(?:own|responsible|end[- ]to[- ]end|operate|run(?:ning)?|maintain|support|on[- ]call|monitor|lead deployments)\b.{0,160}\b(?:production|in prod|live|launch|go-live|in service)\b|\bproduction\b.{0,60}\bown it\b/i,
     ][duties.findIndex((d) => d.label === duty)];
-    const prefix =
-      Array.from(document.text)
-        .slice(0, passage.locator.start - document.offset)
-        .join("")
-        .trimEnd()
-        .split("\n")
-        .at(-1) ?? "";
     const ambiguous =
       weak.test(text) ||
       /\?|directly or through|(?:customers?|clients?)['’]s (?:IT landscape|systems|data)|\b(?:company|lab|organisation|platform|product|startup) (?:that |is )?(?:build|develop|ship|operat|serv)|\b(?:our team|our engineers|a change in|the team|other engineers)\b/i.test(
         text,
       ) ||
       !task?.test(text) ||
-      /\b(?:nice to have|qualifications|requirements|experience|skills|you might be a fit if you)[: ]*$/i.test(
-        prefix,
-      );
+      !document.text.includes(text);
     if (risk && !ambiguous)
       return JSON.stringify({
         verdict: "contradicted",
@@ -229,8 +239,9 @@ export async function screenBoard(
         permitted: true,
       },
     };
+    const candidates = dutyPassages(spans);
     const checks = await Promise.all(
-      duties.map((d) => checkDuty(d, spans, input)),
+      duties.map((d) => checkDuty(d, candidates, input)),
     );
     const uk = scope.test(location);
     const conflict = spans.find(
