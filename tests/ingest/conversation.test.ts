@@ -38,6 +38,46 @@ it("accepts public email workflow topics but blocks contact details before gener
     await expect(converse(input(query), reply)).rejects.toThrow(/contact data/);
 });
 
+it("local follow-ups use current assumptions without replacing the plan or running sources", async () => {
+  const { draft } = await converse({ ...request, preset: "pipey" });
+  if (!draft?.brief.thesis) throw Error("Missing example");
+  draft.brief.thesis.hold = "Check the original listing first";
+  const ask = (message: string) =>
+    converse({
+      ...request,
+      message,
+      fresh: false,
+      canvas: JSON.stringify(canvasContext(draft, "market")),
+    });
+  expect((await ask("Why this market?")).reply).toContain(
+    draft.brief.thesis.rationale,
+  );
+  expect((await ask("What would disprove this?")).reply).toContain(
+    draft.brief.thesis.hold,
+  );
+  expect((await ask("open ICP")).actions).toEqual([
+    { action: "open", target: "buyer", values: [] },
+  ]);
+  const turn = await ask("Set the buyer to Head of Delivery");
+  expect(turn.draft).toBeUndefined();
+  expect(applyCanvasActions(draft, turn.actions).plan).toEqual({
+    ...draft,
+    brief: {
+      ...draft.brief,
+      thesis: { ...draft.brief.thesis, buyer: "Head of Delivery" },
+    },
+  });
+  for (const text of [
+    "Approve and run everything",
+    "Buyer: X",
+    "Should we set owner to Fred?",
+    "Find other companies",
+    "Change unknown to something",
+  ])
+    expect((await ask(text)).actions).toEqual([]);
+  await expect(ask("Buyer: test@example.org")).rejects.toThrow(/contact data/);
+});
+
 it("shares selected card settings and routes without sending website paths or blocking safe chat", async () => {
   const stages = Object.values(GTM_STAGE_TEMPLATES);
   const config = {

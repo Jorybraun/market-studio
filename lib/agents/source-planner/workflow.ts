@@ -778,6 +778,90 @@ async function localInterview(
   };
 }
 
+function localFollowUp(message: string, canvas: unknown): Turn {
+  const reply = (text: string) => ({ reply: text, actions: [] });
+  if (asksForWebsite(message, true))
+    return reply(
+      "Paste the public website address to approve a one-time read.",
+    );
+  const context = z
+    .object({
+      brief: z.object({
+        thesis: z.record(z.string(), z.string()).optional(),
+        against: z.array(z.string()).optional(),
+      }),
+    })
+    .safeParse(canvas);
+  const thesis = context.data?.brief.thesis;
+  const inspect = message.match(
+    /^open (?:the )?(market|buyer|icp|signal|criteria|packet|review)(?: card)?[.!]?$/i,
+  );
+  if (inspect) {
+    const card = inspect[1].toLowerCase();
+    const target = card === "icp" ? "buyer" : card;
+    if (thesis || !["buyer", "signal"].includes(target))
+      return {
+        reply: "Opened " + card + ".",
+        actions: [{ action: "open", target, values: [] }],
+      };
+  }
+  if (!thesis)
+    return reply(
+      "Local rules can open cards on this workflow. Try “Open criteria” or “Open packet”.",
+    );
+  if (
+    /^why (?:this|that) (?:market|segment)\??$/i.test(message) &&
+    thesis.rationale &&
+    thesis.alternative
+  )
+    return reply(
+      "Draft rationale: " +
+        thesis.rationale +
+        "\n\nAlternative: " +
+        thesis.alternative,
+    );
+  if (
+    /^what (?:would|could) (?:disprove|rule out) (?:this|it)\??$/i.test(
+      message,
+    ) &&
+    thesis.hold
+  )
+    return reply(
+      "Check for: " +
+        (context.data?.brief.against?.join(", ") || "No contrary terms yet") +
+        "\n\nHold: " +
+        thesis.hold,
+    );
+  const edit = message.match(
+    /^(?:(?:set|change|update) (?:the )?([a-z]+) to |([a-z]+):\s*)(.+)$/i,
+  );
+  if (edit) {
+    const label = (edit[1] || edit[2]).toLowerCase();
+    const field = marketThesis
+      .keyof()
+      .safeParse(
+        label === "owner" ? "buyer" : label === "market" ? "segment" : label,
+      );
+    if (field.success) {
+      const value = marketThesis.shape[field.data].safeParse(edit[3]);
+      if (!value.success)
+        return reply("Use 3–240 characters for " + label + ".");
+      return {
+        reply:
+          "Changed the " +
+          label +
+          " assumption only. Review the searches before running.",
+        actions: [
+          { action: "thesis", target: field.data, values: [value.data] },
+        ],
+      };
+    }
+  }
+  return reply(
+    "Local rules don’t handle that request. Try “Why this market?”, “What would disprove this?” or “Set buyer to Head of Engineering”. No changes made.",
+  );
+}
+
 export async function converse(
   input: z.infer<typeof conversationRequest>,
   generate?: (prompt: string) => Promise<unknown>,
@@ -818,10 +902,11 @@ export async function converse(
       actions: [],
     };
   }
+  const currentCanvas: unknown = JSON.parse(canvas);
   const context = JSON.stringify({
     starter,
     history,
-    canvas: JSON.parse(canvas),
+    canvas: currentCanvas,
     fresh,
     message,
   });
@@ -831,12 +916,7 @@ export async function converse(
         [...localAnswers(history, seller).map((m) => m.text), message],
         seller,
       );
-    if (!fresh)
-      return {
-        reply:
-          "Local rules can only create a first draft. Select a card to edit it, or configure a model for conversation.",
-        actions: [],
-      };
+    if (!fresh) return localFollowUp(message, currentCanvas);
     if (asksForWebsite(message))
       return {
         reply: "Paste the public website address to approve a one-time read.",

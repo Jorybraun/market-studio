@@ -855,7 +855,7 @@ test("one goal builds editable cards and requires approval before packet review"
     await expect(page.locator(".planner-status")).toContainText(
       "Drafted by Local rules · no model",
     );
-    await expect(page.locator("#goal")).toHaveCount(0);
+    await expect(page.locator("#goal")).toBeEditable();
     await expect(page.getByText(/No sources run/)).toBeVisible();
     await page.screenshot({ path: info.outputPath("local-draft.png") });
     await button(page, "Review sources").click({ timeout: 55000 });
@@ -1113,6 +1113,44 @@ test("a company website needs approval and an edited profile guides the workflow
     server.closeAllConnections();
     server.close();
   }
+});
+
+test("local PIPEY follow-ups explain the draft, recover from unsupported requests and undo a buyer edit", async ({
+  page,
+}, info) => {
+  const ops: string[] = [];
+  page.on("request", (req) => {
+    if (req.url().endsWith("/api/ingest")) ops.push(req.postDataJSON().op);
+  });
+  await page.goto("/ingest?new");
+  await button(page, "PIPEY · London hiring").click();
+  await expect(page.getByLabel("First segment")).toHaveValue(/London/);
+  const chat = page.locator("#goal");
+  const ask = async (text: string) => {
+    await expect(chat).toBeEditable();
+    await chat.fill(text);
+    await chat.press("Enter");
+    await expect(chat).toHaveValue("");
+  };
+  await ask("Why this market?");
+  await expect(page.getByText(/Draft rationale:/)).toBeVisible();
+  await ask("Run all searches");
+  await expect(page.getByText(/No changes made/)).toBeVisible();
+  await ask("Open buyer");
+  const owner = page.getByLabel("Work owner");
+  await owner.fill("Customer team lead");
+  await ask("Set buyer to Head of Delivery");
+  await expect(owner).toHaveValue("Head of Delivery");
+  await expect(chat).toBeInViewport();
+  await page.screenshot({ path: info.outputPath("local-edit.png") });
+  await button(page, "Undo").click();
+  await expect(owner).toHaveValue("Customer team lead");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await ask("What would disprove this?");
+  await expect(page.getByText(/Check for:.*Hold:/s)).toBeVisible();
+  await expect(chat).toBeInViewport();
+  await page.screenshot({ path: info.outputPath("local-mobile.png") });
+  expect(ops.filter((op) => op !== "index")).toEqual(Array(6).fill("converse"));
 });
 
 test("one market choice connects buyer, trigger, holds and editable searches without a grant", async ({
