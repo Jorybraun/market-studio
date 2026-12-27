@@ -143,24 +143,26 @@ async function website(s: Site, state: State, c: Context): Promise<Step> {
           ...options("text/plain"),
           maxBytes: 512000,
           redirect: (t) => {
-            if (c.exactPageOnly) throw new Skip("robots.txt redirected");
+            if (c.exactPageOnly)
+              throw new Skip("robots.txt redirected", false, undefined, true);
             if (t.origin !== u.origin || !inside(t))
-              throw new Skip("robots.txt unavailable");
+              throw new Skip("robots.txt unavailable", false, undefined, true);
           },
         },
         c.plan.limits.attempts,
         500,
       ).catch((e) => {
         if (c.signal.aborted || e instanceof Budget) throw e;
-        if (e instanceof Skip) throw e;
-        throw new Skip("robots.txt unavailable");
+        if (e instanceof Skip)
+          throw new Skip(e.message, e.transient, e.wait, true);
+        throw new Skip("robots.txt unavailable", false, undefined, true);
       });
       if (
         res.status !== 404 &&
         res.status !== 410 &&
         (res.status < 200 || res.status >= 300)
       )
-        throw new Skip("robots.txt unavailable");
+        throw new Skip("robots.txt unavailable", false, undefined, true);
       state.robots[u.origin] =
         res.status >= 200 && res.status < 300 ? res.body.toString("utf8") : "";
     }
@@ -286,7 +288,7 @@ async function website(s: Site, state: State, c: Context): Promise<Step> {
   } catch (e) {
     if (!(e instanceof Skip)) throw e;
     bump(state, e.message);
-    if (e.transient || e.message === "robots.txt unavailable")
+    if (e.transient || e.retry || e.message === "robots.txt unavailable")
       state.missed.push({ ...next, reason: e.message });
     return {
       state,

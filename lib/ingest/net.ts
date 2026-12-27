@@ -49,6 +49,7 @@ export class Skip extends Error {
     message: string,
     readonly transient = false,
     readonly wait?: number,
+    readonly retry = false,
   ) {
     super(message);
   }

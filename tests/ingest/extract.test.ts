@@ -52,6 +52,23 @@ it("keeps ordinary page text and does not invent a posting", () => {
   expect(page.text).toBe("We identify acquisition targets.");
 });
 
+it("does not repeat a visible job description from JSON-LD", () => {
+  const description = "You write production code with customers in London.";
+  const page = html(
+    `<title>Forward Deployed Engineer</title>
+     <p>${description}</p>
+     <script type="application/ld+json">${JSON.stringify({
+       "@type": "JobPosting",
+       title: "Forward Deployed Engineer",
+       hiringOrganization: { name: "Example Ltd" },
+       description: `<p>${description}</p>`,
+     })}</script>`,
+    "https://jobs.example.test/example/role",
+  );
+  expect(page.text).toBe(description);
+  expect(page.text.split(description)).toHaveLength(2);
+});
+
 it("uses the published description when a script shell has no JobPosting", () => {
   const page = html(
     `<title>Careers</title>

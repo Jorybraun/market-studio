@@ -88,7 +88,7 @@ function publishedText(
   source: string,
   meta: Record<string, string>,
 ) {
-  const parts = [body];
+  const postings: { text: string; description: string }[] = [];
   let data: string | undefined;
   const parser = new Parser({
     onopentag(tag, attrs) {
@@ -113,22 +113,33 @@ function publishedText(
           : parsed;
       for (const item of Array.isArray(items) ? items : [items]) {
         const posting = jobPosting(item);
-        if (posting) parts.push(posting);
+        if (posting) postings.push(posting);
       }
     },
   });
   parser.write(source);
   parser.end();
-  const published = tidy(parts.filter(Boolean).join("\n"));
-  if (published) return published;
-  return tidy(meta.description ?? meta["og:description"] ?? "");
+  if (!body) {
+    const text = tidy(postings.map((posting) => posting.text).join("\n"));
+    if (text) return text;
+    return tidy(meta.description ?? meta["og:description"] ?? "");
+  }
+  const extra = postings
+    .filter((posting) => !containsPassage(body, posting.description))
+    .map((posting) => posting.text);
+  return tidy([body, ...extra].filter(Boolean).join("\n"));
+}
+function containsPassage(body: string, passage: string) {
+  const haystack = body.replace(/\s+/g, " ").toLowerCase();
+  const needle = passage.replace(/\s+/g, " ").toLowerCase();
+  return Boolean(needle) && haystack.includes(needle);
 }
 function jobPosting(item: unknown) {
-  if (!item || typeof item !== "object") return "";
+  if (!item || typeof item !== "object") return;
   const row = item as Record<string, unknown>;
   const types = [row["@type"] ?? []].flat();
   if (!types.includes("JobPosting") || typeof row.description !== "string")
-    return "";
+    return;
   const org =
     row.hiringOrganization && typeof row.hiringOrganization === "object"
       ? (row.hiringOrganization as { name?: unknown }).name
@@ -152,17 +163,21 @@ function jobPosting(item: unknown) {
     })
     .filter(Boolean)
     .join(" · ");
-  return tidy(
-    [
-      typeof row.title === "string" ? row.title : "",
-      typeof org === "string" ? org : "",
-      place,
-      typeof row.datePosted === "string" ? row.datePosted : "",
-      htmlFragment(row.description),
-    ]
-      .filter(Boolean)
-      .join("\n"),
-  );
+  const description = htmlFragment(row.description);
+  return {
+    description,
+    text: tidy(
+      [
+        typeof row.title === "string" ? row.title : "",
+        typeof org === "string" ? org : "",
+        place,
+        typeof row.datePosted === "string" ? row.datePosted : "",
+        description,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    ),
+  };
 }
 function htmlFragment(source: string) {
   const text: string[] = [];
