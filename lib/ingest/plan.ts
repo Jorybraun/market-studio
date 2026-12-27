@@ -184,12 +184,27 @@ export type Firm = {
   support: Finding[];
   against: Finding[];
 };
+const assumption = z.string().trim().min(3).max(240);
+export const marketThesis = z.strictObject({
+  segment: assumption,
+  alternative: assumption,
+  rationale: assumption,
+  icp: assumption,
+  buyer: assumption,
+  approver: assumption,
+  trigger: assumption,
+  window: assumption,
+  exclusions: assumption,
+  hold: assumption,
+});
 export const plan = z.strictObject({
   schemaVersion: z.literal(1),
   kind: z.literal("ingestion"),
   revision: z.int().positive(),
   name,
   brief: z.strictObject({
+    thesis: marketThesis.optional(),
+    starter: z.enum(["pipey", "advisory"]).optional(),
     question: z
       .string()
       .trim()
