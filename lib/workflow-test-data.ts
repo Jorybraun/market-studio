@@ -126,7 +126,10 @@ export function testDependencies(
               dateBasis: "publication",
               text: c.text,
               raw: Buffer.from(c.text),
-              receipt: { position: position + 1 },
+              receipt: {
+                query: "A search the operator approved",
+                position: position + 1,
+              },
               companies: [
                 {
                   number: c.number,

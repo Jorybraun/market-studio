@@ -65,11 +65,21 @@ export function savedReader(ingest: Ingest, documents: number[]): ReadSource {
       next: more ? String(next) : null,
       requests: 0,
       costMicros: 0,
-      items: page.map(({ document }) => ({
-        accountId: member.accountId,
-        document:
-          document.kind === "record" ? document : { ...document, raw: "" },
-      })),
+      items: page.map(({ document }) => {
+        const { receipt, kind, raw } = document;
+        return {
+          accountId: member.accountId,
+          document: {
+            ...document,
+            raw: kind === "record" ? raw : "",
+            // The operator approved the search when these pages were collected.
+            receipt:
+              receipt && typeof receipt === "object"
+                ? { ...receipt, query: undefined }
+                : receipt,
+          },
+        };
+      }),
     };
   };
 }

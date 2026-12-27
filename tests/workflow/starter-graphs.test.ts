@@ -68,7 +68,7 @@ function dependencies(store: Store, calls: string[]) {
         dateBasis: "publication",
         text: sentence,
         raw: Buffer.from(sentence),
-        receipt: { position: 1 },
+        receipt: { query: "A search the operator approved", position: 1 },
         companies: [
           {
             number,
