@@ -58,6 +58,9 @@ export const confirmOperations = (dependencies: OperationDependencies) => [
           .filter((l) => l.basis === "register")
           .map((l) => l.row.registration_number),
       );
+      // Several pages can share a site or a company. Read each one once.
+      const printed = new Map<string, Printed>();
+      const rows = new Map<string, Row | { issue: string } | null>();
       const added: Listing[] = [];
       let sites = 0;
       let confirmed = 0;
@@ -78,51 +81,63 @@ export const confirmOperations = (dependencies: OperationDependencies) => [
         let number = listing.row.registration_number;
         if (!number && URL.canParse(listing.row.source_ref)) {
           const { origin } = new URL(listing.row.source_ref);
-          const { numbers } = (await context.effect(
-            {
-              key: "site:" + origin,
-              grant: "source.read",
-              maxCostMicros: 0,
-              input: toJson({ origin, pages: config.pages }),
-            },
-            async (signal) => {
-              const value: Printed = { numbers: [], url: null };
-              for (const path of config.pages) {
-                // A missing page is normal. Try the next one.
-                const page = await readPage(origin + path, signal).catch(
-                  () => null,
-                );
-                signal.throwIfAborted();
-                const found = page ? companyNumbers(page.text) : [];
-                if (!found.length) continue;
-                value.numbers = found.map((f) => f.number);
-                value.url = origin + path;
-                break;
-              }
-              return { value, costMicros: 0, receipt: { url: value.url } };
-            },
-          )) as Printed;
+          const { numbers } =
+            printed.get(origin) ??
+            ((await context.effect(
+              {
+                key: "site:" + origin,
+                grant: "source.read",
+                maxCostMicros: 0,
+                input: toJson({ origin, pages: config.pages }),
+              },
+              async (signal) => {
+                const value: Printed = { numbers: [], url: null };
+                for (const path of config.pages) {
+                  // A missing page is normal. Try the next one.
+                  const page = await readPage(origin + path, signal).catch(
+                    () => null,
+                  );
+                  signal.throwIfAborted();
+                  const found = page ? companyNumbers(page.text) : [];
+                  if (!found.length) continue;
+                  value.numbers = found.map((f) => f.number);
+                  value.url = origin + path;
+                  break;
+                }
+                return { value, costMicros: 0, receipt: { url: value.url } };
+              },
+            )) as Printed);
+          printed.set(origin, { numbers, url: null });
           if (numbers.length === 1) number = numbers[0];
         }
         if (!number) {
           listings.push(listing);
           continue;
         }
-        const row = (await context.effect(
-          {
-            key: "company:" + number,
-            grant: "companies-house.read",
-            maxCostMicros: 0,
-            input: toJson({ number }),
-          },
-          async (signal) => {
-            const value = await lookup(number, signal).catch(() => {
-              signal.throwIfAborted();
-              return { issue: "Register read failed" };
-            });
-            return { value: toJson(value), costMicros: 0, receipt: { number } };
-          },
-        )) as Row | { issue: string } | null;
+        const seen = rows.get(number);
+        const row =
+          seen !== undefined
+            ? seen
+            : ((await context.effect(
+                {
+                  key: "company:" + number,
+                  grant: "companies-house.read",
+                  maxCostMicros: 0,
+                  input: toJson({ number }),
+                },
+                async (signal) => {
+                  const value = await lookup(number, signal).catch(() => {
+                    signal.throwIfAborted();
+                    return { issue: "Register read failed" };
+                  });
+                  return {
+                    value: toJson(value),
+                    costMicros: 0,
+                    receipt: { number },
+                  };
+                },
+              )) as Row | { issue: string } | null);
+        rows.set(number, row);
         if (row && "issue" in row) failed++;
         if (!row || "issue" in row) {
           listings.push(listing);

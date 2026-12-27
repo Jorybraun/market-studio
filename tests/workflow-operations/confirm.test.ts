@@ -93,3 +93,56 @@ test("a website is confirmed only by one printed number that the register knows"
     "09999999",
   ]);
 });
+
+test("pages that share a site or a company are looked up once", async () => {
+  const keys: string[] = [];
+  const once = {
+    ...context,
+    effect: async (
+      { key }: { key: string },
+      call: (s: AbortSignal) => Promise<{ value: unknown }>,
+    ) => {
+      if (keys.includes(key)) throw Error("Duplicate effect key " + key);
+      keys.push(key);
+      return (await call(new AbortController().signal)).value;
+    },
+  } as unknown as OperationContext;
+  const catalog = createOperationCatalog({
+    readPage: async (url: string) => ({
+      url,
+      text: "Company number 01234567.",
+    }),
+    lookupCompany: async (number: string) => ({
+      ...row("ONE LTD", number),
+      status: "active",
+    }),
+  });
+  const market = await catalog.get("define-market@1")!.run(context, {
+    config: {
+      name: "M",
+      question: "Which companies?",
+      jurisdiction: "GB",
+      industries: ["70229"],
+    },
+    inputs: {},
+  });
+  if (market.type !== "emit") throw Error("No market");
+  const result = await catalog.get("confirm-companies@1")!.run(once, {
+    config: { pages: ["/"] },
+    inputs: {
+      companies: {
+        market: market.value,
+        listings: ["one", "one", "alias"].map((n) => site(n + ".example")),
+        coverage: [],
+      },
+    },
+  });
+  expect(result).toMatchObject({
+    summary: "3 of 3 websites confirmed on the register",
+  });
+  expect(keys).toEqual([
+    "site:https://one.example",
+    "company:01234567",
+    "site:https://alias.example",
+  ]);
+});
