@@ -160,18 +160,18 @@ function ukEntry(entry: string) {
 }
 
 function ukLocations(location: string) {
-  return location.split(/[·\r\n]+/).every((line) =>
-    line
-      .replace(/\(([^()]+)\)/g, (label, content: string) =>
-        content
-          .split(/[/,;|]|\bor\b/i)
-          .every((part) => /^(?:hybrid|remote|on[ -]?site)$/i.test(part.trim()))
-          ? " "
-          : label,
-      )
-      .split(/[;/|]|\bor\b/i)
-      .every(ukEntry),
-  );
+  const entries = location
+    .replace(/\(([^()]+)\)/g, (label, content: string) =>
+      content
+        .split(/[/,;|]|\bor\b/i)
+        .every((part) => /^(?:hybrid|remote|on[ -]?site)$/i.test(part.trim()))
+        ? " "
+        : label,
+    )
+    .split(/[·;/|\r\n]+|\bor\b/i)
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  return entries.length > 0 && entries.every(ukEntry);
 }
 
 // A literal screen of one vacancy. Never assemble a positive from multiple
