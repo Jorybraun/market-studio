@@ -465,6 +465,19 @@ it("Hold a UK role that requires work from a US customer site", async () => {
   expect(store.open(key).packet!.screen.roles[0].conflict).toBeTruthy();
 });
 
+it("Count customer staff who use the product as direct user contact", async () => {
+  await feed([
+    {
+      ...job,
+      descriptionPlain:
+        "Work directly with customer staff who use our platform daily.",
+    },
+  ]);
+  expect(
+    store.open(key).packet!.screen.roles[0].checks[0].support,
+  ).not.toBeNull();
+});
+
 it("checks Greenhouse totals and decodes escaped markup, and includes Lever list duties and notices", () => {
   const gh: Board = { ...board, provider: "Greenhouse" };
   const jobs = [
