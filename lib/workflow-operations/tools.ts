@@ -251,7 +251,11 @@ export function toolOperations(dependencies: OperationDependencies) {
           if (!args.success) {
             const problem = invalidArgs(args.error);
             // Bad data is an outcome. A bad setting is a mistake to fix.
-            if (config.settings.some((s) => s.value.includes("{")))
+            const fromInput = (name: unknown) =>
+              config.settings.some(
+                (s) => s.name === name && s.value.includes("{"),
+              );
+            if (args.error.issues.every(({ path }) => fromInput(path[0])))
               return nothing(problem.slice(0, 300));
             throw Error(`${tool.title}: ${problem}`);
           }
