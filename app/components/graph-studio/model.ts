@@ -68,6 +68,8 @@ export type Workspace = {
   data: SavedData[];
   // Built-in type names.
   types: string[];
+  // Connected models an agent can use.
+  models: string[];
   graphs: SavedGraph[];
   revisions: Record<string, GraphDefinition>;
   catalog: CatalogEntry[];
@@ -166,10 +168,12 @@ export type Command = z.infer<typeof command>;
 export type Ports = {
   inputs: Record<string, Port>;
   outputs: Record<string, Port>;
+  // The access an operation needs with these settings.
+  grants?: string[];
 };
 export type Context = Pick<
   Workspace,
-  "catalog" | "revisions" | "ports" | "data" | "types"
+  "catalog" | "revisions" | "ports" | "data" | "types" | "models"
 >;
 
 export function typeLabel(type: string, { data }: Pick<Workspace, "data">) {
@@ -245,22 +249,34 @@ export const operationOf = (node: GraphNode | undefined, context: Context) =>
       )
     : undefined;
 
-export const isFunction = (node: GraphNode) =>
-  node.kind === "operation" &&
-  ["function", "custom-function"].includes(node.operation);
+export const grantsFor = (node: GraphNode | undefined, context: Context) =>
+  (node && context.ports[nodeKey(node)]?.grants) ??
+  operationOf(node, context)?.grants ??
+  [];
+
+// A step whose definition a person writes, so it is worth saving for reuse.
+export const reusable = (node: GraphNode) =>
+  node.kind !== "operation"
+    ? undefined
+    : ["function", "custom-function"].includes(node.operation)
+      ? "function"
+      : node.operation === "agent"
+        ? "agent"
+        : undefined;
 
 export const bodyOf = (node: GraphNode | undefined, context: Context) =>
   node && node.kind !== "operation"
     ? context.revisions[graphKey(node.body.graph, node.body.revision)]
     : undefined;
 
-// Every operation a step runs, including those inside nested graphs.
+// Every operation a step runs, including those inside nested graphs, with the
+// access it needs.
 export function operationsIn(
   node: GraphNode,
   context: Context,
 ): CatalogEntry[] {
   const own = operationOf(node, context);
-  if (own) return [own];
+  if (own) return [{ ...own, grants: grantsFor(node, context) }];
   return (bodyOf(node, context)?.nodes ?? []).flatMap((n) =>
     operationsIn(n, context),
   );

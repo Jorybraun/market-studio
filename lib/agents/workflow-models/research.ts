@@ -9,7 +9,7 @@ import { researchModelRefs } from "../../workflow-operations/models";
 import { send } from "./language";
 
 // List prices in USD per million tokens, from the AI Gateway model list.
-const prices = {
+export const prices = {
   reader: { input: 0.75, output: 3.75 },
   verifier: { input: 1, output: 5 },
 };

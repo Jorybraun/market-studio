@@ -72,6 +72,7 @@ async function create() {
         decisionModels: models.decisionModels,
         plannerModel: models.plannerModel,
         researchModels: models.researchModels,
+        agentModels: models.agentModels,
       };
   const catalog = createOperationCatalog(dependencies);
   const workflow = new Workflow({

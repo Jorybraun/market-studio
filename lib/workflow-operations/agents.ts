@@ -210,7 +210,7 @@ export function agentOperations(dependencies: OperationDependencies) {
   ];
   const decide = defineOperation({
     id: "decide-company",
-    title: "Agent",
+    title: "Company decision",
     description:
       "Send one company and its verified facts to a pinned agent. The editable prompt asks what to decide, and the named routes define its typed company outputs. If no route reaches the minimum probability, the company leaves by unknown.",
     config: z.strictObject({

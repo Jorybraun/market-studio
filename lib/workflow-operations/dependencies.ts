@@ -4,6 +4,7 @@ import type { readPage } from "../ingest/company";
 import type { Ingest } from "../ingest/store";
 import type { ResearchModel } from "../research";
 import type { lookupCompany, search } from "../source";
+import type { AgentModel } from "./agent";
 import type { DecisionModel } from "./agents";
 import type { FindData } from "./types";
 
@@ -27,6 +28,8 @@ export type OperationDependencies = {
   plannerModel?: PlannerModel;
   // Research models by researchModelKey(). Reader and verifier must differ.
   researchModels?: ReadonlyMap<string, ResearchModel>;
+  // Models an Agent card can choose, by model name.
+  agentModels?: ReadonlyMap<string, AgentModel>;
   // Bounded decision agents, such as Jev, by version hash.
   decisionModels?: ReadonlyMap<string, DecisionModel>;
 };

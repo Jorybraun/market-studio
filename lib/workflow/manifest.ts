@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { operationKey, type OperationCatalog } from "./contract";
+import { grantsOf, operationKey, type OperationCatalog } from "./contract";
 import { graphKey, nodePorts, type Library } from "./graph";
 import { digest } from "./json";
 
@@ -29,9 +29,10 @@ export function buildManifest(
       operations[key + "/" + node.id] = digest({
         operation: name,
         effect: operation.effect,
-        grants: operation.grants,
+        grants: grantsOf(operation, node.config),
         config: z.toJSONSchema(operation.config, { unrepresentable: "any" }),
         ports: nodePorts(node, library, catalog),
+        ...(operation.pin && { pin: operation.pin(node.config) }),
       });
     }
   }
@@ -43,10 +44,13 @@ export function requiredGrants(library: Library, catalog: OperationCatalog) {
   const grants = new Set<string>();
   for (const { definition } of library)
     for (const node of definition.nodes)
-      if (node.kind === "operation")
-        for (const grant of catalog.get(
+      if (node.kind === "operation") {
+        const operation = catalog.get(
           operationKey(node.operation, node.revision),
-        )?.grants ?? [])
-          grants.add(grant);
+        );
+        if (operation)
+          for (const grant of grantsOf(operation, node.config))
+            grants.add(grant);
+      }
   return [...grants].sort();
 }

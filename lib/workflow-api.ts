@@ -3,7 +3,9 @@ import { buildGraph } from "./agents/graph-builder";
 import {
   checkGraph,
   evidence,
+  grantsOf,
   nodePorts,
+  operationKey,
   type DataDefinition,
   type GraphDefinition,
   type Library,
@@ -60,7 +62,13 @@ function check(
   const ports: Record<string, Ports> = {};
   for (const node of definition.nodes)
     try {
-      ports[nodeKey(node)] = nodePorts(node, library, catalog);
+      const operation =
+        node.kind === "operation" &&
+        catalog.get(operationKey(node.operation, node.revision));
+      ports[nodeKey(node)] = {
+        ...nodePorts(node, library, catalog),
+        ...(operation && { grants: [...grantsOf(operation, node.config)] }),
+      };
     } catch {
       // checkGraph reports the reason.
     }
@@ -202,6 +210,7 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
         runs: await snapshots(server),
         data: storage.allData(),
         types: Object.keys(portTypes),
+        models: [...(server.dependencies.agentModels?.keys() ?? [])],
         testData: testData(),
       } satisfies Workspace;
     }

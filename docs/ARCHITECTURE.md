@@ -61,6 +61,14 @@ A data type is a saved list of fields. A change makes a new revision, and a grap
 
 A Function runs a person's JavaScript in the sandbox on typed inputs. It returns only their own data types, so code cannot create companies or checked facts. The runtime refuses evidence that was not in the inputs. A value without evidence is shown as having no source.
 
+### Tool and Agent
+
+A Tool makes one journaled read with an installed connector and returns documents. A source that cannot be read is a result with a reason, not a failed run.
+
+An Agent has a prompt, one connected model, typed inputs, allowed tools and sites, outputs in a person's own data, a step limit and a spending limit. Each model call and read is journaled, so replay makes no calls. Before each call, the worst possible cost must fit in what is left of the limit. Every value needs evidence copied from an input or quoted exactly from a document. When the evidence is missing or a limit is reached, the agent leaves by `unanswered`.
+
+A step asks only for the grants its settings use.
+
 ## Data stores
 
 The local acquisition build uses one SQLite database per workspace. It keeps content-addressed bytes in the immutable `ingest_blobs` table, not yet in a separate directory. The following is the target split for the full vertical slice:

@@ -1,13 +1,13 @@
 "use client";
 import { Plus, X } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type {
   GraphDefinition,
   GraphNode,
 } from "../../../lib/workflow/contract";
 import {
   contains,
-  isFunction,
+  reusable,
   type CatalogEntry,
   type SavedGraph,
   type Workspace,
@@ -66,10 +66,14 @@ export function AddStep({
       !contains(d, graph, workspace.revisions) &&
       matches(d.name),
   );
-  const functions = graphs.filter(({ definition: d }) => {
-    return d.nodes.length === 1 && isFunction(d.nodes[0]);
-  });
-  const flows = graphs.filter((g) => !functions.includes(g));
+  const own = (kind: "function" | "agent") =>
+    graphs.filter(({ definition: d }) => {
+      return d.nodes.length === 1 && reusable(d.nodes[0]) === kind;
+    });
+  const saved = { function: own("function"), agent: own("agent") };
+  const flows = graphs.filter(
+    (g) => !saved.function.includes(g) && !saved.agent.includes(g),
+  );
   if (!open)
     return (
       <button className="gs-add" onClick={() => setOpen(true)}>
@@ -127,28 +131,32 @@ export function AddStep({
             <small>{o.description}</small>
           </button>
         ))}
-      {functions.length > 0 && <h4>Your functions</h4>}
-      {functions.map((g) => (
-        <div key={g.definition.id} className="gs-reuse">
-          <b>{g.definition.name}</b>
-          <button
-            aria-label={`Add function: ${g.definition.name}`}
-            onClick={() => pick(() => addGraph(g, "subgraph"))}
-          >
-            Add function
-          </button>
-          {fits(g.definition)
-            .filter((kind) => kind !== "subgraph")
-            .map((kind) => (
+      {(["function", "agent"] as const).map((type) => (
+        <Fragment key={type}>
+          {saved[type].length > 0 && <h4>Your {type}s</h4>}
+          {saved[type].map((g) => (
+            <div key={g.definition.id} className="gs-reuse">
+              <b>{g.definition.name}</b>
               <button
-                key={kind}
-                aria-label={`${uses[kind]}: ${g.definition.name}`}
-                onClick={() => pick(() => addGraph(g, kind))}
+                aria-label={`Add ${type}: ${g.definition.name}`}
+                onClick={() => pick(() => addGraph(g, "subgraph"))}
               >
-                {uses[kind]}
+                Add {type}
               </button>
-            ))}
-        </div>
+              {fits(g.definition)
+                .filter((kind) => kind !== "subgraph")
+                .map((kind) => (
+                  <button
+                    key={kind}
+                    aria-label={`${uses[kind]}: ${g.definition.name}`}
+                    onClick={() => pick(() => addGraph(g, kind))}
+                  >
+                    {uses[kind]}
+                  </button>
+                ))}
+            </div>
+          ))}
+        </Fragment>
       ))}
       {flows.length > 0 && <h4>Your graphs</h4>}
       {flows.map((g) => (

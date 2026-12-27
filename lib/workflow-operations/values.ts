@@ -219,7 +219,30 @@ export const outreach = z.strictObject({
 });
 export type Outreach = z.infer<typeof outreach>;
 
+// What a tool returned. `text` is the source's own words, so an exact part of it
+// can be quoted as evidence.
+export const document = z.strictObject({
+  source: text(200),
+  url: z.string().max(4000).nullable(),
+  observedAt: z.string().min(1).max(40),
+  text: z.string().max(60_000),
+});
+export type SourceDocument = z.infer<typeof document>;
+export const documents = z.strictObject({
+  tool: z.string(),
+  request: z.record(z.string(), z.string()),
+  documents: z.array(document).max(100),
+  // How many matches the source reported, or null when it does not say.
+  total: z.int().nonnegative().nullable(),
+  // Why the source could not be read, or null.
+  problem: z.string().max(300).nullable(),
+});
+export type Documents = z.infer<typeof documents>;
+
 export const portTypes = {
+  documents,
+  // An agent that could not answer within its limits says why.
+  unanswered: z.strictObject({ reason: z.string().max(1000) }),
   outreach,
   "Item<outreach>[]": z.array(
     z.strictObject({ key: z.string(), value: outreach }),

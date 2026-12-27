@@ -2,13 +2,13 @@ import { z } from "zod";
 import type { Json } from "../workflow/contract";
 import {
   baseType,
-  evidence,
   listOf,
   type DataDefinition,
   type Evidence,
 } from "../workflow/data";
 import { view } from "./custom";
 import { defineOperation, toJson } from "./define";
+import { citations, Grounding } from "./grounding";
 import { sandbox } from "./sandbox";
 import { findData, typeSchema, type FindData } from "./types";
 import type { Claim, Cohort, Company, PortType } from "./values";
@@ -91,16 +91,6 @@ export function shown(type: string, value: unknown): Json {
   );
 }
 
-const citationKey = ({ source, url, observedAt, quote }: Evidence) =>
-  JSON.stringify([source, url, observedAt, quote]);
-export function citations(value: Json, found = new Set<string>()) {
-  const parsed = evidence.safeParse(value);
-  if (parsed.success) found.add(citationKey(parsed.data));
-  else if (value && typeof value === "object")
-    for (const child of Object.values(value)) citations(child, found);
-  return found;
-}
-
 // A field may be a plain value. A field left out is unknown.
 function record(definition: DataDefinition, value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value))
@@ -127,7 +117,7 @@ function record(definition: DataDefinition, value: unknown) {
 export function conform(
   type: string,
   value: unknown,
-  known: ReadonlySet<string>,
+  known: Grounding,
   find: FindData | undefined,
 ) {
   const definition = findData(type, find)!;
@@ -149,8 +139,8 @@ export function conform(
     const [issue] = parsed.error.issues;
     throw Error(issue.path.join(".") + ": " + issue.message);
   }
-  for (const cited of citations(toJson(parsed.data)))
-    if (!known.has(cited)) throw Error("it cites evidence it was not given");
+  if (citations(toJson(parsed.data)).some((item) => !known.supports(item)))
+    throw Error("it cites evidence it was not given");
   return toJson(parsed.data);
 }
 
@@ -167,7 +157,7 @@ export const functionOperations = (find: FindData | undefined) => [
       id: "function",
       title: "Function",
       description:
-        'Run your own JavaScript on typed inputs and return your own data. Select this card and tell Eve what it should do, or write the code. `input` holds each input by name. Return { output: "name", value }, where name is one of the outputs. A field is { value, evidence }, or just the value. Leave a field out, or use null, when it is unknown. evidence is a list of { source, url, observedAt, quote } copied from the inputs: the code cannot write its own. A list is [{ key, value }] with unique keys. A company has accountId, name, number, status, region, industries, decisions, and facts and contradicted (each with kind, value and evidence). A cohort is { companies }. The code has no network, files, clock or randomness.',
+        'Run your own JavaScript on typed inputs and return your own data. Select this card and tell Eve what it should do, or write the code. `input` holds each input by name. Return { output: "name", value }, where name is one of the outputs. A field is { value, evidence }, or just the value. Leave a field out, or use null, when it is unknown. evidence is a list of { source, url, observedAt, quote } copied from the inputs. From a documents input ({ documents: [{ source, url, observedAt, text }], problem }), quote an exact part of text. The code cannot write its own evidence. A list is [{ key, value }] with unique keys. A company has accountId, name, number, status, region, industries, decisions, and facts and contradicted (each with kind, value and evidence). A cohort is { companies }. The code has no network, files, clock or randomness.',
       config: z.strictObject({
         inputs: inputPorts,
         outputs: outputPorts,
@@ -222,7 +212,12 @@ export const functionOperations = (find: FindData | undefined) => [
           );
         let value: Json;
         try {
-          value = conform(port.type, answer.data.value, citations(input), find);
+          value = conform(
+            port.type,
+            answer.data.value,
+            new Grounding(input),
+            find,
+          );
         } catch (error) {
           throw Error(
             `Output "${port.name}": ${error instanceof Error ? error.message : "not valid"}`,

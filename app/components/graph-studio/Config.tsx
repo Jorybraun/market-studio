@@ -15,7 +15,8 @@ import type { Selection } from "./GraphCanvas";
 import {
   bodyOf,
   connect,
-  isFunction,
+  grantsFor,
+  reusable,
   operationOf,
   operationsIn,
   portsOf,
@@ -72,6 +73,30 @@ function Field({
 }) {
   const label = schema.title ?? words(name);
   const item = schema.items as Schema | undefined;
+  if (item?.enum) {
+    const chosen = Array.isArray(value) ? value : [];
+    return (
+      <fieldset className="gs-rows">
+        <legend>{label}</legend>
+        {item.enum.map((option) => (
+          <label key={String(option)} className="gs-check">
+            <input
+              type="checkbox"
+              checked={chosen.includes(option as Json)}
+              onChange={(e) =>
+                onChange(
+                  e.target.checked
+                    ? [...chosen, option as Json]
+                    : chosen.filter((c) => c !== option),
+                )
+              }
+            />
+            {String(option)}
+          </label>
+        ))}
+      </fieldset>
+    );
+  }
   if (schema.type === "array" && item) {
     const rows = Array.isArray(value) ? value : [];
     const set = (i: number, next: Json) =>
@@ -155,6 +180,18 @@ function Field({
           context={context}
           onChange={onChange}
         />
+      ) : schema.models ? (
+        <select
+          value={String(value ?? "")}
+          onChange={(e) => onChange(e.target.value)}
+        >
+          {[...new Set([...context.models, String(value ?? "")])].map((m) => (
+            <option key={m} value={m}>
+              {m}
+              {context.models.includes(m) ? "" : " (not connected)"}
+            </option>
+          ))}
+        </select>
       ) : schema.enum ? (
         <select
           value={String(value ?? "")}
@@ -454,6 +491,7 @@ export function Config({
         : true,
   );
   const operation = operationOf(node, context);
+  const grants = [...grantsFor(node, context)];
   const body = bodyOf(node, context);
   const inside = node ? operationsIn(node, context) : [];
   const list = (values: string[]) => [...new Set(values)].join(", ") || "none";
@@ -552,11 +590,7 @@ export function Config({
                     <dt>Effect</dt>
                     <dd>{operation.effect}</dd>
                     <dt>Access</dt>
-                    <dd>
-                      {operation.grants.length
-                        ? operation.grants.join(", ")
-                        : "none"}
-                    </dd>
+                    <dd>{list(grants)}</dd>
                   </dl>
                 </section>
                 <h4>Settings</h4>
@@ -786,12 +820,12 @@ export function Config({
             edit={edit}
           />
         )}
-        {operation && operation.grants.length > 0 && (
-          <p className="gs-note">Needs access: {operation.grants.join(", ")}</p>
+        {operation && grants.length > 0 && (
+          <p className="gs-note">Needs access: {grants.join(", ")}</p>
         )}
-        {node?.kind === "operation" && isFunction(node) && (
+        {node?.kind === "operation" && reusable(node) && (
           <button onClick={() => void onExtractFunction(node)}>
-            Save as reusable function
+            Save as reusable {reusable(node)}
           </button>
         )}
         {node && (

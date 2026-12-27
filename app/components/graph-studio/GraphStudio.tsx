@@ -20,6 +20,7 @@ import {
   graphKey,
   nodeKey,
   place,
+  reusable,
   runsUnder,
   statusAt,
   type Checked,
@@ -490,11 +491,13 @@ export function GraphStudio() {
     );
   };
   const extractFunction = async (node: GraphNode & { kind: "operation" }) => {
-    const id = "function-" + crypto.randomUUID().slice(0, 8);
+    const id = `${reusable(node)}-` + crypto.randomUUID().slice(0, 8);
     const bodyNode = { ...node, id: "function" };
     const ports = workspace.ports[nodeKey(node)];
     if (!ports || !Object.keys(ports.outputs).length)
-      return setNotice({ text: "Give this function an output first." });
+      return setNotice({
+        text: `Give this ${reusable(node)} an output first.`,
+      });
     const routes = Object.entries(ports.outputs);
     const body: GraphDefinition = {
       schemaVersion: 1,
@@ -543,7 +546,7 @@ export function GraphStudio() {
         layout,
       });
       setNotice({
-        text: `Saved ${body.name} r${saved.revision} under Your functions. Save this graph to keep the reference.`,
+        text: `Saved ${body.name} r${saved.revision} under Your ${reusable(node)}s. Save this graph to keep the reference.`,
       });
     } catch (error) {
       fail(error);
