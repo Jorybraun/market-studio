@@ -637,6 +637,7 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await expect(firm).toContainText("Review saved");
     await expect(firm).toContainText("Our analysts");
     await expect(queue).toContainText("1 of 4 reviewed");
+    await page.setViewportSize({ width: 375, height: 812 });
     await reviews.selectOption("pending");
     await expect(sites).toHaveCount(3);
     await passages.selectOption("mixed");
@@ -645,9 +646,15 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await expect(sites).toHaveCount(1);
     await expect(firm).toBeVisible();
     await queue.scrollIntoViewIfNeeded();
+    await expect(reviews).toBeInViewport({ ratio: 1 });
+    await expect(passages).toBeInViewport({ ratio: 1 });
+    expect(await queue.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
     await page.screenshot({ path: test.info().outputPath("queue-phone.png") });
     await button(page, "Clear filters").click();
     await expect(sites).toHaveCount(4);
+    await page.setViewportSize({ width: 1360, height: 864 });
     expect(calls).toEqual(before);
     failing = false;
     await button(page, "Retry search2").click();
