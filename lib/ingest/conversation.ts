@@ -45,7 +45,7 @@ export const chatMessage = z.strictObject({
 });
 export type ChatMessage = z.infer<typeof chatMessage>;
 
-export function asksForWebsite(message: string) {
+export function asksForWebsite(message: string, requireSeller = false) {
   if (/https?:\/\/|(?:[\w-]+\.)+[a-z]{2,}(?:\/|\s|$)/i.test(message))
     return false;
   const normalized = message
@@ -60,6 +60,7 @@ export function asksForWebsite(message: string) {
     /^(?:read|check(?: out)?|inspect|review|(?:(?:take|have) a (?:quick )?)?look at|visit|scan|browse) (.+)$/,
   );
   if (!command) return false;
+  if (requireSeller && !/^(?:my|our) /.test(command[1])) return false;
   // Direct questions about the seller's own website can include a locale or brand.
   if (
     /^(?:can|could|will|would) you /.test(normalized) &&

@@ -145,7 +145,8 @@ export function Goal({
     runtime?.kind === "managed-agent-v1";
   const lastRequest = messages.at(-2);
   const address =
-    (lastRequest?.role === "user" && asksForWebsite(lastRequest.text)) ||
+    (lastRequest?.role === "user" &&
+      asksForWebsite(lastRequest.text, !fresh || !!focus)) ||
     ((interview || !messages.length) && !focus && !review)
       ? pageAddress(value)
       : undefined;
