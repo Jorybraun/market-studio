@@ -110,11 +110,6 @@ export function boardChecks(
   const prior = review && review.poll !== receipt.id ? review : undefined;
   const changed = !!prior && !!receipt.hash && prior.hash !== receipt.hash;
   const agency = packet?.screen.agency ?? [];
-  const restriction = agency.some((p) => p.role === check.id)
-    ? "Stop on every channel. Check this vacancy’s agency restrictions and authorised route."
-    : agency.length
-      ? "Agency wording on another listing. Check whether it applies here."
-      : null;
   const next = () => {
     if (hold)
       return "Use a current, complete board before relying on this role.";
@@ -122,7 +117,9 @@ export function boardChecks(
       return "Rejected for research. Stop on every channel.";
     if (review?.decision === "hold")
       return "Resolve the human hold before proceeding.";
-    if (restriction) return restriction;
+    // Identical board notices share one citation, even across multiple roles.
+    if (agency.length)
+      return "Stop on every channel. Check how the cited agency terms apply to this vacancy and whether a supplier route is authorised.";
     if (check.future) return "Verify the posting date.";
     if (check.conflict || check.checks.some((c) => c.conflict))
       return "Resolve conflicting scope or attendance requirements.";

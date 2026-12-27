@@ -178,6 +178,21 @@ it("replays reviews once and invalidates the old basis when agency evidence chan
   expect(checks().prior).toBeUndefined();
 });
 
+it("stops both roles when a repeated agency notice has a single citation", async () => {
+  const first = {
+    ...job,
+    descriptionPlain: job.descriptionPlain + " No agencies.",
+  };
+  await feed([
+    first,
+    { ...first, id: "b", jobUrl: "https://jobs.ashbyhq.com/example/b" },
+  ]);
+  const data = store.open(key);
+  expect(data.packet!.screen.agency).toHaveLength(1);
+  for (const role of data.packet!.screen.roles)
+    expect(boardChecks(data, role).next).toContain("Stop on every channel");
+});
+
 it("keeps human stops across reads but never applies them to another role", async () => {
   const poll = await feed([job]);
   store.review({
