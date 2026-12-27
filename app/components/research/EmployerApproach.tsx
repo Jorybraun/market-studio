@@ -92,12 +92,11 @@ function Approach({
               <p>{draft.body}</p>
             )}
           </div>
-          {!fixture && (
+          {!fixture && !editing && (
             <small>
-              {copy.template
-                ? "Subject and question from template v" +
-                  copy.template.split(":").at(-1)
-                : "Approval saves the generic offer, subject and question as template v1."}
+              {state.newRevision
+                ? "Approval saves this generic offer, subject and question as a new template revision."
+                : "Template v" + copy.template?.split(":").at(-1)}
             </small>
           )}
         </>

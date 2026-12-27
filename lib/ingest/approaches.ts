@@ -179,18 +179,18 @@ export function employerApproach(ingest: Ingest, request: Request) {
               throw Error(
                 "Check the GB company number and account suppression.",
               );
-            if (!draft.template) {
-              if (current)
-                throw Error(
-                  "A template was added. Edit and review the draft again.",
-                );
+            if (draft.template !== base.template)
+              throw Error(
+                "The template changed. Reload, edit and review the draft again.",
+              );
+            if (!current || draft.offer !== current.body) {
               learning = applyTemplate(ingest, version, {
-                action: "create",
+                action: "approveOffer",
                 subject: draft.subject,
                 body: draft.offer,
                 question: draft.question,
               });
-              draft.template = learning.templates[0].id;
+              draft.template = learning.templates.at(-1)!.id;
             }
             if (alreadyRecorded(cmd.number, draft.template))
               throw Error(
@@ -266,6 +266,8 @@ export function employerApproach(ingest: Ingest, request: Request) {
       id,
       draft,
       base,
+      newRevision:
+        !fixture && !draft?.approved && current?.body !== draft?.offer,
       blocked: blocked || suppressed(draft?.number),
       observation: latest() ?? draft?.simulation,
     };

@@ -153,6 +153,16 @@ it("pins the exact reviewed posting, rejects spoofed receipts and requires fresh
   expect(() => call({ ...send, previous: approved.id })).toThrow(/changed/);
   expect(() => call({ ...send, previous: edited.id })).toThrow(/Approve/);
   expect(learn().evidence).toEqual([]);
+  expect(edited.newRevision).toBe(true);
+  const revised = call({ action: "approve", previous: edited.id, number });
+  const sent = call({ ...send, previous: revised.id });
+  call({ ...observe, previous: sent.id });
+  const { templates, evidence } = learn();
+  expect(templates.map((t) => t.body)).toEqual([
+    draft.offer,
+    "An edited offer.",
+  ]);
+  expect(evidence[0].template).toBe(templates[1].id);
 });
 
 it("joins real-path manual observations to the original template and honors later stops", () => {

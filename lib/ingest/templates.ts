@@ -282,7 +282,14 @@ export function templateLearning(
 export function applyTemplate(
   ingest: Ingest,
   version: number,
-  cmd: TemplateCommand,
+  cmd:
+    | TemplateCommand
+    | {
+        action: "approveOffer";
+        subject: string;
+        body: string;
+        question: string;
+      },
 ) {
   const { s } = ingest;
   const thesis = ingest.version(version).brief.thesis;
@@ -311,6 +318,9 @@ export function applyTemplate(
       append(s, "template:" + version, { id, at, value }, null, null);
   };
   switch (cmd.action) {
+    case "approveOffer":
+      save(state.templates.length + 1, cmd.subject, cmd.body, cmd.question);
+      break;
     case "create":
       save(1, cmd.subject, cmd.body, cmd.question);
       break;
