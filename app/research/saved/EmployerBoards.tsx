@@ -111,6 +111,7 @@ function Review({
       ))}
       {data.history[0].id === data.receipt.id && (
         <form
+          key={history.at(-1)?.id ?? 0}
           onSubmit={async (e) => {
             e.preventDefault();
             const form = e.currentTarget;
@@ -130,7 +131,6 @@ function Review({
                 path,
               );
               onSaved(result);
-              form.reset();
               setMessage("Review saved. Original recommendation preserved.");
             } catch (e) {
               setMessage(
