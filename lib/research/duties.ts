@@ -36,7 +36,7 @@ const policy =
 const scope =
   /\b(?:UK|United Kingdom|Great Britain|England|Scotland|Wales|Northern Ireland|London|Bristol|Manchester|Edinburgh|Cambridge, UK)\b/i;
 const officeConflict =
-  /(?:\b(?:offices? in|based in|work from|located in|relocate to|on[- ]site in)\b.{0,30}\b(?:NYC|SF|New York|San Francisco|United States|USA|US)\b|\b(?:US|USA|United States)[- ]only\b)/i;
+  /(?:\b(?:offices? in|based in|work from|located in|relocate to|on[- ]site in)\b.{0,30}\b(?:NYC|SF|New York|San Francisco|United States|USA)\b|\b(?:offices? in|based in|work from|located in|relocate to|on[- ]site in) (?:the )?US\b|\b(?:US|USA|United States)[- ]only\b)/i;
 const handoff =
   /\b(?:hand (?:it |off )?over to|hand off to|handoff to|varies by engagement|pre[- ]sales only|not a coding role|no coding|no production|only (?:a )?prototype)\b/i;
 
@@ -254,9 +254,7 @@ export async function screenBoard(
     );
     const uk = scope.test(location);
     const conflict = spans.find(
-      (s) =>
-        handoff.test(s.excerpt) ||
-        (uk && officeConflict.test(s.excerpt.replace(/\bus\b/g, ""))),
+      (s) => handoff.test(s.excerpt) || (uk && officeConflict.test(s.excerpt)),
     );
     const reporting = spans.find((s) =>
       /\breport(?:s|ing)? (?:directly )?to\b/i.test(s.excerpt),

@@ -302,6 +302,17 @@ it("does not treat customer experience as a qualification", async () => {
   ).not.toBeNull();
 });
 
+it("Match US as a location following an attendance phrase", async () => {
+  await feed([
+    {
+      ...job,
+      descriptionPlain: job.descriptionPlain + " " + "Based in the us.",
+    },
+  ]);
+  const role = store.open(key).packet!.screen.roles[0];
+  expect(role.decision).toBe("hold");
+});
+
 it("checks Greenhouse totals and decodes escaped markup, and includes Lever list duties and notices", () => {
   const gh: Board = { ...board, provider: "Greenhouse" };
   const jobs = [
