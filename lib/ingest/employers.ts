@@ -52,7 +52,7 @@ const contains = (text: string, phrase: string) =>
   !!tokens(phrase) &&
   (" " + tokens(text) + " ").includes(" " + tokens(phrase) + " ");
 const role =
-  /\b(?:forward deployed|solutions?|deployment|implementation|applied ai|software|security|devops|data|sales) (?:engineer|architect|developer)\b/g;
+  /\b(?:(?:senior|junior|lead|principal|staff|graduate) )?(?:forward deployed|solutions?|deployment|implementation|applied ai|software|security|devops|data|sales) (?:engineer|architect|developer)\b/g;
 const city =
   /\b(?:london|edinburgh|manchester|bristol|birmingham|leeds|glasgow|cardiff|belfast)\b/g;
 const uk =
@@ -143,24 +143,29 @@ export function assessVacancy(
       "No testable role. Quote a required job title in the saved segment.",
     );
   const market = normalize(t.segment + " " + t.icp);
-  const cities = market.match(city) ?? [];
-  // An unrecognised segment qualifier may be a location. Never silently
-  // broaden it to the whole country just because it isn't in the city list.
-  const residual = normalize(unquoted(t.segment))
+  // Keep alternatives together, including places outside the common UK
+  // city list. A job title can supply the city only with UK-wide metadata.
+  const places = normalize(unquoted(t.segment))
     .replace(role, " ")
-    .replace(city, " ");
-  const qualifier = tokens(residual)
-    .split(" ")
-    .find(
-      (word) =>
-        word &&
-        !generic.has(stem(word)) &&
-        !/^(?:software|in|for|a|an|the|or|and|based|with|at|of)$/.test(word) &&
-        !contains(v.location, word),
-    );
-  if (qualifier) return hold("Verify segment scope or location: " + qualifier);
-  const inTitle = cities.find((c) => contains(v.title, c));
-  if (cities.length && !cities.some((c) => contains(v.location, c))) {
+    .split(/\bor\b|[,/]/)
+    .map((part) =>
+      tokens(part)
+        .split(" ")
+        .filter(
+          (word) =>
+            word &&
+            !generic.has(stem(word)) &&
+            !/^(?:software|in|for|a|an|the|and|based|with|at|of|either)$/.test(
+              word,
+            ),
+        )
+        .join(" "),
+    )
+    .filter(Boolean);
+  const icpCities = normalize(t.icp).match(city) ?? [];
+  for (const cities of [places, icpCities]) {
+    if (!cities.length || cities.some((c) => contains(v.location, c))) continue;
+    const inTitle = cities.find((c) => contains(v.title, c));
     if (!inTitle)
       return hold("Location not established: " + cities.join(" or "));
     if (!/^(?:uk|gb|united kingdom)$/i.test(v.location))
@@ -185,7 +190,10 @@ export function assessVacancy(
   )
     return hold("UK eligibility not established");
   if (
-    (brief.geography === "GB" || uk.test(market) || cities.length) &&
+    (brief.geography === "GB" ||
+      uk.test(market) ||
+      places.length ||
+      icpCities.length) &&
     /\b(?:USA?|United States|Canada|Ontario|Australia)\b/i.test(v.location)
   )
     return hold("Conflicting location: verify UK eligibility");
