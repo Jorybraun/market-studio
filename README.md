@@ -42,7 +42,14 @@ The board is a provisional employer account, not a legal-entity match. Versioned
 1. Configure an authorized local export to write `company-events.jsonl` next to the workspace database. Use one UTF-8 JSON object per line, up to 512 KiB per file. Example (fictional):
 
    ```json
-   {"number":"00123456","name":"Example Advisory","kind":"hiring","date":"2025-02-04","url":"https://example.test/jobs","quote":"Analysts compile acquisition target lists."}
+   {
+     "number": "00123456",
+     "name": "Example Advisory",
+     "kind": "hiring",
+     "date": "2025-02-04",
+     "url": "https://example.test/jobs",
+     "quote": "Analysts compile acquisition target lists."
+   }
    ```
 
 2. In **Signal watch** (`/ingest?new&watch`), choose **Allow local reads**. Studio checks the file every 10 seconds while the server runs, including after a restart. The tab can be closed. The export must supply exact GB numbers, public company quotes, HTTPS citations and event dates (UTC, not in the future). Use `hiring`, `mandate` or `service`. These are candidate signals, not verified facts. Studio does not visit citations or contact anyone.
