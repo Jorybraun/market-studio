@@ -6,11 +6,20 @@ if (!base || token.length < 32) {
   process.exit(1);
 }
 
+const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET || "";
+const protection = bypass
+  ? {
+      "x-vercel-protection-bypass": bypass,
+      "x-vercel-set-bypass-cookie": "true",
+    }
+  : {};
+
 const headers = {
   authorization: "Bearer " + token,
   "content-type": "application/json",
   origin: base,
   "sec-fetch-site": "same-origin",
+  ...protection,
 };
 
 async function call(op, body = {}) {
@@ -30,7 +39,7 @@ async function call(op, body = {}) {
 }
 
 const page = await fetch(base + "/graph-studio", {
-  headers: { authorization: "Bearer " + token },
+  headers: { authorization: "Bearer " + token, ...protection },
   redirect: "manual",
 });
 if (page.status === 401 || page.status === 307 || page.status === 302)
@@ -67,7 +76,6 @@ console.log(
       graph: graph.definition.id,
       run: snapshot.id,
       state: snapshot.state,
-      trace: snapshot.trace?.length ?? 0,
     },
     null,
     2,
