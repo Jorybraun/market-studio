@@ -30,7 +30,7 @@ const duties = [
 const negative =
   /\b(?:never|no|not(?! (?:only|just)\b)|without|won['’]t|don['’]t|doesn['’]t|isn['’]t|cannot|can['’]t|rather than|instead of)\b/i;
 const weak =
-  /\b(?:experience|years? of|ability to|nice to have|a plus|optional|ideally|might|may|could|comfortable|familiarity with|previously|preferably|passion for|skills? in|looking for|other teams?|our customers (?:can|use)|we (?:build|work|write|develop|own|ship))\b/i;
+  /\b(?:(?<!customer |user |client |product )experience|years? of|ability to|nice to have|a plus|optional|ideally|might|may|could|comfortable|familiarity with|previously|preferably|passion for|skills? in|looking for|other teams?|our customers (?:can|use)|we (?:build|work|write|develop|own|ship))\b/i;
 const policy =
   /\b(?:no (?:recruitment |recruiting |staffing )?agencies|unsolicited (?:cvs?|resumes?|résumés?|applications?|submissions?)|(?:agency|agencies).{0,100}(?:submissions|resumes|cvs|fees?|reliance|reduce|not accept|not consider|only|permission|terms)|(?:reduc\w*|not accept|won['’]t accept|do not work with|no fees?|reliance|unsolicited|approved|preferred suppliers?).{0,90}(?:agencies|agency|recruiters?)|unsolicited.{0,150}(?:fees?|payment))\b/i;
 const scope =

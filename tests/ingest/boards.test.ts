@@ -290,6 +290,18 @@ it.each(["Meet with customers.", "Engage directly with customers."])(
   },
 );
 
+it("does not treat customer experience as a qualification", async () => {
+  await feed([
+    {
+      ...job,
+      descriptionPlain: "Build software that improves the customer experience.",
+    },
+  ]);
+  expect(
+    store.open(key).packet?.screen.roles[0].checks[1].support,
+  ).not.toBeNull();
+});
+
 it("checks Greenhouse totals and decodes escaped markup, and includes Lever list duties and notices", () => {
   const gh: Board = { ...board, provider: "Greenhouse" };
   const jobs = [
