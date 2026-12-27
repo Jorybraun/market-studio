@@ -436,6 +436,17 @@ it("Attribute a location to the hire, not to colleagues elsewhere", async () => 
   expect(store.open(key).packet!.screen.roles[0].conflict).toBeFalsy();
 });
 
+it("Share an object only between coordinated verbs", async () => {
+  await feed([
+    {
+      ...job,
+      descriptionPlain:
+        "Build customer relationships, then deploy integrations.",
+    },
+  ]);
+  expect(store.open(key).packet!.screen.roles[0].checks[1].support).toBeNull();
+});
+
 it("checks Greenhouse totals and decodes escaped markup, and includes Lever list duties and notices", () => {
   const gh: Board = { ...board, provider: "Greenhouse" };
   const jobs = [
