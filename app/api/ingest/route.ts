@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  approachCommand,
+  employerApproach,
+} from "../../../lib/ingest/approaches";
 import { readiness } from "../../../lib/ingest/collect";
 import { employerResults } from "../../../lib/ingest/employers";
 import { readCompanyPage } from "../../../lib/ingest/company";
@@ -33,6 +37,7 @@ const id = z.int().positive(),
 const request = z.discriminatedUnion("op", [
   ...watchCommand.options,
   sandboxCommand,
+  approachCommand,
   templateCommand,
   conversationRequest.extend({ op: z.literal("converse") }),
   z.strictObject({
@@ -110,6 +115,8 @@ export async function POST(req: Request) {
     if ("config" in q) validateWorkflow(q.config);
     const s = ingest();
     switch (q.op) {
+      case "approach":
+        return Response.json(employerApproach(s, q));
       case "templates":
         return Response.json(templateLearning(s, q.version, q.command));
       case "sandbox":

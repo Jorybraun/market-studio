@@ -5,28 +5,30 @@ import { gbAccountId, localId } from "../registry/identity";
 import type { Ingest } from "./store";
 import { latestThreads, outcomes, type Outcome } from "./template-outcomes";
 
-const copy = z
+export const templateCopy = z
   .string()
   .trim()
   .min(3)
   .regex(/^[^@]+$/, "Use generic copy without addresses.");
+export const companyNumber = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .refine((n) => !!gbAccountId(n), "Use an exact GB company number.");
+export const manualOutcome = z.enum(Object.keys(outcomes) as Outcome[]);
 const templateId = z.string().regex(/^template:\d+:\d+$/);
 const command = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("view") }),
   z.strictObject({
     action: z.literal("create"),
-    subject: copy.max(120),
-    body: copy.max(1200),
-    question: copy.max(240),
+    subject: templateCopy.max(120),
+    body: templateCopy.max(1200),
+    question: templateCopy.max(240),
   }),
   z.strictObject({
     action: z.literal("record"),
     template: templateId,
-    number: z
-      .string()
-      .trim()
-      .toUpperCase()
-      .refine((n) => !!gbAccountId(n), "Use an exact GB company number."),
+    number: companyNumber,
     reference: z
       .string()
       .trim()
@@ -34,16 +36,16 @@ const command = z.discriminatedUnion("action", [
       .regex(/^[a-z0-9_-]{3,64}$/, "Use a non-personal thread reference."),
     sent: z.iso.date(),
     observed: z.iso.date(),
-    outcome: z.enum(Object.keys(outcomes) as Outcome[]),
+    outcome: manualOutcome,
     manual: z.literal(true),
     previous: z.string().min(1).max(100).optional(),
-    correction: copy.max(300).optional(),
+    correction: templateCopy.max(300).optional(),
   }),
   z.strictObject({
     action: z.literal("review"),
     proposal: z.string().length(64),
     choice: z.enum(["accept", "reject"]),
-    reason: copy.max(300),
+    reason: templateCopy.max(300),
   }),
 ]);
 export const templateCommand = z.strictObject({
@@ -67,7 +69,36 @@ type Template = {
 type Evidence = Manual & { id: string; at: string; account: string };
 const digest = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
-const stopId = (account: string) => "template-stop:" + account;
+export const stopId = (account: string) => "template-stop:" + account;
+
+export function hasOtherThread(
+  ingest: Ingest,
+  latest: Map<string, Evidence>,
+  number: string,
+  template: string,
+  reference?: string,
+) {
+  if (
+    [...latest.values()].some(
+      (row) =>
+        row.reference !== reference &&
+        row.template === template &&
+        row.number === number,
+    )
+  )
+    return true;
+  // Until its first observation, a manual send exists only in the inspector.
+  const sends = ingest.s.many<{ reference: string }>(
+    `select payload ->> '$.reference' as reference from registry_entries
+     where kind glob 'approach:*' and payload ->> '$.action' = 'recordSent'
+       and payload ->> '$.template' = ? and payload ->> '$.number' = ?`,
+    template,
+    number,
+  );
+  return sends.some(
+    (send) => send.reference !== reference && !latest.has(send.reference),
+  );
+}
 
 function record(
   ingest: Ingest,
@@ -105,12 +136,7 @@ function record(
       (prior.sent !== cmd.sent || (!stop && cmd.observed < prior.observed))) ||
     (!stop &&
       !suppressed &&
-      [...latest.values()].some(
-        (row) =>
-          row !== prior &&
-          row.template === cmd.template &&
-          row.account === account,
-      ))
+      hasOtherThread(ingest, latest, cmd.number, cmd.template, cmd.reference))
   )
     throw Error("Check the latest observation for this account and template.");
   if (correcting && !cmd.correction)
@@ -242,7 +268,7 @@ function assess(
   );
 }
 
-function snapshot(ingest: Ingest, version: number) {
+export function templateSnapshot(ingest: Ingest, version: number) {
   const templates = history<Template>(ingest, "template:" + version);
   const reviews = history<Review>(ingest, "template-review:" + version);
   const stopped = new Set(
@@ -272,66 +298,84 @@ export function templateLearning(
   cmd: TemplateCommand,
 ) {
   const { s } = ingest;
+  s.db.exec(registrySchema);
+  return s.tx(() => applyTemplate(ingest, version, cmd));
+}
+
+// Share the caller's transaction when linking a manual employer outcome.
+export function applyTemplate(
+  ingest: Ingest,
+  version: number,
+  cmd:
+    | TemplateCommand
+    | {
+        action: "approveOffer";
+        subject: string;
+        body: string;
+        question: string;
+      },
+) {
+  const { s } = ingest;
   const thesis = ingest.version(version).brief.thesis;
   if (!thesis) throw Error("Save a workflow with an ICP first.");
-  s.db.exec(registrySchema);
-  return s.tx(() => {
-    const state = snapshot(ingest, version);
-    if (cmd.action === "view") return state;
-    const at = new Date().toISOString();
-    const save = (
-      revision: number,
-      subject: string,
-      body: string,
-      question: string,
-      review?: string,
-    ) => {
-      const id = "template:" + version + ":" + revision;
-      const value = {
-        version,
-        icp: thesis.icp,
-        revision,
-        subject,
-        body,
-        question,
-        review,
-      };
-      if (!retry(s, id, value))
-        append(s, "template:" + version, { id, at, value }, null, null);
+  const state = templateSnapshot(ingest, version);
+  if (cmd.action === "view") return state;
+  const at = new Date().toISOString();
+  const save = (
+    revision: number,
+    subject: string,
+    body: string,
+    question: string,
+    review?: string,
+  ) => {
+    const id = "template:" + version + ":" + revision;
+    const value = {
+      version,
+      icp: thesis.icp,
+      revision,
+      subject,
+      body,
+      question,
+      review,
     };
-    switch (cmd.action) {
-      case "create":
-        save(1, cmd.subject, cmd.body, cmd.question);
-        break;
-      case "record":
-        record(ingest, version, cmd, state.templates, state.evidence);
-        break;
-      case "review": {
-        const change = state.proposal;
-        const current = state.templates.at(-1);
-        if (!change || !current || change.id !== cmd.proposal)
-          throw Error(
-            "The proposal changed. Reopen and review the latest evidence.",
-          );
-        const id = "template-review:" + change.id;
-        append(
-          s,
-          "template-review:" + version,
-          { id, at, value: { ...cmd, change, operator: "Local operator" } },
-          null,
-          null,
+    if (!retry(s, id, value))
+      append(s, "template:" + version, { id, at, value }, null, null);
+  };
+  switch (cmd.action) {
+    case "approveOffer":
+      save(state.templates.length + 1, cmd.subject, cmd.body, cmd.question);
+      break;
+    case "create":
+      save(1, cmd.subject, cmd.body, cmd.question);
+      break;
+    case "record":
+      record(ingest, version, cmd, state.templates, state.evidence);
+      break;
+    case "review": {
+      const change = state.proposal;
+      const current = state.templates.at(-1);
+      if (!change || !current || change.id !== cmd.proposal)
+        throw Error(
+          "The proposal changed. Reopen and review the latest evidence.",
         );
-        if (cmd.choice === "accept")
-          save(
-            current.revision + 1,
-            current.subject,
-            current.body,
-            change.after,
-            id,
-          );
-      }
+      const id = "template-review:" + change.id;
+      append(
+        s,
+        "template-review:" + version,
+        { id, at, value: { ...cmd, change, operator: "Local operator" } },
+        null,
+        null,
+      );
+      if (cmd.choice === "accept")
+        save(
+          current.revision + 1,
+          current.subject,
+          current.body,
+          change.after,
+          id,
+        );
     }
-    return snapshot(ingest, version);
-  });
+  }
+  return templateSnapshot(ingest, version);
 }
 export type TemplateState = ReturnType<typeof templateLearning>;

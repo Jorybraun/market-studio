@@ -1,4 +1,5 @@
 import { BuyerChecks } from "./BuyerChecks";
+import { EmployerApproach } from "./EmployerApproach";
 import { savedHypothesis } from "../../../lib/research/buyer-checks";
 import type { EmployerResult } from "../../../lib/ingest/employers";
 import type { IngestVersion } from "../../../lib/ingest/plan";
@@ -86,10 +87,13 @@ export function RunEmployers({
             Saved receipt #{row.document}
           </button>
           {row.kind === "posting" && savedHypothesis(row, version) && (
-            <details>
-              <summary>Buyer and agency checks</summary>
-              <BuyerChecks result={row} version={version} />
-            </details>
+            <>
+              <details>
+                <summary>Buyer and agency checks</summary>
+                <BuyerChecks result={row} version={version} />
+              </details>
+              <EmployerApproach row={row} />
+            </>
           )}
         </article>
       ))}

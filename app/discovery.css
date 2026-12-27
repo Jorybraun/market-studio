@@ -500,6 +500,41 @@ aside,
 .saved-evidence small {
   margin-top: 6px;
 }
+.employer-approach {
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.employer-approach summary {
+  font-weight: 600;
+}
+.employer-approach fieldset,
+.employer-approach .form,
+.employer-approach .coverage-note {
+  margin-top: 12px;
+}
+.employer-approach label.line {
+  flex-direction: row;
+}
+.employer-approach input[type="checkbox"] {
+  flex: none;
+  accent-color: var(--ink);
+}
+.employer-approach .approach-copy {
+  background: var(--tint);
+  border-radius: 10px;
+  padding: 14px;
+  white-space: pre-wrap;
+}
+.approach-copy label {
+  margin-block: 10px;
+}
+.approach-copy p:last-child {
+  margin-bottom: 0;
+}
+.saved-evidence .employer-approach button {
+  text-align: center;
+  white-space: normal;
+}
 .results-view .document {
   width: min(760px, 96vw);
   overflow: auto;
