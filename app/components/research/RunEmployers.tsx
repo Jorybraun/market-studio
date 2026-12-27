@@ -1,0 +1,66 @@
+import { BuyerChecks } from "./BuyerChecks";
+import type { EmployerResult } from "../../../lib/ingest/employers";
+import type { IngestVersion } from "../../../lib/ingest/plan";
+
+const order = ["investigate", "hold", "exclude"];
+const label = { investigate: "Investigate", hold: "Hold", exclude: "Excluded" };
+
+// Employers found by this run's own sources, judged against its saved market.
+export function RunEmployers({
+  employers,
+  version,
+  open,
+}: {
+  employers: EmployerResult[];
+  version?: IngestVersion;
+  open: (document: number) => void;
+}) {
+  const rows = employers.toSorted(
+    (a, b) => order.indexOf(a.decision) - order.indexOf(b.decision),
+  );
+  const lead = rows[0]?.decision === "investigate" && rows[0];
+  return (
+    <section className="saved-evidence" aria-label="Employers from this run">
+      <h3>Employers from this run · {rows.length}</h3>
+      <p>
+        {!rows.length
+          ? "This run saved no job postings to judge."
+          : lead
+            ? "Research " +
+              lead.employer +
+              " first. Investigate means worth researching, not cleared to approach."
+            : "No employer is ready to research. Each hold is explained below."}
+      </p>
+      {rows.map((row) => (
+        <article key={row.document + row.url + row.title}>
+          <strong>
+            {label[row.decision]} · {row.employer}
+          </strong>
+          <p>
+            <a href={row.url} target="_blank" rel="noreferrer">
+              {row.title} ↗
+            </a>
+            {row.location && " · " + row.location}
+          </p>
+          <p>{row.reason}</p>
+          {row.excerpt && row.excerpt !== row.title && (
+            <blockquote>“{row.excerpt}”</blockquote>
+          )}
+          <small>
+            {row.origin === "live" ? "Public page" : "Fixture, not evidence"} ·{" "}
+            {row.agentId} · {row.coverage} · read{" "}
+            {row.observed.slice(0, 16).replace("T", " ")} UTC · saved v
+            {row.revision}
+          </small>
+          <button onClick={() => open(row.document)}>
+            Saved receipt #{row.document}
+          </button>
+          <details>
+            <summary>Buyer and agency checks</summary>
+            <BuyerChecks result={row} version={version} />
+          </details>
+        </article>
+      ))}
+    </section>
+  );
+}
