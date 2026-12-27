@@ -141,6 +141,13 @@ function ukAddress(address: string) {
 function ukLocations(location: string) {
   // A dash can attach the country ("London – UK") or start another address.
   return location
+    .replace(/\(([^()]+)\)/g, (label, content: string) =>
+      content
+        .split(/[/,;|]|\bor\b/i)
+        .every((part) => /^(?:hybrid|remote|on[ -]?site)$/i.test(part.trim()))
+        ? " "
+        : label,
+    )
     .replace(
       /(?:\s+-\s+|[–—])(?=\s*(?:uk|gb|gbr|united kingdom|england|scotland|wales|northern ireland)\b)/gi,
       ", ",

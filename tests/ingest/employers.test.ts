@@ -143,6 +143,7 @@ it("screens the same posting against saved segment, ICP and exclusions", () => {
 it("keeps the country requirement separate from a named place", () => {
   for (const location of [
     "Remote (outside UK)",
+    "London (hybrid/Canada), GB",
     "Remote except UK",
     "London, Ontario, Canada / UK",
     "Outside London, UK",
@@ -165,6 +166,8 @@ it("keeps the country requirement separate from a named place", () => {
   for (const location of [
     "Greater London UK",
     "London – UK",
+    "London (hybrid/remote), GB",
+    "London, UK (on-site or remote)",
     "London (UK)",
     "London UK",
     "London (England)",
