@@ -1,4 +1,8 @@
-import { workflowModels, jevVersionHash } from "./agents/workflow-models";
+import {
+  workflowModels,
+  jevVersionHash,
+  type CallLog,
+} from "./agents/workflow-models";
 import { ingest, interrupt, wakeIngest } from "./ingest/worker";
 import { active } from "./ingest/store";
 import { readPage } from "./ingest/company";
@@ -7,6 +11,8 @@ import { store } from "./worker";
 import { SqliteWorkflowStorage, startWorkers, Workflow } from "./workflow";
 import { testDependencies, withTestContacts } from "./workflow-test-data";
 import { createOperationCatalog } from "./workflow-operations";
+import { toJson } from "./workflow-operations/define";
+import { digest } from "./workflow-operations/values";
 import { starterGraphs } from "./workflow-templates";
 
 // The app has one source worker. Queue the run there and wait for it to settle.
@@ -27,8 +33,23 @@ async function driveSources(run: number, signal: AbortSignal) {
 
 export const testData = () => process.env.STUDIO_TEST_DATA === "1";
 
+const logBuilderCall: CallLog = ({ version, model, maxCostMicros }) => {
+  const { lastInsertRowid } = store()
+    .db.prepare(
+      "insert into workflow_builder_calls(version,model,reserved,created) values(?,?,?,?)",
+    )
+    .run(version, model, maxCostMicros, new Date().toISOString());
+  return ({ costMicros, receipt }) =>
+    store().write(
+      "update workflow_builder_calls set cost=?,receipt=? where id=?",
+      costMicros,
+      receipt,
+      lastInsertRowid,
+    );
+};
+
 async function create() {
-  const models = workflowModels();
+  const models = workflowModels({ logBuilderCall });
   const dependencies = testData()
     ? testDependencies(store(), ingest())
     : {
@@ -50,6 +71,12 @@ async function create() {
     dependencies: {
       data: testData() ? "test" : "live",
       ...(dependencies.decisionModels && { jev: jevVersionHash }),
+      ...Object.fromEntries(
+        Array.from(dependencies.researchModels ?? [], ([key, { version }]) => [
+          "research:" + key,
+          digest(toJson(version)),
+        ]),
+      ),
     },
     // A source collection is one call and can take several minutes.
     effectTimeoutMs: 15 * 60_000,

@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { GraphBuilderModel } from "../graph-builder";
 import type { PlannerModel } from "../source-planner";
 import type { provider } from "../source-planner/workflow";
+import { digest } from "../../workflow-operations/values";
 import { gatewayReceipt, requireWithinLimits, type Price } from "./limits";
 
 export type Endpoint = NonNullable<ReturnType<typeof provider>>;
@@ -16,6 +17,12 @@ export type CallReceipt = {
   costMicros: number | null;
   receipt: string;
 };
+// Records a call before it is sent and returns how to record its receipt.
+export type CallLog = (call: {
+  version: string;
+  model: string;
+  maxCostMicros: number;
+}) => (receipt: CallReceipt) => void;
 type Call = {
   system: string;
   input: string;
@@ -152,11 +159,17 @@ export const builderLimits = {
 // Limits apply to each call. buildGraph makes at most three.
 export function createGraphBuilderModel(
   connection: Connection,
-  onCall?: (receipt: CallReceipt) => void,
+  log?: CallLog,
   limits = builderLimits,
 ): GraphBuilderModel {
   return {
     async complete({ system, input, schema, signal }) {
+      const { model } = connection.endpoint;
+      const record = log?.({
+        version: digest({ model, system, schema, limits } as never),
+        model,
+        maxCostMicros: limits.maxCostMicros,
+      });
       const { text, ...receipt } = await send(connection, {
         system,
         input,
@@ -165,7 +178,7 @@ export function createGraphBuilderModel(
         signal,
         ...limits,
       });
-      onCall?.(receipt);
+      record?.(receipt);
       try {
         return JSON.parse(text);
       } catch {

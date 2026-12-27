@@ -639,7 +639,7 @@ class Effects {
       path: [...this.path],
       kind: "effect",
       subject: key,
-      reason: `"${key}" was sent but its outcome is unknown. Check the provider before retrying.`,
+      reason: `"${key}" may have been sent, but its outcome is unknown. Check the provider before retrying.`,
       choices: ["retry", "stop"],
       payload: { key, attempt, grant, maxCostMicros },
     });

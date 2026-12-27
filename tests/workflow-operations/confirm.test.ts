@@ -85,7 +85,14 @@ test("a website is confirmed only by one printed number that the register knows"
         { row: { registration_number: "" } },
         { basis: "register", row: { company_name: "ONE LTD" } },
       ],
-      coverage: [{ returned: 1, total: 4 }],
+      coverage: [
+        {
+          status: "limited",
+          returned: 1,
+          total: 4,
+          issue: "1 sites could not be read",
+        },
+      ],
     },
   });
   expect(lookupCompany.mock.calls.map(([n]) => n)).toEqual([

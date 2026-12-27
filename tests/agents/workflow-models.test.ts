@@ -256,16 +256,22 @@ const draft = {
 
 test("eve_returns_json_and_reports_each_call", async () => {
   configure(gateway);
-  const onBuilderCall = vi.fn();
+  const record = vi.fn();
+  const logBuilderCall = vi.fn(() => record);
   const wire = transport(reply('{"summary":"x"}'));
-  const model = workflowModels({ ...wire, onBuilderCall }).graphBuilderModel!;
+  const model = workflowModels({ ...wire, logBuilderCall }).graphBuilderModel!;
   expect(await model.complete({ ...draft, signal: signal() })).toEqual({
     summary: "x",
   });
-  expect(onBuilderCall).toHaveBeenCalledWith({
+  expect(record).toHaveBeenCalledWith({
     model: DEFAULT_GATEWAY_MODEL,
     costMicros: 12_300,
     receipt: "gen_2",
+  });
+  expect(logBuilderCall).toHaveBeenCalledWith({
+    version: expect.stringMatching(/^[a-f0-9]{64}$/),
+    model: DEFAULT_GATEWAY_MODEL,
+    maxCostMicros: 2_000_000,
   });
   expect(JSON.stringify(wire.sent())).toContain("JSON Schema");
   await expect(
@@ -282,16 +288,17 @@ test("eve_supports_the_managed_endpoint_with_unknown_cost", async () => {
     STUDIO_AGENT_API_KEY: "k",
     STUDIO_AGENT_MODEL: "m",
   });
-  const onBuilderCall = vi.fn();
+  const record = vi.fn();
+  const logBuilderCall = vi.fn(() => record);
   const wire = transport({
     id: "c1",
     choices: [{ finish_reason: "stop", message: { content: "not json" } }],
   });
-  const models = workflowModels({ ...wire, onBuilderCall });
+  const models = workflowModels({ ...wire, logBuilderCall });
   expect(
     await models.graphBuilderModel!.complete({ ...draft, signal: signal() }),
   ).toBe("not json");
-  expect(onBuilderCall).toHaveBeenCalledWith({
+  expect(record).toHaveBeenCalledWith({
     model: "m",
     costMicros: null,
     receipt: "c1",

@@ -33,19 +33,32 @@ export function pathTitles(
   });
 }
 
+const claims = z.array(
+  z.object({
+    fact: z.object({
+      context: z.object({ source: z.object({ url: z.string() }) }),
+      proposal: z.object({ passage: z.object({ excerpt: z.string() }) }),
+    }),
+  }),
+);
 const packet = z.object({
+  held: z.array(z.object({ name: z.string(), reason: z.string() })),
+  coverage: z.array(
+    z.object({
+      source: z.string(),
+      query: z.string(),
+      status: z.string(),
+      returned: z.number(),
+      total: z.number().nullable(),
+      issue: z.string().nullable(),
+    }),
+  ),
   companies: z.array(
     z.object({
       accountId: z.string(),
       name: z.string(),
-      facts: z.array(
-        z.object({
-          fact: z.object({
-            context: z.object({ source: z.object({ url: z.string() }) }),
-            proposal: z.object({ passage: z.object({ excerpt: z.string() }) }),
-          }),
-        }),
-      ),
+      facts: claims,
+      counterevidence: claims,
       unknowns: z.array(z.string()),
       decisions: z.record(
         z.string(),
@@ -74,38 +87,66 @@ function Message({ payload }: { payload: Hold["payload"] }) {
   );
 }
 
+function Quotes({ claims: list }: { claims: z.infer<typeof claims> }) {
+  return list.map(({ fact }, i) => (
+    <p key={i}>
+      <q>{fact.proposal.passage.excerpt}</q>{" "}
+      <a href={fact.context.source.url} target="_blank" rel="noreferrer">
+        Source
+      </a>
+    </p>
+  ));
+}
+
 function Packet({ payload }: { payload: Hold["payload"] }) {
   const parsed = packet.safeParse(payload);
   if (!parsed.success) return null;
+  const { companies, held, coverage } = parsed.data;
   return (
-    <ul className="gs-items" aria-label="Companies to review">
-      {parsed.data.companies.map((c) => (
-        <li key={c.accountId}>
-          <div>
-            <strong>{c.name}</strong>
-            {Object.entries(c.decisions).map(([name, d]) => (
-              <p key={name}>
-                {words(name)}: {d.choice ? words(d.choice) : "Needs evidence"}.{" "}
-                {d.reason}
-              </p>
+    <>
+      <ul className="gs-items" aria-label="Companies to review">
+        {companies.map((c) => (
+          <li key={c.accountId}>
+            <div>
+              <strong>{c.name}</strong>
+              {Object.entries(c.decisions).map(([name, d]) => (
+                <p key={name}>
+                  {words(name)}: {d.choice ? words(d.choice) : "Needs evidence"}
+                  . {d.reason}
+                </p>
+              ))}
+              <Quotes claims={c.facts} />
+              {!c.facts.length && <p>No verified facts.</p>}
+              {c.counterevidence.length > 0 && <p>Evidence against:</p>}
+              <Quotes claims={c.counterevidence} />
+              {c.unknowns.length > 0 && <p>Unknown: {c.unknowns.join("; ")}</p>}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {held.length > 0 && (
+        <>
+          <h4>Held companies</h4>
+          <ul className="gs-items" aria-label="Held companies">
+            {held.map((h, i) => (
+              <li key={i}>
+                {h.name}: {h.reason}
+              </li>
             ))}
-            {c.facts.map(({ fact }, i) => (
-              <p key={i}>
-                <q>{fact.proposal.passage.excerpt}</q>{" "}
-                <a
-                  href={fact.context.source.url}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Source
-                </a>
-              </p>
-            ))}
-            {!c.facts.length && <p>No verified facts.</p>}
-          </div>
-        </li>
-      ))}
-    </ul>
+          </ul>
+        </>
+      )}
+      <h4>Source coverage</h4>
+      <ul className="gs-items" aria-label="Source coverage">
+        {coverage.map((c, i) => (
+          <li key={i}>
+            {c.source}, {c.query}: {c.status}, {c.returned}
+            {c.total === null ? "" : " of " + c.total} returned
+            {c.issue ? ". " + c.issue : ""}
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 

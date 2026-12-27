@@ -7,12 +7,12 @@ import { createJev, jevVersionHash } from "./jev";
 import {
   createGraphBuilderModel,
   createPlannerModel,
-  type CallReceipt,
+  type CallLog,
   type Endpoint,
 } from "./language";
 
 export { jevModel, jevVersion, jevVersionHash } from "./jev";
-export type { CallReceipt } from "./language";
+export type { CallLog } from "./language";
 
 export type WorkflowModels = Pick<
   OperationDependencies,
@@ -30,7 +30,7 @@ const rate = z.coerce.number().positive().max(10_000);
 export function workflowModels(
   options: {
     fetch?: typeof fetch;
-    onBuilderCall?: (receipt: CallReceipt) => void;
+    logBuilderCall?: CallLog;
   } = {},
 ): WorkflowModels {
   const { env } = process;
@@ -68,7 +68,7 @@ export function workflowModels(
   const connection = { endpoint, price: price.data, fetch: options.fetch };
   models.graphBuilderModel = createGraphBuilderModel(
     connection,
-    options.onBuilderCall,
+    options.logBuilderCall,
   );
   if (endpoint.kind === "vercel-ai-gateway")
     models.plannerModel = createPlannerModel(connection);

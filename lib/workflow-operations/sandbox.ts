@@ -17,11 +17,18 @@ export async function sandbox(code: string, asOf: string) {
       const source = `(() => {
         const now = ${JSON.stringify(asOf)};
         const RealDate = Date;
-        globalThis.Date = class extends RealDate {
-          constructor(...args) { super(...(args.length ? args : [now])); }
-          static now() { return RealDate.parse(now); }
+        // Not a subclass: that would expose the real clock as its prototype.
+        const FixedDate = function Date(...args) {
+          return new.target
+            ? Reflect.construct(RealDate, args.length ? args : [now], new.target)
+            : new RealDate(now).toString();
         };
-        RealDate.prototype.constructor = globalThis.Date;
+        FixedDate.prototype = RealDate.prototype;
+        FixedDate.prototype.constructor = FixedDate;
+        FixedDate.now = () => RealDate.parse(now);
+        FixedDate.parse = RealDate.parse;
+        FixedDate.UTC = RealDate.UTC;
+        globalThis.Date = FixedDate;
         delete Math.random;
         const input = JSON.parse(${JSON.stringify(JSON.stringify(input))});
         const run = new Function("company", ${JSON.stringify(code)});

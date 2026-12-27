@@ -91,6 +91,9 @@ test("an agent edits the graph over MCP and sends only the draft a person approv
   await run(page);
   await page.getByRole("button", { name: "Link exact numbers" }).click();
   await expect(page.getByLabel("Companies to review")).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Source coverage" }),
+  ).toContainText("returned");
   await page.getByRole("button", { name: /^approved$/i }).click();
   await expect(page.getByLabel("Message to approve")).toContainText(
     "Question for Alder Search",

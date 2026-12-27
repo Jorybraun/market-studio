@@ -28,6 +28,9 @@ create trigger workflow_runs_pins before update of id,event,graph,revision,input
 `,
   `create table workflow_timers(hold text primary key references workflow_holds(id),due integer not null,choice text not null);
 create index workflow_timers_due on workflow_timers(due);`,
+  `create table workflow_builder_calls(id integer primary key,version text not null,model text not null,reserved integer not null,cost integer,receipt text,created text not null);
+${immutable("workflow_builder_calls", "delete")}
+${immutable("workflow_builder_calls", "update", "when old.receipt is not null")}`,
 ];
 
 export function migrate(store: Store) {

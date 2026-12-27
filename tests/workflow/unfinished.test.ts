@@ -37,3 +37,26 @@ it("saves an unfinished graph but never runs it", async () => {
   ).rejects.toThrow("add at least one node");
   await expect(workflow.save({ ...empty, nodes: "no" }, 1)).rejects.toThrow();
 });
+
+it("can still stop a run after 20 newer ones", async () => {
+  const { workflowServer } = await import("../../lib/workflow-server");
+  const { handle } = await import("../../lib/workflow-api");
+  const server = await workflowServer();
+  const { signal } = new AbortController();
+  const ids: string[] = [];
+  for (let i = 0; i < 21; i++) {
+    const run = await server.workflow.start({
+      graph: "market-plan",
+      revision: 1,
+      event: { id: "e" + i, type: "test" },
+      inputs: {},
+      grants: ["companies-house.read", "model.call", "source.read"].map(
+        (id) => ({ id, budgetMicros: 1_000_000 }),
+      ),
+    });
+    ids.push(run.id);
+  }
+  expect(
+    await handle(server, { op: "stop", run: ids[0] } as never, signal),
+  ).toMatchObject({ id: ids[0], number: 1, state: "cancelled" });
+});

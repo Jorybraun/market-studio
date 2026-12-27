@@ -91,7 +91,7 @@ The default database is .studio/workspace.sqlite3 in this directory. STUDIO_DIRE
 
 ## Evidence boundary
 
-Local CSV and read-only questions work without AI. The workflow builder uses deterministic local rules by default. For agent-generated proposals via Vercel AI Gateway set `AI_GATEWAY_API_KEY` (optional `STUDIO_AGENT_MODEL` defaults to `anthropic/claude-sonnet-5.6`), or set HTTPS `STUDIO_AGENT_BASE_URL`, `STUDIO_AGENT_API_KEY`, and `STUDIO_AGENT_MODEL`. The selected model is saved visibly on the workflow. Only enter public company research goals. A generated plan is not a verified fact. Reopening a saved plan does not invoke the model. Companies House requires separate authorization, a server-only COMPANIES_HOUSE_KEY and the market checkbox. Preview also makes external requests when that source is enabled. Reads are capped at 1,000 records per SIC; result counts are not TAM. The [SIC catalogue](https://resources.companieshouse.gov.uk/sic/) is bundled. There is no score, outreach, scheduled agent or deployment.
+Local CSV and read-only questions work without AI. The workflow builder uses deterministic local rules by default. For agent-generated proposals via Vercel AI Gateway set `AI_GATEWAY_API_KEY` (optional `STUDIO_AGENT_MODEL` defaults to `anthropic/claude-sonnet-5.6`), or set HTTPS `STUDIO_AGENT_BASE_URL`, `STUDIO_AGENT_API_KEY`, and `STUDIO_AGENT_MODEL`. The selected model is saved visibly on the workflow. Only enter public company research goals. A generated plan is not a verified fact. Reopening a saved plan does not invoke the model. Companies House requires separate authorization, a server-only COMPANIES_HOUSE_KEY and the market checkbox. Preview also makes external requests when that source is enabled. Reads are capped at 1,000 records per SIC; result counts are not TAM. The [SIC catalogue](https://resources.companieshouse.gov.uk/sic/) is bundled. There is no score, email sending, scheduled agent or deployment.
 
 ## Repeat verification
 
@@ -121,5 +121,7 @@ Set `STUDIO_MCP_TOKEN` to a random value of at least 32 characters before starti
 The agent should call `read_guide` first. It can then read the step list, check and save graphs, start and stop runs, and collect approved drafts. It cannot answer a review or approve a draft. Those stay in the app.
 
 On live data, an agent can start only runs that need no permissions. To allow more, list them in `STUDIO_MCP_GRANTS`, for example `companies-house.read,source.read`. Adding `model.call` lets each run spend up to $1.
+
+Paid web search is off unless `STUDIO_CONTEXT_DEV_CALLS` is set. It is the total number of paid calls this workspace may ever make, across all runs. Raise it to allow more.
 
 Market Studio never sends email. The agent claims an approved draft, sends it from its own account, then reports the result and any reply. Each draft can be claimed once.

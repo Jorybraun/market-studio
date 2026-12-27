@@ -4,7 +4,7 @@ import { defineOperation, toJson } from "./define";
 import { need, type OperationDependencies } from "./dependencies";
 import type { Coverage, Listing } from "./values";
 
-type Printed = { numbers: string[]; url: string | null };
+type Printed = { numbers: string[]; url: string | null; unread?: boolean };
 type Row = Listing["row"];
 
 // UK companies must print their number on their website, often on these pages.
@@ -66,6 +66,7 @@ export const confirmOperations = (dependencies: OperationDependencies) => [
       let confirmed = 0;
       let failed = 0;
       let skipped = 0;
+      let unread = 0;
       const listings: Listing[] = [];
       for (const listing of companies.listings) {
         if (listing.basis === "register") {
@@ -81,7 +82,7 @@ export const confirmOperations = (dependencies: OperationDependencies) => [
         let number = listing.row.registration_number;
         if (!number && URL.canParse(listing.row.source_ref)) {
           const { origin } = new URL(listing.row.source_ref);
-          const { numbers } =
+          const { numbers, unread: noPages } =
             printed.get(origin) ??
             ((await context.effect(
               {
@@ -91,13 +92,18 @@ export const confirmOperations = (dependencies: OperationDependencies) => [
                 input: toJson({ origin, pages: config.pages }),
               },
               async (signal) => {
-                const value: Printed = { numbers: [], url: null };
+                const value: Printed = {
+                  numbers: [],
+                  url: null,
+                  unread: true,
+                };
                 for (const path of config.pages) {
                   // A missing page is normal. Try the next one.
                   const page = await readPage(origin + path, signal).catch(
                     () => null,
                   );
                   signal.throwIfAborted();
+                  if (page) value.unread = false;
                   const found = page ? companyNumbers(page.text) : [];
                   if (!found.length) continue;
                   value.numbers = found.map((f) => f.number);
@@ -107,7 +113,8 @@ export const confirmOperations = (dependencies: OperationDependencies) => [
                 return { value, costMicros: 0, receipt: { url: value.url } };
               },
             )) as Printed);
-          printed.set(origin, { numbers, url: null });
+          if (noPages && !printed.has(origin)) unread++;
+          printed.set(origin, { numbers, url: null, unread: noPages });
           if (numbers.length === 1) number = numbers[0];
         }
         if (!number) {
@@ -160,14 +167,17 @@ export const confirmOperations = (dependencies: OperationDependencies) => [
       const coverage: Coverage = {
         source: "companies-house",
         query: "Company numbers printed on websites",
-        status: failed ? "failed" : skipped ? "limited" : "complete",
+        status: failed ? "failed" : skipped || unread ? "limited" : "complete",
         returned: confirmed,
         total: sites + skipped,
-        issue: failed
-          ? failed + " register reads failed"
-          : skipped
-            ? skipped + " sites over the limit"
-            : null,
+        issue:
+          [
+            failed && failed + " register reads failed",
+            unread && unread + " sites could not be read",
+            skipped && skipped + " sites over the limit",
+          ]
+            .filter(Boolean)
+            .join("; ") || null,
       };
       return {
         port: "companies",

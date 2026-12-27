@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import { z } from "zod";
 import { outside } from "./company";
 import { defineOperation } from "./define";
@@ -64,6 +65,8 @@ const custom = defineOperation({
     const excluded = [...cohort.excluded];
     const held = [...cohort.held];
     for (const company of cohort.members) {
+      // Let heartbeats and Stop through between companies.
+      await setImmediate();
       context.signal.throwIfAborted();
       let result: z.infer<typeof verdict>;
       try {

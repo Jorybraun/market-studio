@@ -99,15 +99,19 @@ async function snapshot(
   };
 }
 
+async function numberedRuns({ storage }: Server) {
+  return (await storage.runs())
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .map((run, i) => ({ run, number: i + 1 }));
+}
+
+// Recent runs, plus older ones that still wait for a person.
 async function snapshots(server: Server) {
-  const runs = (await server.storage.runs()).sort((a, b) =>
-    a.createdAt.localeCompare(b.createdAt),
-  );
+  const runs = await numberedRuns(server);
   return Promise.all(
     runs
-      .map((run, i) => [run, i + 1] as const)
-      .slice(-20)
-      .map(([run, number]) => snapshot(server, run, number)),
+      .filter(({ run }, i) => i >= runs.length - 20 || run.status === "held")
+      .map(({ run, number }) => snapshot(server, run, number)),
   );
 }
 
@@ -130,9 +134,9 @@ export const grantLimits: Record<
 export async function handle(server: Server, c: Command, signal: AbortSignal) {
   const { storage, workflow, catalog, models } = server;
   const one = async (id: string) => {
-    const found = (await snapshots(server)).find((r) => r.id === id);
+    const found = (await numberedRuns(server)).find((r) => r.run.id === id);
     if (!found) throw new Refused("That run is no longer here.", 404);
-    return found;
+    return snapshot(server, found.run, found.number);
   };
   switch (c.op) {
     case "open": {
