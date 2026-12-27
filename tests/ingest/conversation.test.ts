@@ -375,6 +375,8 @@ it.each([
 it.each([
   "Can you read my website?",
   "Could you take a look at our website?",
+  "Could you take a quick look at our new website?",
+  "Please check our new company website",
   "Eve, please check our site",
 ])(
   "asks for a website address without counting %s as an interview answer",
