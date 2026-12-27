@@ -46,7 +46,7 @@ export type ChatMessage = z.infer<typeof chatMessage>;
 
 export function asksForWebsite(message: string) {
   return (
-    /\b(?:read|check|inspect|review|look at|visit)\b.{0,24}\b(?:my|our|the)\b.{0,12}\b(?:website|site|web ?page)\b/i.test(
+    /^(?:eve[,:]?\s+)?(?:(?:can|could|will|would)\s+you\s+)?(?:please\s+)?(?:read|check|inspect|review|look at|visit)\s+(?:my|our|the)\b.{0,12}\b(?:website|site|web ?page)\b/i.test(
       message,
     ) && !/https?:\/\/|(?:[\w-]+\.)+[a-z]{2,}(?:\/|\s|$)/i.test(message)
   );
