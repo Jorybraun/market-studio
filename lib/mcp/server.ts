@@ -288,7 +288,10 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
             (r) => r.graph === graph && r.event.id === "event-" + eventId,
           );
           if (earlier) {
-            if (!isDeepStrictEqual(earlier.event.payload, data))
+            if (
+              earlier.event.type !== event ||
+              !isDeepStrictEqual(earlier.event.payload, data)
+            )
               throw Error(
                 "This event id was already used for a different event",
               );

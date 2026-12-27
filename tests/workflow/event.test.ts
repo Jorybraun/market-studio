@@ -115,6 +115,16 @@ it("starts every listening graph once per event, with the event's data", async (
       r.problem?.includes("different event"),
     ),
   ).toBe(true);
+  const renamed = graph("first");
+  renamed.nodes = [
+    { ...event("start"), config: { event: "Job changed", data: type } },
+  ];
+  await call("save_graph", { definition: renamed, baseRevision: 2 });
+  expect(await call("send_event", { ...sent, event: "Job changed" })).toEqual([
+    expect.objectContaining({
+      problem: expect.stringContaining("different event"),
+    }),
+  ]);
   const needy = graph("needy");
   needy.inputs = { extra: { type, required: true } };
   expect((await workflow.check(needy))[0]).toContain("must be optional");
