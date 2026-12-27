@@ -93,6 +93,20 @@ it("routes a scheduled hiring signal back to one immutable receipt after retries
   expect(watch.employer(signal).hold).toMatch(/Multiple receipts/);
 });
 
+it("does not offer a link to a receipt outside the canvas run history", () => {
+  vi.stubEnv("STUDIO_FIXTURE_ORIGIN", "http://127.0.0.1:4197");
+  const ingest = new Ingest(db);
+  const { version } = ingest.run(savePosting(ingest));
+  feed(hiring);
+  watch.command(grant);
+  const signal = watch.snapshot().signals[0].id;
+  for (let i = 0; i < 100; i++) {
+    const run = ingest.start(version, ["jobs"], false, crypto.randomUUID());
+    ingest.control(run, "stop", ingest.run(run).epoch);
+  }
+  expect(watch.employer(signal).hold).toMatch(/outside.*run history/);
+});
+
 it("holds a different URL, date or employer name and respects dismissal", () => {
   vi.stubEnv("STUDIO_FIXTURE_ORIGIN", "http://127.0.0.1:4197");
   feed(

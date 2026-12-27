@@ -185,7 +185,9 @@ export class SignalWatch {
         hold: "Multiple receipts for this URL. Check the original runs before choosing a posting.",
       };
     const page = pages[0];
-    const run = this.ingest.run(page.run);
+    const run = this.ingest.runs().find((r) => r.id === page.run);
+    if (!run)
+      return { hold: "This receipt is outside the available run history." };
     if (["running", "stepping", "paused"].includes(run.status))
       return { hold: "Check again after the source run finishes." };
     // Two roles with the same title and employer can have different duties.
