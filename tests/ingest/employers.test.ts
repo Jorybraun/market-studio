@@ -144,6 +144,7 @@ it("keeps the country requirement separate from a named place", () => {
   for (const location of [
     "Remote (outside UK)",
     "Remote except UK",
+    "London, Ontario, Canada / UK",
     "Outside London, UK",
     "Non-UK",
     "Remote excluding (UK)",
@@ -162,6 +163,8 @@ it("keeps the country requirement separate from a named place", () => {
         .decision,
     ).toBe("hold");
   for (const location of [
+    "Greater London UK",
+    "London – UK",
     "London (UK)",
     "London UK",
     "London (England)",
