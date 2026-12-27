@@ -197,6 +197,15 @@ it("requires UK evidence for each listed location", () => {
   }
 });
 
+it("does not mistake a London district for a foreign country", () => {
+  expect(screen({}, { location: "Canada Water, London, GB" }).decision).toBe(
+    "investigate",
+  );
+  expect(screen({}, { location: "London, Ontario, Canada, GB" }).decision).toBe(
+    "hold",
+  );
+});
+
 it("checks the city even inside a quoted title or a broader region", () => {
   expect(
     screen(

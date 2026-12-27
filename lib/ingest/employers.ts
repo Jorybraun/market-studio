@@ -122,7 +122,10 @@ function ukAddress(address: string) {
     .trim();
   if (
     negative.test(location) ||
-    /\b(?:outside|except|excluding|excludes?|excluded|excl|non|beyond|other than|usa?|united states|canada|ontario|australia)\b/.test(
+    /\b(?:outside|except|excluding|excludes?|excluded|excl|non|beyond|other than)\b/.test(
+      location,
+    ) ||
+    /\b(?:usa?|united states|canada|ontario|australia)(?=\s*(?:$|[,)]|uk\b|gb\b|united kingdom\b))/.test(
       location,
     )
   )
