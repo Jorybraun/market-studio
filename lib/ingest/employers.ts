@@ -67,16 +67,37 @@ const generic = new Set(
 const negative =
   /(?:\b(?:not(?! limited to\b)|no|never|without|cannot)|n['’]t)\b/i;
 
-function icpGap(icp: string, description: string) {
+// Bare words in duties may be product names. Only read explicit location
+// clauses outside quotes, using the same split for duty and location checks.
+function icpScope(icp: string) {
+  const cities: string[] = [];
+  const location = new RegExp(
+    "(" +
+      city.source +
+      ") (?:based\\b|(?=employers?\\b|companies\\b|teams?\\b))|\\bin (" +
+      city.source +
+      ")(?=\\s*(?:$|[,;.!?]))",
+    "g",
+  );
+  const duties = normalize(unquoted(icp)).replace(
+    location,
+    (_, prefix, suffix) => {
+      cities.push(prefix ?? suffix);
+      return " ";
+    },
+  );
+  return { cities, duties };
+}
+
+function icpGap(icp: string, unquotedDuties: string, description: string) {
   // Match each required phrase in a single affirmative passage. Preserve
   // repeated words and let separately stated duties match different passages.
-  const duties = unquoted(icp)
+  const duties = unquotedDuties
     .split(/\band\b|[,;.!?]/i)
     .map((clause) => {
       const words = tokens(clause).split(" ");
       const meaningful = (word: string) =>
         !generic.has(stem(word)) &&
-        !word.match(city) &&
         !/^(?:a|an|the|in|for|with|to|who|that)$/.test(word);
       const start = words.findIndex(meaningful);
       return start < 0
@@ -142,7 +163,7 @@ export function assessVacancy(
     return hold(
       "No testable role. Quote a required job title in the saved segment.",
     );
-  const market = normalize(t.segment + " " + t.icp);
+  const market = normalize(t.segment + " " + unquoted(t.icp));
   // Keep alternatives together, including places outside the common UK
   // city list. A job title can supply the city only with UK-wide metadata.
   const scope = t.segment.replace(
@@ -176,7 +197,7 @@ export function assessVacancy(
       ];
     })
     .filter(Boolean);
-  const icpCities = normalize(t.icp).match(city) ?? [];
+  const { cities: icpCities, duties } = icpScope(t.icp);
   for (const cities of [places, icpCities]) {
     if (!cities.length || cities.some((c) => contains(v.location, c))) continue;
     const inTitle = cities.find((c) => contains(v.title, c));
@@ -232,7 +253,7 @@ export function assessVacancy(
     return hold("Contrary clue: " + contrary.clue, contrary.excerpt);
   if (negative.test(t.icp))
     return hold("Check negative ICP requirements manually");
-  const missing = icpGap(t.icp, v.description);
+  const missing = icpGap(t.icp, duties, v.description);
   if (missing) {
     const wanted = new Set(keywords(t.icp).filter((w) => !generic.has(w)));
     const nearby = v.description

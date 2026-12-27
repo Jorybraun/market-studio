@@ -188,6 +188,48 @@ it("checks the city even inside a quoted title or a broader region", () => {
   );
 });
 
+it("keeps product names in ICP duties separate from explicit city requirements", () => {
+  const segment = "UK FDEs";
+  for (const duty of [
+    '"Oxford Nanopore sequencing"',
+    "Oxford Nanopore sequencing",
+  ]) {
+    const icp = "Employers requiring " + duty;
+    expect(
+      screen(
+        { segment, icp },
+        {
+          location: "London, GB",
+          description:
+            "Use Oxford Nanopore sequencing for customer production workloads.",
+        },
+      ).decision,
+    ).toBe("investigate");
+    expect(
+      screen(
+        { segment, icp },
+        {
+          location: "Oxford, GB",
+          description:
+            "Use nanopore sequencing for customer production workloads.",
+        },
+      ).decision,
+    ).toBe("hold");
+  }
+  for (const icp of [
+    "Oxford employers requiring customer systems",
+    "Oxford-based employers requiring customer systems",
+    "Employers requiring customer systems in Oxford",
+  ]) {
+    expect(screen({ segment, icp }, { location: "London, GB" }).decision).toBe(
+      "hold",
+    );
+    expect(screen({ segment, icp }, { location: "Oxford, GB" }).decision).toBe(
+      "investigate",
+    );
+  }
+});
+
 it("does not promote uncertain, stale, negated or restricted evidence", () => {
   for (const changes of [
     {
