@@ -125,3 +125,36 @@ On live data, an agent can start only runs that need no permissions. To allow mo
 Paid web search is off unless `STUDIO_CONTEXT_DEV_CALLS` is set. It is the total number of paid calls this workspace may ever make, across all runs. Raise it to allow more.
 
 Market Studio never sends email. The agent claims an approved draft, sends it from its own account, then reports the result and any reply. Each draft can be claimed once.
+
+## Hosted production on Vercel
+
+Local `npm run studio` stays SQLite, loopback and QuickJS. Production uses Neon Postgres, Vercel Workflows and AI Gateway. Do not deploy until that is separately approved.
+
+Marketplace and project setup:
+
+1. Create a Vercel project for this repository. Enable Fluid compute, OIDC for the project, and Deployment Protection for **All Deployments**.
+2. Install **Neon** from the Vercel Marketplace. It injects `DATABASE_URL` and `POSTGRES_URL`. Prefer the pooled URL at runtime. Use the unpooled URL for migrations when it is present.
+3. Enable Vercel Workflow on the project.
+4. Set the environment variables below. Names only; never commit values.
+5. Run `npm run migrate` against the production database, or let the first hosted request apply pending migrations.
+6. After deploy, run `STUDIO_SMOKE_URL=https://your-deployment STUDIO_ACCESS_TOKEN=... npm run smoke`.
+
+Required hosted environment variables:
+
+- `DATABASE_URL` or `POSTGRES_URL`
+- `STUDIO_ACCESS_TOKEN` (at least 32 characters)
+- `STUDIO_MCP_TOKEN` (at least 32 characters)
+- `STUDIO_PUBLIC_ORIGIN` (exact HTTPS origin)
+- `STUDIO_TENANT_ID` (defaults to `algo-soup`)
+
+Optional:
+
+- `DATABASE_URL_UNPOOLED` or `POSTGRES_URL_NON_POOLING`
+- `AI_GATEWAY_API_KEY` (local fallback; Vercel uses OIDC)
+- `STUDIO_SPEND_CAP_USD` (defaults to `5`; the process fails closed when exceeded)
+- `STUDIO_AGENT_MODEL`, `STUDIO_AGENT_INPUT_USD_PER_MILLION`, `STUDIO_AGENT_OUTPUT_USD_PER_MILLION`
+- `STUDIO_MCP_GRANTS`
+- `COMPANIES_HOUSE_KEY`, `CONTEXT_DEV_API_KEY`, `STUDIO_CONTEXT_DEV_CALLS`, `MONID_API_KEY`
+- `VERCEL_AUTOMATION_BYPASS_SECRET` (Deployment Protection bypass for automation)
+
+PIPEY remains a worked example of Event → Signal → State → Owner → Channel, not a hard-coded policy. Market Studio never sends email and never stores email credentials.

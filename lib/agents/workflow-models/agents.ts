@@ -13,7 +13,7 @@ const limits = {
 
 // Every AI Gateway model with a known price. A cost limit needs one.
 export function createAgentModels(options: {
-  apiKey: string;
+  apiKey?: string;
   fetch?: typeof fetch;
   configured?: { model: string; price: Price };
 }): Map<string, AgentModel> {
@@ -28,7 +28,7 @@ export function createAgentModels(options: {
       const connection: Connection = {
         endpoint: {
           kind: "vercel-ai-gateway",
-          apiKey: options.apiKey,
+          apiKey: options.apiKey ?? "",
           model,
           reasoning: "low",
         },

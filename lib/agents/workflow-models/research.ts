@@ -15,7 +15,7 @@ export const prices = {
 };
 
 export function createResearchModels(options: {
-  apiKey: string;
+  apiKey?: string;
   fetch?: typeof fetch;
 }): Map<string, ResearchModel> {
   const models = new Map<string, ResearchModel>();
@@ -31,7 +31,7 @@ export function createResearchModels(options: {
             {
               endpoint: {
                 kind: "vercel-ai-gateway",
-                apiKey: options.apiKey,
+                apiKey: options.apiKey ?? "",
                 model,
                 reasoning: "low",
               },

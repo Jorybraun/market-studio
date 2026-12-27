@@ -118,6 +118,71 @@ export async function POST(req: Request) {
           : await buildWorkflow(q.goal, undefined, q.company, q.model),
       );
     if ("config" in q) validateWorkflow(q.config);
+    const { hosted } = await import("../../../lib/hosted");
+    if (hosted()) {
+      const { HostedIngest } = await import("../../../lib/ingest/hosted-store");
+      const { migratePostgres } = await import("../../../lib/db/migrate");
+      await migratePostgres();
+      const s = new HostedIngest();
+      switch (q.op) {
+        case "index":
+          return Response.json({
+            versions: await s.versions(),
+            runs: await Promise.all(
+              (await s.runs()).map(async (run) => ({
+                ...run,
+                coverage: summarizeCoverage(run),
+              })),
+            ),
+            fixture: !!fixtureOrigin(),
+            planner: plannerRuntime(),
+            keys: {
+              registry: !!process.env.COMPANIES_HOUSE_KEY,
+              monid: !!process.env.MONID_API_KEY,
+              search: !!process.env.CONTEXT_DEV_API_KEY,
+            },
+          });
+        case "save":
+          return Response.json(await s.save(q.config, q.expected));
+        case "ready":
+          return Response.json(
+            q.config.sources.map((v) => readiness(v) ?? null),
+          );
+        case "preview":
+          return Response.json(await s.preview(q.config, q.allowed));
+        case "start": {
+          const run = await s.start(q.version, q.allowed, q.step, q.nonce);
+          const { dispatchIngest } =
+            await import("../../../lib/workflow-server");
+          await dispatchIngest(run);
+          return Response.json(run);
+        }
+        case "control":
+          await s.control(q.run, q.action, q.epoch);
+          if (
+            q.action === "resume" ||
+            q.action === "retry" ||
+            q.action === "step"
+          ) {
+            const { dispatchIngest } =
+              await import("../../../lib/workflow-server");
+            await dispatchIngest(q.run);
+          }
+          return Response.json(true);
+        case "events":
+          return Response.json(await s.events(q.run, q.after));
+        case "evidence":
+          return Response.json({
+            documents: await s.documents(q.run),
+            companies: await s.companies(q.run),
+            firms: await s.firms(q.run),
+          });
+        case "document":
+          return Response.json(await s.detail(q.id));
+        default:
+          throw Error("This action is not available on the hosted workspace.");
+      }
+    }
     const s = ingest();
     switch (q.op) {
       case "approach":

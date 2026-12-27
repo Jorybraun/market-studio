@@ -3,6 +3,12 @@ export async function register() {
     process.env.NEXT_RUNTIME === "nodejs" &&
     process.env.NEXT_PHASE !== "phase-production-build"
   ) {
+    const { hosted } = await import("./lib/hosted");
+    if (hosted()) {
+      const { migratePostgres } = await import("./lib/db/migrate");
+      await migratePostgres();
+      return;
+    }
     const { wake } = await import("./lib/worker");
     wake();
     const { wakeIngest, wakeWatch } = await import("./lib/ingest/worker");

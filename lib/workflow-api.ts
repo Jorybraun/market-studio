@@ -228,7 +228,7 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
                 !!process.env.COMPANIES_HOUSE_KEY),
         })),
         runs: await snapshots(server),
-        data: storage.allData(),
+        data: await storage.allData(),
         types: Object.keys(portTypes),
         models: [...(server.dependencies.agentModels?.keys() ?? [])],
         testData: testData(),
@@ -248,7 +248,7 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
     case "saveData":
       return {
         definition: c.definition,
-        revision: storage.saveData(c.definition, c.baseRevision),
+        revision: await storage.saveData(c.definition, c.baseRevision),
       } satisfies SavedData;
     case "propose": {
       if (!models.graphBuilderModel)
@@ -272,7 +272,7 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
           current: { revision: 0, definition: c.definition },
           library: library.filter((g) => g.definition.id !== c.definition.id),
           catalog,
-          data: storage.allData(),
+          data: await storage.allData(),
           validate: (graph, all, drafts) =>
             checkGraph(graph, all, withData(drafts)),
           signal,
@@ -317,6 +317,8 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
           budgetMicros: grantLimits[id].budgetMicros,
         })),
       });
+      const { dispatchRun } = await import("./workflow-server");
+      await dispatchRun(run.id);
       return one(run.id);
     }
     case "snapshot":
@@ -336,6 +338,8 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
         note: c.note,
         by: "operator",
       });
+      const { resumeRun } = await import("./workflow-server");
+      await resumeRun(c.run);
       return one(c.run);
     }
   }

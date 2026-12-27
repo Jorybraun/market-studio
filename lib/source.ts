@@ -77,14 +77,14 @@ export async function search(
   size: number,
   attempts: number,
   allowed: boolean,
-  active = () => true,
+  active: () => boolean | Promise<boolean> = () => true,
 ) {
   const key = process.env.COMPANIES_HOUSE_KEY;
   if (!key || !allowed)
     throw Error("Companies House disconnected or read permission missing");
   const params = query(m, sic, start, size);
   for (let i = 1; i <= attempts; i++) {
-    if (!active()) throw Error("Paused");
+    if (!(await active())) throw Error("Paused");
     const res = await fetch(
       "https://api.company-information.service.gov.uk/advanced-search/companies?" +
         params,

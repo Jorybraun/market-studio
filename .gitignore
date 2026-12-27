@@ -10,3 +10,7 @@ playwright-report/
 *.log
 *.zip
 *.bundle
+/.swc
+.vercel/
+.workflow-data/
+app/.well-known/workflow/

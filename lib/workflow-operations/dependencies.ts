@@ -2,6 +2,7 @@ import type { PlannerModel } from "../agents/source-planner";
 import type { ReadSource } from "../enrichment";
 import type { readPage } from "../ingest/company";
 import type { Ingest } from "../ingest/store";
+import type { HostedIngest } from "../ingest/hosted-store";
 import type { ResearchModel } from "../research";
 import type { lookupCompany, search } from "../source";
 import type { AgentModel } from "./agent";
@@ -19,7 +20,7 @@ export type OperationDependencies = {
   // One public page's text, following the site's robots rules.
   readPage?: typeof readPage;
   // Durable evidence store for web, named-site and register collection.
-  ingest?: Ingest;
+  ingest?: Ingest | HostedIngest;
   // Drive a run through the server's only ingest worker. Direct driving is safe
   // only when no other worker can claim the run.
   driveSources?: (run: number, signal: AbortSignal) => Promise<void>;
