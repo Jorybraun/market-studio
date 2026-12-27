@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { decode, html, mentions } from "./extract";
 import {
   keywords,
+  stem,
   type DocumentRow,
   type Plan,
   type SourceStatus,
@@ -132,6 +133,21 @@ export function assessVacancy(
     );
   const market = normalize(t.segment + " " + t.icp);
   const cities = market.match(city) ?? [];
+  // An unrecognised segment qualifier may be a location. Never silently
+  // broaden it to the whole country just because it isn't in the city list.
+  const residual = normalize(unquoted(t.segment))
+    .replace(role, " ")
+    .replace(city, " ");
+  const qualifier = tokens(residual)
+    .split(" ")
+    .find(
+      (word) =>
+        word &&
+        !generic.has(stem(word)) &&
+        !/^(?:software|in|for|a|an|the|or|and|based|with|at|of)$/.test(word) &&
+        !contains(v.location, word),
+    );
+  if (qualifier) return hold("Verify segment scope or location: " + qualifier);
   const inTitle = cities.find((c) => contains(v.title, c));
   if (cities.length && !cities.some((c) => contains(v.location, c))) {
     if (!inTitle)
