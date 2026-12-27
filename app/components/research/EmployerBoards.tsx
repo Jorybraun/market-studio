@@ -632,7 +632,10 @@ export default function EmployerBoards({ close }: { close: () => void }) {
                         : "Seen " + b.receipt?.observed.slice(0, 10)}
                     </small>
                     <Fit team={b.post.team} />
-                    <button disabled={!!busy} onClick={() => open(b.key)}>
+                    <button
+                      disabled={!!busy}
+                      onClick={() => open(b.key, undefined, b.post?.id)}
+                    >
                       Review {b.employer} evidence
                     </button>
                   </section>

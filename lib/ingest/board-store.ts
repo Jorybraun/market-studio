@@ -134,7 +134,21 @@ export class BoardStore {
         const receipt = this.latest(account);
         const packet =
           receipt?.coverage === "complete" ? this.snapshot(receipt) : null;
-        const top = packet?.screen.roles[0];
+        const reviews = new Map(
+          receipt && packet
+            ? this.lastReviews(account, receipt.id).map((r) => [r.role, r])
+            : [],
+        );
+        const roles = packet?.screen.roles ?? [];
+        const top =
+          roles.find(
+            (role) =>
+              boardDecision(
+                role.decision,
+                reviews.get(role.id),
+                receipt?.hash ?? null,
+              ) === "investigate",
+          ) ?? roles[0];
         const post = packet?.roles.find((r) => r.id === top?.id);
         const issue = !receipt
           ? null
@@ -143,17 +157,10 @@ export class BoardStore {
             : stale(receipt)
               ? "Evidence older than seven days"
               : null;
-        const last =
-          receipt &&
-          top &&
-          this.lastReviews(account, receipt.id).find((r) => r.role === top.id);
+        const last = top && reviews.get(top.id);
         const decision = issue
           ? "hold"
-          : boardDecision(
-              top?.decision,
-              last ?? undefined,
-              receipt?.hash ?? null,
-            );
+          : boardDecision(top?.decision, last, receipt?.hash ?? null);
         const reason =
           issue ??
           (last && last.hash !== receipt?.hash

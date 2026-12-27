@@ -178,6 +178,32 @@ it("replays reviews once and invalidates the old basis when agency evidence chan
   expect(checks().prior).toBeUndefined();
 });
 
+it("features the remaining investigation when the first role is held", async () => {
+  const target = boards[1];
+  const url = boardUrl(target);
+  const jobs = ["a", "b"].map((id) => ({
+    ...job,
+    id,
+    jobUrl: "https://jobs.ashbyhq.com/" + target.slug + "/" + id,
+  }));
+  response = { status: 200, headers: {}, hops: [], url, body: bytes({ jobs }) };
+  const poll = await store.poll(target, url);
+  expect(store.index()[0].post?.id).toBe("a");
+  store.review({
+    op: "boardReview",
+    key: boardKey(target),
+    poll: poll.id,
+    role: "a",
+    decision: "hold",
+    note: "Check team",
+    previous: 0,
+  });
+  expect(store.index()[0]).toMatchObject({
+    decision: "investigate",
+    post: { id: "b" },
+  });
+});
+
 it("stops both roles when a repeated agency notice has a single citation", async () => {
   const first = {
     ...job,
