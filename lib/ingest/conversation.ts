@@ -47,21 +47,28 @@ export type ChatMessage = z.infer<typeof chatMessage>;
 export function asksForWebsite(message: string) {
   if (/https?:\/\/|(?:[\w-]+\.)+[a-z]{2,}(?:\/|\s|$)/i.test(message))
     return false;
-  const request = message
+  const normalized = message
     .trim()
     .toLowerCase()
     .replace(/\s+/g, " ")
-    .replace(/^(?:hey )?eve[,:]? /, "")
+    .replace(/^(?:hey )?eve[,:]? /, "");
+  const request = normalized
     .replace(/^(?:can|could|will|would) you /, "")
     .replace(/^(?:please )?(?:quickly )?/, "");
   const command = request.match(
     /^(?:read|check(?: out)?|inspect|review|(?:(?:take|have) a (?:quick )?)?look at|visit|scan|browse) (.+)$/,
   );
-  return (
-    !!command &&
-    /^(?:my|our|the) (?:(?:new|current|existing|updated|redesigned|official|main|public|business|company(?:['’]s)?|corporate|marketing|personal) )*(?:website|site|web ?page)(?:,? please)?[?!.]*$/.test(
+  if (!command) return false;
+  // Direct questions about the seller's own website can include a locale or brand.
+  if (
+    /^(?:can|could|will|would) you /.test(normalized) &&
+    /^(?:my|our) (?:[\p{L}'’-]+ )?(?:website|web ?page)(?:,? please)?[?!.]*$/u.test(
       command[1],
     )
+  )
+    return true;
+  return /^(?:my|our|the) (?:(?:new|current|existing|updated|redesigned|official|main|public|business|company(?:['’]s)?|corporate|marketing|personal) )*(?:website|site|web ?page)(?:,? please)?[?!.]*$/.test(
+    command[1],
   );
 }
 

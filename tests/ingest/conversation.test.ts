@@ -346,6 +346,7 @@ it.each([
   "Can you read my website?",
   "Could you take a look at our website?",
   "Could you take a quick look at our new website?",
+  "Could you look at our French website?",
   "Please check our new company website",
   "Eve, please check our site",
 ])(
