@@ -34,6 +34,8 @@ export type CatalogEntry = {
   grants: readonly string[];
 };
 export type Hold = {
+  id: string;
+  payload: Json;
   path: readonly string[];
   attempt: number;
   reason: string;
@@ -117,17 +119,25 @@ export const command = z.discriminatedUnion("op", [
     event: z.string().trim().min(1).max(120),
     grants: z.array(id).max(20),
   }),
-  z.strictObject({ op: z.literal("snapshot"), workspace, run: z.uuid() }),
+  z.strictObject({
+    op: z.literal("snapshot"),
+    workspace,
+    run: z.string().min(1).max(80),
+  }),
   z.strictObject({
     op: z.literal("decide"),
     workspace,
-    run: z.uuid(),
+    run: z.string().min(1).max(80),
     path: z.array(z.string().max(200)).min(1).max(40),
     attempt: z.int().positive(),
     choice: z.string().max(80),
     note: z.string().max(500),
   }),
-  z.strictObject({ op: z.literal("stop"), workspace, run: z.uuid() }),
+  z.strictObject({
+    op: z.literal("stop"),
+    workspace,
+    run: z.string().min(1).max(80),
+  }),
 ]);
 export type Command = z.infer<typeof command>;
 

@@ -1,0 +1,58 @@
+import { workflowModels, jevVersionHash } from "./agents/workflow-models";
+import { ingest, interrupt, wakeIngest } from "./ingest/worker";
+import { active } from "./ingest/store";
+import { search } from "./source";
+import { store } from "./worker";
+import { SqliteWorkflowStorage, startWorkers, Workflow } from "./workflow";
+import { createOperationCatalog } from "./workflow-operations";
+import { starterGraphs } from "./workflow-templates";
+
+// The app has one source worker. Queue the run there and wait for it to settle.
+async function driveSources(run: number, signal: AbortSignal) {
+  for (;;) {
+    const status = ingest()
+      .runs()
+      .find((r) => r.id === run)?.status;
+    if (!status || !active.includes(status)) return;
+    if (signal.aborted) {
+      interrupt(run);
+      signal.throwIfAborted();
+    }
+    wakeIngest();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+}
+
+async function create() {
+  const models = workflowModels();
+  const catalog = createOperationCatalog({
+    searchRegister: search,
+    ingest: ingest(),
+    driveSources,
+    decisionModels: models.decisionModels,
+    plannerModel: models.plannerModel,
+  });
+  const storage = new SqliteWorkflowStorage(store());
+  const workflow = new Workflow({
+    storage,
+    catalog,
+    dependencies: models.decisionModels ? { jev: jevVersionHash } : {},
+  });
+  if (!(await storage.graphs()).length)
+    for (const graph of starterGraphs) await workflow.save(graph, 0);
+  return { models, catalog, storage, workflow };
+}
+
+const state = globalThis as typeof globalThis & {
+  workflowServer?: ReturnType<typeof create>;
+  workflowWorkers?: () => Promise<void>;
+};
+export const workflowServer = () => (state.workflowServer ??= create());
+
+export async function wakeWorkflows() {
+  const { workflow } = await workflowServer();
+  state.workflowWorkers ??= startWorkers(workflow, {
+    onError: () =>
+      console.error("Workflow worker failed. Check workspace storage."),
+  });
+}

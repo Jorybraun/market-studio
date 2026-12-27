@@ -12,7 +12,7 @@ function workspaceId() {
 }
 
 export async function send<T>(body: Body<Command>): Promise<T> {
-  const response = await fetch("/graph-studio/fixture", {
+  const response = await fetch("/api/workflow", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ ...body, workspace: workspaceId() }),
