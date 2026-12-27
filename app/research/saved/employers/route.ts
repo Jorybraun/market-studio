@@ -6,7 +6,7 @@ import {
 } from "../../../../lib/registry/employer-lists";
 
 export async function POST(req: Request) {
-  if (!guarded(req, 1024)) return new Response(null, { status: 403 });
+  if (!guarded(req, 1_000_000)) return new Response(null, { status: 403 });
   try {
     const command = listCommand.parse(await req.json());
     return Response.json(employerLists(ingest(), command));

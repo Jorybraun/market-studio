@@ -16,10 +16,12 @@ const decision = {
 export function EmployerLists({
   run,
   epoch,
+  expected,
   open,
 }: {
   run: number;
   epoch: number;
+  expected: EmployerList["unresolved"][number]["decision"][];
   open: (document: number) => void;
 }) {
   const [index, setIndex] = useState<ListIndex>();
@@ -45,7 +47,15 @@ export function EmployerLists({
     setBusy(true);
     setError("");
     try {
-      const saved = await api<EmployerList>(op, { run, epoch: selected }, path);
+      const saved = await api<EmployerList>(
+        op,
+        {
+          run,
+          epoch: selected,
+          expected: op === "save" ? expected : undefined,
+        },
+        path,
+      );
       setList(saved);
       if (op === "save")
         setIndex((rows) => [

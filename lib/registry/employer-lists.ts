@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { employerResults, type EmployerResult } from "../ingest/employers";
+import { employerResults } from "../ingest/employers";
 import { active, type Ingest } from "../ingest/store";
 import { observedManifest, type Cohort } from "./cohort";
 import { append, read, registrySchema } from "./history";
@@ -9,18 +9,18 @@ import { marketCoverage } from "./market-coverage";
 const selection = { run: localId, epoch: localId };
 export const listCommand = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("index"), run: localId }),
-  z.strictObject({ op: z.literal("save"), ...selection }),
+  z.strictObject({
+    op: z.literal("save"),
+    ...selection,
+    expected: z.array(z.enum(["investigate", "hold", "exclude"])),
+  }),
   z.strictObject({ op: z.literal("open"), ...selection }),
 ]);
 
 type Snapshot = Cohort & {
   epoch: number;
   leads: number;
-  unresolved: {
-    name: string;
-    decision: EmployerResult["decision"];
-    documents: number[];
-  }[];
+  unresolved: ReturnType<typeof marketCoverage>["unresolved"];
 };
 
 function present(snapshot: Snapshot) {
@@ -71,8 +71,23 @@ export function employerLists(
   const key = "employers:" + run + ":" + epoch;
   const id = "cohort:" + key;
   const prior = read<Snapshot>(store, id);
-  if (prior) return present(prior.value);
-  if (command.op === "open") throw Error("Unknown employer list");
+  if (command.op === "open") {
+    if (!prior) throw Error("Unknown employer list");
+    return present(prior.value);
+  }
+
+  // Expiry can change a decision without changing the run epoch.
+  const check = (rows: Snapshot["unresolved"]) => {
+    if (
+      rows.length !== command.expected.length ||
+      rows.some((row, i) => row.decision !== command.expected[i])
+    )
+      throw Error("Posting decisions changed. Reload the saved run.");
+  };
+  if (prior) {
+    check(prior.value.unresolved);
+    return present(prior.value);
+  }
 
   return store.tx(() => {
     const checkpoint = ingest.run(run);
@@ -98,6 +113,7 @@ export function employerLists(
     );
     if (!market.accounts.size && !market.names)
       throw Error("No registered companies or employer postings in this run.");
+    check(market.unresolved);
     const cohort = observedManifest(store, run, key, at);
     if (
       cohort.memberCount !== market.accounts.size ||
@@ -109,11 +125,7 @@ export function employerLists(
       ...cohort,
       epoch,
       leads: market.leads,
-      unresolved: [...market.groups.values()].map((rows) => ({
-        name: rows[0].employer,
-        decision: market.mixed.has(rows[0]) ? "hold" : rows[0].decision,
-        documents: [...new Set(rows.map((row) => row.document))],
-      })),
+      unresolved: market.unresolved,
     };
     append(store, "cohort", { id, at, value }, run, null);
     return present(value);

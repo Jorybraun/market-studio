@@ -37,7 +37,11 @@ function saved(path?: string) {
       companies: [],
     });
   }
-  return { ...f, job, save: { op: "save" as const, run, epoch: 1 } };
+  return {
+    ...f,
+    job,
+    save: { op: "save" as const, run, epoch: 1, expected: ["hold" as const] },
+  };
 }
 
 it("freezes exact registrations once, separately from normalized posting names and board leads", () => {
@@ -86,7 +90,9 @@ it("reopens a zero-member list after restart and preserves it across retry and l
   expect(changes()).toBe(count);
   store.write("update ingest_runs set epoch=2 where id=?", run);
   job("b", "Another");
-  expect(employerLists(ingest, { ...save, epoch: 2 })).toMatchObject({
+  expect(
+    employerLists(ingest, { ...save, epoch: 2, expected: ["hold", "hold"] }),
+  ).toMatchObject({
     unresolved: [{ name: "Fictional" }, { name: "Another" }],
   });
   const db = new Store(path);
@@ -96,7 +102,9 @@ it("reopens a zero-member list after restart and preserves it across retry and l
       { epoch: 2, frozenAt: later },
       { epoch: 1, frozenAt: start },
     ]);
-    expect(employerLists(reopened, { ...save, op: "open" })).toEqual(first);
+    expect(employerLists(reopened, { run, epoch: 1, op: "open" })).toEqual(
+      first,
+    );
   } finally {
     db.db.close();
     rmSync(dir, { recursive: true, force: true });
@@ -119,6 +127,17 @@ it("refuses leads alone, active or stale runs, fixture receipts and client membe
   expect(
     listCommand.safeParse({ ...save, verified: ["GB:00123456"] }).success,
   ).toBe(false);
+});
+
+it("rejects a stale decision at the same checkpoint before freezing or retrying", () => {
+  const { ingest, run, job, save } = saved();
+  job("a", "Fictional");
+  const stale = () =>
+    employerLists(ingest, { ...save, expected: ["investigate"] });
+  expect(stale).toThrow(/decisions changed/);
+  expect(employerLists(ingest, { op: "index", run })).toEqual([]);
+  employerLists(ingest, save);
+  expect(stale).toThrow(/decisions changed/);
 });
 
 it("rolls back capture if the final list cannot be written", () => {

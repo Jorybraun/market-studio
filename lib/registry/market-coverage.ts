@@ -91,16 +91,22 @@ export function marketCoverage(
   }
   const counts = { investigate: 0, exclude: 0, hold: 0 };
   const mixed = new Set<EmployerResult>();
-  for (const rows of groups.values()) {
-    const decision = rows[0].decision;
+  const unresolved = [...groups.values()].map((rows) => {
+    let decision = rows[0].decision;
     if (rows.some((row) => row.decision !== decision)) {
-      counts.hold++;
+      decision = "hold";
       for (const row of rows) mixed.add(row);
-    } else counts[decision]++;
-  }
+    }
+    counts[decision]++;
+    return {
+      name: rows[0].employer,
+      decision,
+      documents: [...new Set(rows.map((row) => row.document))],
+    };
+  });
   return {
     accounts,
-    groups,
+    unresolved,
     unresolvedNumbers,
     names: groups.size,
     mixed,

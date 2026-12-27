@@ -87,6 +87,7 @@ export function MarketCoverage({
           key={run.id + ":" + run.epoch}
           run={run.id}
           epoch={run.epoch}
+          expected={market.unresolved.map((row) => row.decision)}
           open={open}
         />
       )}
