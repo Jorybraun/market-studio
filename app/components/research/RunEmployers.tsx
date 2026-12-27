@@ -66,6 +66,10 @@ export function RunEmployers({
         (row) => other.rows?.get(id(row))?.decision !== row.decision,
       ).length
     : 0;
+  const reasons = other.rows
+    ? employers.filter((row) => other.rows?.get(id(row))?.reason !== row.reason)
+        .length
+    : 0;
   const rows = employers.toSorted(
     (a, b) => order.indexOf(a.decision) - order.indexOf(b.decision),
   );
@@ -110,7 +114,9 @@ export function RunEmployers({
                 ? changed +
                   " of " +
                   rows.length +
-                  " decisions change under v" +
+                  " decisions and " +
+                  reasons +
+                  " reasons change under v" +
                   other.version?.revision +
                   ". Same saved postings, nothing read again."
                 : other.version
@@ -189,7 +195,9 @@ function Replayed({
         Under v{revision}:{" "}
         {same
           ? "unchanged"
-          : label[row.decision] + " → " + label[other.decision]}
+          : other.decision === row.decision
+            ? "still " + label[row.decision] + ", for a different reason"
+            : label[row.decision] + " → " + label[other.decision]}
       </b>
       {!same && (
         <>

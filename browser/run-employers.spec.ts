@@ -147,7 +147,7 @@ test("a run's own employers lead its results, apart from the shared watchlist", 
   ]);
   await market.selectOption("10");
   await expect(found.getByRole("status")).toContainText(
-    "1 of 2 decisions change under v" + edited.revision,
+    "1 of 2 decisions and 1 reasons change under v" + edited.revision,
   );
   await expect(found.locator("article").first()).toContainText(
     "Under v" + edited.revision + ": Investigate → Hold",
