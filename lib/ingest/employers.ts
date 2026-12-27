@@ -138,22 +138,40 @@ function ukAddress(address: string) {
   );
 }
 
+// Only a bare, recognized locality may take its country from the next
+// dash component ("London – (UK)"). Hold ambiguous combinations for review.
+function ukEntry(entry: string) {
+  const parts = entry.split(/[–—]|\s+-\s+/).map((part) => part.trim());
+  for (let i = 0; i < parts.length; i++) {
+    if (ukAddress(parts[i])) continue;
+    const locality = normalize(parts[i]).replace(/^greater /, "");
+    const label = parts[i + 1]?.replace(/^\(([^()]+)\)$/, "$1");
+    if (
+      locality.match(city)?.[0] !== locality ||
+      !label ||
+      !/^(?:uk|gb|gbr|united kingdom|england|scotland|wales|northern ireland)$/i.test(
+        label,
+      )
+    )
+      return false;
+    i++;
+  }
+  return true;
+}
+
 function ukLocations(location: string) {
-  // A dash can attach the country ("London – UK") or start another address.
-  return location
-    .replace(/\(([^()]+)\)/g, (label, content: string) =>
-      content
-        .split(/[/,;|]|\bor\b/i)
-        .every((part) => /^(?:hybrid|remote|on[ -]?site)$/i.test(part.trim()))
-        ? " "
-        : label,
-    )
-    .replace(
-      /(?:\s+-\s+|[–—])(?=\s*(?:uk|gb|gbr|united kingdom|england|scotland|wales|northern ireland)\b)/gi,
-      ", ",
-    )
-    .split(/[·;/|\r\n–—]+|\s+-\s+|\bor\b/i)
-    .every(ukAddress);
+  return location.split(/[·\r\n]+/).every((line) =>
+    line
+      .replace(/\(([^()]+)\)/g, (label, content: string) =>
+        content
+          .split(/[/,;|]|\bor\b/i)
+          .every((part) => /^(?:hybrid|remote|on[ -]?site)$/i.test(part.trim()))
+          ? " "
+          : label,
+      )
+      .split(/[;/|]|\bor\b/i)
+      .every(ukEntry),
+  );
 }
 
 // A literal screen of one vacancy. Never assemble a positive from multiple
