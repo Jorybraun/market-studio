@@ -141,6 +141,16 @@ it("screens the same posting against saved segment, ICP and exclusions", () => {
 });
 
 it("keeps the country requirement separate from a named place", () => {
+  for (const location of [
+    "Cambridge",
+    "Cambridge, MA",
+    "Cambridge, MA · London, GB",
+    "Cambridge, New England",
+  ])
+    expect(
+      screen({ segment: "Cambridge FDEs" }, { title: "FDE", location })
+        .decision,
+    ).toBe("hold");
   const segment = "Boston FDEs";
   const job = { title: "FDE", location: "Boston, United States" };
   expect(

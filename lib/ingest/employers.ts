@@ -193,13 +193,18 @@ export function assessVacancy(
       ". ";
   }
   const requiresUK = brief.geography === "GB" || uk.test(market);
-  if (requiresUK && !uk.test(v.location) && !normalize(v.location).match(city))
-    return hold("UK eligibility not established");
+  // A city name alone cannot disambiguate Cambridge, MA from Cambridge, GB.
   if (
     requiresUK &&
-    /\b(?:USA?|United States|Canada|Ontario|Australia)\b/i.test(v.location)
+    !v.location
+      .split(" · ")
+      .every((address) =>
+        /(?:^|,\s*)(?:uk|gb|gbr|united kingdom|england|scotland|wales|northern ireland)$/i.test(
+          address.trim(),
+        ),
+      )
   )
-    return hold("Conflicting location: verify UK eligibility");
+    return hold("UK eligibility not established for every listed location");
   if (coverage !== "complete") return hold("Source coverage: " + coverage);
   if (
     !Number.isFinite(Date.parse(observed)) ||
