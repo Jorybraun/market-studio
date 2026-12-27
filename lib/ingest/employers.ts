@@ -11,7 +11,10 @@ import type { Ingest } from "./store";
 import { boardLead, publishedJobs, type Vacancy } from "./vacancies";
 
 type Decision = "investigate" | "hold" | "exclude";
-export type EmployerResult = Omit<Vacancy, "description" | "expires"> & {
+export type EmployerResult = Omit<
+  Vacancy,
+  "description" | "expires" | "addresses"
+> & {
   mode: "saved";
   run: number;
   version: number;
@@ -122,7 +125,10 @@ function ukAddress(address: string) {
     .trim();
   if (
     negative.test(location) ||
-    /\b(?:outside|except|excluding|excludes?|excluded|excl|non|beyond|other than|usa?|united states|canada|ontario|australia)\b/.test(
+    /\b(?:outside|except|excluding|excludes?|excluded|excl|non|beyond|other than)\b/.test(
+      location,
+    ) ||
+    /\b(?:usa?|united states|canada|ontario|australia)(?=\s*(?:$|[,)]|uk\b|gb\b|united kingdom\b))/.test(
       location,
     )
   )
@@ -133,6 +139,42 @@ function ukAddress(address: string) {
     /\b(?:uk|gb|gbr|united kingdom)$/.test(location) ||
     /(?:^|,\s*)(?:england|scotland|wales|northern ireland)$/.test(location)
   );
+}
+
+// Only a bare, recognized locality may take its country from the next
+// dash component ("London – (UK)"). Hold ambiguous combinations for review.
+function ukEntry(entry: string) {
+  const parts = entry.split(/[–—]|\s+-\s+/).map((part) => part.trim());
+  for (let i = 0; i < parts.length; i++) {
+    if (ukAddress(parts[i])) continue;
+    const locality = normalize(parts[i]).replace(/^greater /, "");
+    const label = parts[i + 1]?.replace(/^\(([^()]+)\)$/, "$1");
+    if (
+      locality.match(city)?.[0] !== locality ||
+      !label ||
+      !/^(?:uk|gb|gbr|united kingdom|england|scotland|wales|northern ireland)$/i.test(
+        label,
+      )
+    )
+      return false;
+    i++;
+  }
+  return true;
+}
+
+function ukLocations(location: string) {
+  const entries = location
+    .replace(/\(([^()]+)\)/g, (label, content: string) =>
+      content
+        .split(/[/,;|]|\bor\b/i)
+        .every((part) => /^(?:hybrid|remote|on[ -]?site)$/i.test(part.trim()))
+        ? " "
+        : label,
+    )
+    .split(/[·;/|\r\n]+|\bor\b/i)
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  return entries.length > 0 && entries.every(ukEntry);
 }
 
 // A literal screen of one vacancy. Never assemble a positive from multiple
@@ -234,7 +276,9 @@ export function assessVacancy(
       ". ";
   }
   const requiresUK = brief.geography === "GB" || uk.test(market);
-  if (requiresUK && !v.location.split(" · ").every(ukAddress))
+  // A middle dot in published text is not necessarily an address boundary.
+  const addresses = v.addresses ?? [v.location];
+  if (requiresUK && (!addresses.length || !addresses.every(ukLocations)))
     return hold("UK eligibility not established for every listed location");
   if (coverage !== "complete") return hold("Source coverage: " + coverage);
   if (

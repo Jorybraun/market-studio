@@ -26,6 +26,7 @@ export type Vacancy = {
   title: string;
   url: string;
   location: string;
+  addresses?: string[];
   dated: string | null;
   expires?: string;
   description: string;
@@ -59,24 +60,25 @@ export function publishedJobs(body: string, url: string) {
         const result = job.safeParse(item);
         if (!result.success) continue;
         const j = result.data;
-        const addresses = [j.jobLocation ?? []].flat();
+        const addresses = [j.jobLocation ?? []]
+          .flat()
+          .map(({ address: a }) =>
+            [
+              a.addressLocality,
+              a.addressRegion,
+              typeof a.addressCountry === "string"
+                ? a.addressCountry
+                : a.addressCountry?.name,
+            ]
+              .filter(Boolean)
+              .join(", "),
+          );
         rows.push({
           employer: j.hiringOrganization.name,
           title: j.title,
           url,
-          location: addresses
-            .map(({ address: a }) =>
-              [
-                a.addressLocality,
-                a.addressRegion,
-                typeof a.addressCountry === "string"
-                  ? a.addressCountry
-                  : a.addressCountry?.name,
-              ]
-                .filter(Boolean)
-                .join(", "),
-            )
-            .join(" · "),
+          addresses,
+          location: addresses.join(" · "),
           dated: j.datePosted ?? null,
           expires: j.validThrough,
           description: html(j.description, url).text,

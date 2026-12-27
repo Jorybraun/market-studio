@@ -143,6 +143,11 @@ it("screens the same posting against saved segment, ICP and exclusions", () => {
 it("keeps the country requirement separate from a named place", () => {
   for (const location of [
     "Remote (outside UK)",
+    "London (hybrid/Canada), GB",
+    "Cambridge, MA\n- UK",
+    "Cambridge, MA\r\n- (UK)",
+    "Berlin, Germany — England",
+    " ; (remote)\n",
     "Remote except UK",
     "London, Ontario, Canada / UK",
     "Outside London, UK",
@@ -165,6 +170,12 @@ it("keeps the country requirement separate from a named place", () => {
   for (const location of [
     "Greater London UK",
     "London – UK",
+    "London – (England)",
+    "London – (UK)",
+    "London (hybrid/remote), GB",
+    "London (hybrid /\n remote), GB",
+    "London, UK; \n Manchester, GB",
+    "London, UK (on-site or remote)",
     "London (UK)",
     "London UK",
     "London (England)",
@@ -177,6 +188,46 @@ it("keeps the country requirement separate from a named place", () => {
     screen({ segment }, job, "complete", Date.parse(observed), "any").decision,
   ).toBe("investigate");
   expect(screen({ segment }, job).decision).toBe("hold");
+});
+
+it("requires UK evidence for each listed location", () => {
+  expect(
+    screen({}, { location: "Toronto, Canada – London, UK" }).decision,
+  ).toBe("hold");
+  const segment = "Cambridge FDEs";
+  for (const separator of [
+    " / ",
+    "; ",
+    " · ",
+    " | ",
+    " or ",
+    " – ",
+    " - ",
+    "—",
+    "\n",
+  ]) {
+    expect(
+      screen(
+        { segment },
+        { title: "FDE", location: "Cambridge, MA" + separator + "London UK" },
+      ).decision,
+    ).toBe("hold");
+    expect(
+      screen(
+        { segment },
+        { title: "FDE", location: "Cambridge, GB" + separator + "London UK" },
+      ).decision,
+    ).toBe("investigate");
+  }
+});
+
+it("does not mistake a London district for a foreign country", () => {
+  expect(screen({}, { location: "Canada Water, London, GB" }).decision).toBe(
+    "investigate",
+  );
+  expect(screen({}, { location: "London, Ontario, Canada, GB" }).decision).toBe(
+    "hold",
+  );
 });
 
 it("checks the city even inside a quoted title or a broader region", () => {
@@ -349,5 +400,28 @@ it("uses only bounded structured postings and cites the page rather than an embe
       url,
     },
   ]);
+  const hybrid = {
+    ...posting,
+    jobLocation: { address: { addressLocality: "London, GB · (Hybrid)" } },
+  };
+  const [single] = publishedJobs(
+    '<script type="application/ld+json">' +
+      JSON.stringify(hybrid) +
+      "</script>",
+    url,
+  );
+  expect(screen({}, single).decision).toBe("investigate");
+  const incomplete = {
+    ...posting,
+    jobLocation: [posting.jobLocation, { address: { postalCode: "02139" } }],
+  };
+  const [job] = publishedJobs(
+    '<script type="application/ld+json">' +
+      JSON.stringify(incomplete) +
+      "</script>",
+    url,
+  );
+  expect(job.location).toBe("London, GB · ");
+  expect(screen({}, job).decision).toBe("hold");
   expect(publishedJobs(JSON.stringify(posting), url)).toEqual([]);
 });
