@@ -14,6 +14,10 @@ export const outcomes = {
 
 export type Outcome = keyof typeof outcomes;
 
+export function latestThreads<T extends { reference: string }>(rows: T[]) {
+  return new Map(rows.map((row) => [row.reference, row]));
+}
+
 export function nextStep(outcome: Outcome) {
   switch (outcome) {
     case "optOut":

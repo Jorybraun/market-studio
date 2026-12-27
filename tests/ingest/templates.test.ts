@@ -184,6 +184,29 @@ it("preserves a rejection without re-proposing the same edit", () => {
   expect(run().templates).toHaveLength(1);
 });
 
+it("corrects attribution by superseding a thread, never duplicating or erasing it", () => {
+  const state = run(accept(propose().id));
+  const v2 = state.templates[1].id;
+  const original = { ...observation(4), template: v2 };
+  const previous = run(original).evidence.at(-1)!.id;
+  const update = { ...original, previous, number: "00000005" };
+  expect(() => run(update)).toThrow(/correction/);
+  const changed = run({ ...update, correction: "Wrong company number" });
+  expect(changed.qualified).toBe(1);
+  expect(changed.evidence.at(-2)?.number).toBe(original.number);
+  const move = {
+    ...update,
+    template,
+    previous: changed.evidence.at(-1)!.id,
+    correction: "Original template was used",
+  };
+  expect(() => run({ ...move, number: "00000001" })).toThrow(/latest/);
+  const moved = run(move);
+  expect(moved.attempts).toBe(0);
+  expect(moved.evidence.at(-1)).toMatchObject(move);
+  expect(moved.reviews).toEqual(state.reviews);
+});
+
 it.each(["optOut", "agency"] as const)(
   "applies %s across ICPs and invalidates stale reviews",
   (outcome) => {

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { append, read, registrySchema, retry } from "../registry/history";
 import { gbAccountId, localId } from "../registry/identity";
 import type { Ingest } from "./store";
-import { outcomes, type Outcome } from "./template-outcomes";
+import { latestThreads, outcomes, type Outcome } from "./template-outcomes";
 
 const copy = z
   .string()
@@ -37,6 +37,7 @@ const command = z.discriminatedUnion("action", [
     outcome: z.enum(Object.keys(outcomes) as Outcome[]),
     manual: z.literal(true),
     previous: z.string().min(1).max(100).optional(),
+    correction: copy.max(300).optional(),
   }),
   z.strictObject({
     action: z.literal("review"),
@@ -92,19 +93,28 @@ function record(
   const id = cmd.previous ? "manual-update:" + digest(cmd.previous) : first;
   const value = { ...cmd, account };
   if (retry(s, id, value)) return;
-  const prior = evidence.findLast(
-    (row) => row.template === cmd.template && row.account === account,
-  );
+  const latest = latestThreads(evidence);
+  const prior = latest.get(cmd.reference);
   const stop = cmd.outcome === "optOut" || cmd.outcome === "agency";
   if (
     prior?.id !== cmd.previous ||
     (prior &&
-      (prior.reference !== cmd.reference ||
-        prior.sent !== cmd.sent ||
-        (!stop && cmd.observed < prior.observed)))
+      (prior.sent !== cmd.sent || (!stop && cmd.observed < prior.observed))) ||
+    [...latest.values()].some(
+      (row) =>
+        row !== prior &&
+        row.template === cmd.template &&
+        row.account === account,
+    )
   )
     throw Error("Check the latest observation for this account and template.");
-  if (read(s, stopId(account)))
+  if (
+    prior &&
+    (prior.account !== account || prior.template !== cmd.template) &&
+    !cmd.correction
+  )
+    throw Error("Explain the correction to the company or template.");
+  if (read(s, stopId(account)) || (prior && read(s, stopId(prior.account))))
     throw Error("Account suppressed across workflows.");
   append(s, "manual:" + version, { id, at, value }, null, null);
   if (stop)
@@ -155,12 +165,9 @@ function assess(
   evidence: (Evidence & { suppressed: boolean })[],
   reviews: Review[],
 ) {
-  const latest = new Map(
-    evidence
-      .filter((e) => e.template === template?.id)
-      .map((e) => [e.account, e]),
+  const rows = [...latestThreads(evidence).values()].filter(
+    (e) => e.template === template?.id,
   );
-  const rows = [...latest.values()];
   const eligible = rows.filter((e) => !e.suppressed);
   const qualified = eligible.filter((e) =>
     ["example", "process", "interested"].includes(e.outcome),

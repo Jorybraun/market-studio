@@ -5,6 +5,7 @@ import type {
   TemplateState,
 } from "../../../lib/ingest/templates";
 import {
+  latestThreads,
   nextStep,
   outcomes,
   type Outcome,
@@ -64,21 +65,23 @@ function Observation({
   submit: Submit;
 }) {
   const [previous, setPrevious] = useState("");
-  const latest = new Map(state.evidence.map((row) => [row.reference, row]));
+  const latest = latestThreads(state.evidence);
   const prior = latest.get(previous);
   const today = new Date().toISOString().slice(0, 10);
   return (
     <details>
       <summary>Record manual outcome</summary>
       <form
+        key={previous}
         className="form"
         onSubmit={(event) => {
           event.preventDefault();
           const fields = new FormData(event.currentTarget);
           submit({
             action: "record",
-            template: prior?.template ?? String(fields.get("template")),
-            number: prior?.number ?? String(fields.get("number")),
+            template: String(fields.get("template")),
+            number: String(fields.get("number")),
+            correction: fields.get("correction")?.toString() || undefined,
             reference: prior?.reference ?? String(fields.get("reference")),
             sent: prior?.sent ?? String(fields.get("sent")),
             observed: String(fields.get("observed")),
@@ -111,22 +114,36 @@ function Observation({
             </select>
           </label>
         )}
-        {!prior && (
+        <label>
+          Template used
+          <select
+            name="template"
+            defaultValue={prior?.template ?? state.templates.at(-1)?.id}
+          >
+            {state.templates.map((t) => (
+              <option key={t.id} value={t.id}>
+                v{t.revision} · {t.question}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          GB company number
+          <input
+            name="number"
+            defaultValue={prior?.number}
+            required
+            minLength={8}
+            maxLength={8}
+          />
+        </label>
+        {prior ? (
+          <label>
+            Reason if correcting company or template
+            <input name="correction" minLength={3} maxLength={300} />
+          </label>
+        ) : (
           <>
-            <label>
-              Template used
-              <select name="template" defaultValue={state.templates.at(-1)?.id}>
-                {state.templates.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    v{t.revision} · {t.question}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              GB company number
-              <input name="number" required minLength={8} maxLength={8} />
-            </label>
             <label>
               Thread reference
               <input name="reference" required minLength={3} maxLength={64} />
@@ -253,6 +270,7 @@ function History({ state }: { state: TemplateState }) {
                   Sent {row.sent} · {row.observed}: {outcomes[row.outcome]}
                   {row.previous && " (update)"}
                 </small>
+                {row.correction && <small>Correction: {row.correction}</small>}
                 <small>
                   {row.suppressed
                     ? "Account suppressed"
