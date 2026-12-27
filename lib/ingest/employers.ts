@@ -67,26 +67,20 @@ const generic = new Set(
 const negative =
   /(?:\b(?:not(?! limited to\b)|no|never|without|cannot)|n['’]t)\b/i;
 
-// Bare words in duties may be product names. Only read explicit location
-// clauses outside quotes, using the same split for duty and location checks.
+// Only a leading employer qualifier sets location. Within the duty itself,
+// "Oxford-based customer systems" must be supported by the description.
 function icpScope(icp: string) {
-  const cities: string[] = [];
-  const location = new RegExp(
-    "(" +
-      city.source +
-      ") (?:based\\b|(?=employers?\\b|companies\\b|teams?\\b))|\\bin (" +
-      city.source +
-      ")(?=\\s*(?:$|[,;.!?]))",
-    "g",
-  );
-  const duties = normalize(unquoted(icp)).replace(
-    location,
-    (_, prefix, suffix) => {
-      cities.push(prefix ?? suffix);
-      return " ";
-    },
-  );
-  return { cities, duties };
+  const subject = "(?:employers?|compan(?:y|ies)|teams?)";
+  const normalized = normalize(icp).trim();
+  const prefix = normalized.match(
+    new RegExp(
+      `^(?:${city.source} (?:based )?${subject}|${subject} (?:based )?in ${city.source})\\b`,
+    ),
+  )?.[0];
+  return {
+    cities: prefix?.match(city) ?? [],
+    duties: unquoted(normalized.slice(prefix?.length ?? 0)),
+  };
 }
 
 function icpGap(icp: string, unquotedDuties: string, description: string) {

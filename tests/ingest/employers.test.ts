@@ -190,6 +190,23 @@ it("checks the city even inside a quoted title or a broader region", () => {
 
 it("keeps product names in ICP duties separate from explicit city requirements", () => {
   const segment = "UK FDEs";
+  const qualified = {
+    segment,
+    icp: "Employers requiring integration with Oxford-based customer systems",
+  };
+  expect(
+    screen(qualified, {
+      location: "Oxford, GB",
+      description: "Own integration with customer systems in production.",
+    }).decision,
+  ).toBe("hold");
+  expect(
+    screen(qualified, {
+      location: "London, GB",
+      description:
+        "Own integration with Oxford-based customer systems in production.",
+    }).decision,
+  ).toBe("investigate");
   for (const duty of [
     '"Oxford Nanopore sequencing"',
     "Oxford Nanopore sequencing",
@@ -219,7 +236,8 @@ it("keeps product names in ICP duties separate from explicit city requirements",
   for (const icp of [
     "Oxford employers requiring customer systems",
     "Oxford-based employers requiring customer systems",
-    "Employers requiring customer systems in Oxford",
+    'Employers in Oxford requiring "customer systems"',
+    "Employers based in Oxford requiring customer systems",
   ]) {
     expect(screen({ segment, icp }, { location: "London, GB" }).decision).toBe(
       "hold",
