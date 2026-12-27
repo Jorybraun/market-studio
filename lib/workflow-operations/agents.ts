@@ -178,7 +178,7 @@ export function agentOperations(dependencies: OperationDependencies) {
       dependencies.researchModels?.get(researchModelKey(ref, kind)),
       `research model "${ref}" for ${kind}`,
     );
-  function researchInput(
+  async function researchInput(
     company: Company,
     claim: Pick<
       Claim,
@@ -187,14 +187,14 @@ export function agentOperations(dependencies: OperationDependencies) {
       verifier: string;
       kind: string;
     },
-  ): ResearchInput {
+  ): Promise<ResearchInput> {
     const ingest = need(dependencies.ingest, "saved evidence");
     return {
       claimId: claim.id,
       accountId: company.accountId,
       accountName: company.row.company_name,
       cutoffAt: claim.cutoffAt,
-      snapshot: savedEvidence(ingest, claim.documentId),
+      snapshot: await savedEvidence(ingest, claim.documentId),
       ...(claim.focus ? { focus: claim.focus as Passage } : {}),
       definition: {
         kind: claim.kind as FactKind,
@@ -377,26 +377,32 @@ export function agentOperations(dependencies: OperationDependencies) {
       const documents = [
         ...new Set(company.observations.map((o) => o.documentId)),
       ];
-      const targets = documents.flatMap((documentId) => {
-        const { document } = savedEvidence(ingest, documentId);
-        const cutoffAt = new Date(
-          Math.max(Date.parse(context.asOf), Date.parse(document.observed)),
-        ).toISOString();
-        const passages: (Passage | null)[] =
-          config.passages === "document"
-            ? [null]
-            : document.mentions.flatMap(({ excerpt }) => {
-                const index = document.text.indexOf(excerpt);
-                if (index < 0) return [];
-                const start = Array.from(document.text.slice(0, index)).length;
-                const end = start + Array.from(excerpt).length;
-                return [{ excerpt, locator: { start, end } }];
-              });
-        // Several phrases can match one passage. Read it once.
-        return [
-          ...new Map(passages.map((p) => [JSON.stringify(p), p])).values(),
-        ].map((focus) => ({ documentId, cutoffAt, focus }));
-      });
+      const targets = (
+        await Promise.all(
+          documents.map(async (documentId) => {
+            const { document } = await savedEvidence(ingest, documentId);
+            const cutoffAt = new Date(
+              Math.max(Date.parse(context.asOf), Date.parse(document.observed)),
+            ).toISOString();
+            const passages: (Passage | null)[] =
+              config.passages === "document"
+                ? [null]
+                : document.mentions.flatMap(({ excerpt }) => {
+                    const index = document.text.indexOf(excerpt);
+                    if (index < 0) return [];
+                    const start = Array.from(
+                      document.text.slice(0, index),
+                    ).length;
+                    const end = start + Array.from(excerpt).length;
+                    return [{ excerpt, locator: { start, end } }];
+                  });
+            // Several phrases can match one passage. Read it once.
+            return [
+              ...new Map(passages.map((p) => [JSON.stringify(p), p])).values(),
+            ].map((focus) => ({ documentId, cutoffAt, focus }));
+          }),
+        )
+      ).flat();
       const claims: Claim[] = [];
       for (const target of targets.slice(0, config.maxReads)) {
         const id = digest([
@@ -409,7 +415,7 @@ export function agentOperations(dependencies: OperationDependencies) {
         const claim = { ...target, id, kind, reader, verifier };
         const call = journaled(context, "read:" + id, model);
         const fact = {
-          ...(await readFact(researchInput(company, claim), call.model)),
+          ...(await readFact(await researchInput(company, claim), call.model)),
           // The run's fixed time, so a replay gives the same result.
           createdAt: context.asOf,
         };
@@ -476,7 +482,7 @@ export function agentOperations(dependencies: OperationDependencies) {
         );
         const check = {
           ...(await verifyFact(
-            researchInput(company, claim),
+            await researchInput(company, claim),
             claim.fact as unknown as FactObservation,
             call.model,
           )),

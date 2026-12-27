@@ -69,7 +69,12 @@ export async function send(
     AbortSignal.timeout(call.timeoutMs),
   ]);
   if (endpoint.kind === "vercel-ai-gateway") {
-    const gateway = createGateway({ apiKey: endpoint.apiKey, fetch: request });
+    const { assertSpendAvailable, recordSpend } = await import("../../spend");
+    await assertSpendAvailable(call.maxCostMicros);
+    const gateway = createGateway({
+      ...(endpoint.apiKey ? { apiKey: endpoint.apiKey } : {}),
+      fetch: request,
+    });
     const result = await generateText({
       model: gateway(model),
       instructions: call.strict ? call.system : described,
@@ -87,10 +92,14 @@ export async function send(
     });
     if (result.finishReason === "length" && !call.raw)
       throw Error("The model reached its output limit");
+    const receipt = gatewayReceipt(result.providerMetadata);
+    if (receipt.costMicros)
+      await recordSpend(receipt.costMicros, model, receipt.receipt);
+    else await recordSpend(call.maxCostMicros, model, receipt.receipt);
     return {
       model,
       text: result.text,
-      ...gatewayReceipt(result.providerMetadata),
+      ...receipt,
     };
   }
   const response = await request(endpoint.baseUrl + "/chat/completions", {

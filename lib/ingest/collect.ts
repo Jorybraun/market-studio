@@ -46,9 +46,9 @@ export type Context = {
   exactPageOnly?: boolean;
   plan: Plan;
   signal: AbortSignal;
-  reserve: () => void;
+  reserve: () => void | Promise<void>;
   // Called before a paid request leaves, so a crash can never cause a second charge.
-  checkpoint: (state: State) => void;
+  checkpoint: (state: State) => void | Promise<void>;
 };
 const pageBytes = 2_000_000;
 const pace = () => (fixtureOrigin() ? 40 : 1000);
@@ -358,10 +358,10 @@ async function search(
         accept: "application/json",
         maxBytes: 4_000_000,
         signal: c.signal,
-        reserve: () => {
-          c.reserve();
+        reserve: async () => {
+          await c.reserve();
           // Saved before sending, so a restart never repeats a billed call.
-          if (s.account) c.checkpoint({ ...state, sent: { lead } });
+          if (s.account) await c.checkpoint({ ...state, sent: { lead } });
         },
         timeout: 60000,
         body,
@@ -596,9 +596,9 @@ async function registry(
       size,
       c.plan.limits.attempts,
       true,
-      () => {
+      async () => {
         if (c.signal.aborted) return false;
-        c.reserve();
+        await c.reserve();
         return true;
       },
     );
@@ -766,7 +766,7 @@ async function monid(s: Tool, state: State, c: Context): Promise<Step> {
         );
       state.usd = cost;
       remote.submitted = true;
-      c.checkpoint(state);
+      await c.checkpoint(state);
       try {
         data = await gateway("run", c, {
           provider: s.provider,

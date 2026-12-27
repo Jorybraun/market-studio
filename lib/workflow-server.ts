@@ -5,10 +5,12 @@ import {
 } from "./agents/workflow-models";
 import { ingest, interrupt, wakeIngest } from "./ingest/worker";
 import { active } from "./ingest/store";
+import { HostedIngest } from "./ingest/hosted-store";
 import { readPage } from "./ingest/company";
 import { lookupCompany, search } from "./source";
 import { store } from "./worker";
 import { SqliteWorkflowStorage, startWorkers, Workflow } from "./workflow";
+import { PostgresWorkflowStorage } from "./workflow/postgres";
 import { testDependencies, withTestContacts } from "./workflow-test-data";
 import {
   createOperationCatalog,
@@ -18,9 +20,17 @@ import { typeSchema } from "./workflow-operations/types";
 import { toJson } from "./workflow-operations/define";
 import { digest } from "./workflow-operations/values";
 import { starterGraphs } from "./workflow-templates";
+import { hosted } from "./hosted";
+import { migratePostgres } from "./db/migrate";
+import { postgresQueryable } from "./db/postgres";
 
 // The app has one source worker. Queue the run there and wait for it to settle.
 async function driveSources(run: number, signal: AbortSignal) {
+  if (hosted()) {
+    const hostedIngest = new HostedIngest();
+    await hostedIngest.drive(run, signal);
+    return;
+  }
   for (;;) {
     const status = ingest()
       .runs()
@@ -38,6 +48,30 @@ async function driveSources(run: number, signal: AbortSignal) {
 export const testData = () => process.env.STUDIO_TEST_DATA === "1";
 
 const logBuilderCall: CallLog = ({ version, model, maxCostMicros }) => {
+  if (hosted()) {
+    let id = 0;
+    const pending = postgresQueryable
+      .write(
+        "insert into workflow_builder_calls(version,model,reserved,created) values(?,?,?,?)",
+        version,
+        model,
+        maxCostMicros,
+        new Date().toISOString(),
+      )
+      .then((row) => {
+        id = row;
+      });
+    return ({ costMicros, receipt }) => {
+      void pending.then(() =>
+        postgresQueryable.write(
+          "update workflow_builder_calls set cost=?,receipt=? where id=?",
+          costMicros,
+          receipt,
+          id,
+        ),
+      );
+    };
+  }
   const { lastInsertRowid } = store()
     .db.prepare(
       "insert into workflow_builder_calls(version,model,reserved,created) values(?,?,?,?)",
@@ -53,13 +87,22 @@ const logBuilderCall: CallLog = ({ version, model, maxCostMicros }) => {
 };
 
 async function create() {
+  if (hosted()) {
+    if (!process.env.DATABASE_URL && !process.env.POSTGRES_URL)
+      throw Error("Hosted Market Studio needs DATABASE_URL or POSTGRES_URL");
+    await migratePostgres();
+  }
   // Test data must never reach a live, billed model.
   const models: ReturnType<typeof workflowModels> = testData()
     ? { missing: ["Live models are off while test data is on"] }
     : workflowModels({ logBuilderCall });
-  const storage = new SqliteWorkflowStorage(store());
+  const storage = hosted()
+    ? new PostgresWorkflowStorage(postgresQueryable)
+    : new SqliteWorkflowStorage(store());
+  if (storage instanceof PostgresWorkflowStorage) await storage.loadData();
   const findData = (data: string, revision: number) =>
     storage.data(data, revision);
+  const hostedIngest = hosted() ? new HostedIngest() : undefined;
   const dependencies: OperationDependencies = testData()
     ? { ...testDependencies(store(), ingest()), findData }
     : {
@@ -67,7 +110,7 @@ async function create() {
         searchRegister: search,
         lookupCompany,
         readPage,
-        ingest: ingest(),
+        ingest: (hostedIngest ?? ingest()) as OperationDependencies["ingest"],
         driveSources,
         decisionModels: models.decisionModels,
         plannerModel: models.plannerModel,
@@ -95,12 +138,15 @@ async function create() {
       ),
     },
     // A source collection is one call and can take several minutes.
-    effectTimeoutMs: 15 * 60_000,
+    effectTimeoutMs: hosted() ? 800_000 : 15 * 60_000,
   });
   const saved = new Set((await storage.graphs()).map((g) => g.graph));
   for (const graph of starterGraphs)
     if (!saved.has(graph.id))
-      await workflow.save(testData() ? withTestContacts(graph) : graph, 0);
+      await workflow.save(
+        testData() && !hosted() ? withTestContacts(graph) : graph,
+        0,
+      );
   return { models, catalog, dependencies, storage, workflow };
 }
 
@@ -112,8 +158,28 @@ export const workflowServer = () => (state.workflowServer ??= create());
 
 export async function wakeWorkflows() {
   const { workflow } = await workflowServer();
+  if (hosted()) return;
   state.workflowWorkers ??= startWorkers(workflow, {
     onError: () =>
       console.error("Workflow worker failed. Check workspace storage."),
   });
+}
+
+export async function dispatchRun(runId: string) {
+  if (!hosted()) return;
+  const { start } = await import("workflow/api");
+  const { graphRunWorkflow } = await import("../workflows/graph-run");
+  const { tenantId } = await import("./hosted");
+  await start(graphRunWorkflow, [runId, tenantId()]);
+}
+
+export async function resumeRun(runId: string) {
+  if (!hosted()) return;
+  const { resumeHook } = await import("workflow/api");
+  const { hookToken } = await import("./hosted-run");
+  try {
+    await resumeHook(hookToken(runId), { resume: true });
+  } catch {
+    await dispatchRun(runId);
+  }
 }

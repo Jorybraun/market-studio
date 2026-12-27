@@ -82,7 +82,7 @@ export type Options = {
   accept: string;
   maxBytes: number;
   signal: AbortSignal;
-  reserve: () => void;
+  reserve: () => void | Promise<void>;
   redirect?: (url: URL) => Promise<void> | void;
   timeout?: number;
   body?: unknown;
@@ -118,14 +118,14 @@ function accepted(
     );
   });
 }
-function hop(
+async function hop(
   u: URL,
   o: Options,
   signal: AbortSignal,
   fixture: string | undefined,
 ): Promise<Reply> {
   signal.throwIfAborted();
-  o.reserve();
+  await o.reserve();
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const fail = (e: unknown) =>

@@ -1,12 +1,27 @@
 import { createHash } from "node:crypto";
 import type { ReadSource } from "../enrichment";
+import type { HostedIngest } from "../ingest/hosted-store";
 import type { Ingest } from "../ingest/store";
 import { connectorRevisions } from "../registry/capture";
 import { sha256, type EvidenceSnapshot } from "../research/passages";
 
+type EvidenceIngest = Ingest | HostedIngest;
+
+async function connectorMap(ingest: EvidenceIngest, run: number) {
+  if ("db" in ingest.s) return connectorRevisions(ingest.s, run);
+  const start = await ingest.s.one<{ detail: string }>(
+    "select detail from ingest_journal where run=? and label='Run started' order by id limit 1",
+    run,
+  );
+  return start ? (JSON.parse(start.detail).connectors ?? {}) : {};
+}
+
 // Load a saved document only after its stored bytes and text match their hashes.
-export function savedEvidence(ingest: Ingest, id: number): EvidenceSnapshot {
-  const row = ingest.s.one<{
+export async function savedEvidence(
+  ingest: EvidenceIngest,
+  id: number,
+): Promise<EvidenceSnapshot> {
+  const row = await ingest.s.one<{
     run: number;
     text: string;
     textHash: string;
@@ -22,12 +37,12 @@ export function savedEvidence(ingest: Ingest, id: number): EvidenceSnapshot {
     createHash("sha256").update(row.body).digest("hex") !== row.hash
   )
     throw Error("Missing or altered saved evidence: " + id);
-  const document = ingest.detail(id);
-  const { version } = ingest.run(row.run);
-  const branch = ingest
-    .branches(row.run)
-    .find((b) => b.source === document.source);
-  const connectorRevision = connectorRevisions(ingest.s, row.run)[
+  const document = await ingest.detail(id);
+  const { version } = await ingest.run(row.run);
+  const branch = (await ingest.branches(row.run)).find(
+    (b) => b.source === document.source,
+  );
+  const connectorRevision = (await connectorMap(ingest, row.run))[
     document.source
   ];
   if (!branch || !connectorRevision)
@@ -36,7 +51,7 @@ export function savedEvidence(ingest: Ingest, id: number): EvidenceSnapshot {
     document,
     run: row.run,
     receiptId: sha256(JSON.stringify(document.receipt)),
-    sourceRevision: ingest.version(version).revision,
+    sourceRevision: (await ingest.version(version)).revision,
     connectorRevision,
     normalizationVersion: 1,
     textHash: row.textHash,
@@ -47,11 +62,14 @@ export function savedEvidence(ingest: Ingest, id: number): EvidenceSnapshot {
 
 // Project documents already saved for this company. This makes no request, and
 // having no linked document never proves that a source has nothing.
-export function savedReader(ingest: Ingest, documents: number[]): ReadSource {
+export function savedReader(
+  ingest: EvidenceIngest,
+  documents: number[],
+): ReadSource {
   return async ({ scope: { member, source }, cursor }) => {
-    const saved = documents
-      .map((id) => savedEvidence(ingest, id))
-      .filter((s) => s.permitted && s.document.source === source.sourceId);
+    const saved = (
+      await Promise.all(documents.map((id) => savedEvidence(ingest, id)))
+    ).filter((s) => s.permitted && s.document.source === source.sourceId);
     const offset = Number(cursor ?? 0);
     const page = saved.slice(offset, offset + source.pageSize);
     const next = offset + page.length;

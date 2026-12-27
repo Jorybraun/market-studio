@@ -32,10 +32,13 @@ export const jevVersion: DecisionVersion = {
 export const jevVersionHash = decisionVersionHash(jevVersion);
 
 export function createJev(options: {
-  apiKey: string;
+  apiKey?: string;
   fetch?: typeof fetch;
 }): DecisionModel {
-  const gateway = createGateway(options);
+  const gateway = createGateway({
+    ...(options.apiKey ? { apiKey: options.apiKey } : {}),
+    fetch: options.fetch,
+  });
   return {
     version: jevVersion,
     async complete(request) {
@@ -57,6 +60,8 @@ export function createJev(options: {
         price,
       });
       request.signal.throwIfAborted();
+      const { assertSpendAvailable, recordSpend } = await import("../../spend");
+      await assertSpendAvailable(jevVersion.maxCostMicros);
       try {
         const { answers, providerMetadata } = await experimental_decide({
           model: gateway.decisionModel(jevModel),
@@ -70,10 +75,16 @@ export function createJev(options: {
           providerOptions: { gateway: { only: ["typesafe-ai"] } },
         });
         const { choice, probabilities } = answers.decision;
+        const receipt = gatewayReceipt(providerMetadata);
+        await recordSpend(
+          receipt.costMicros ?? jevVersion.maxCostMicros,
+          jevModel,
+          receipt.receipt,
+        );
         return {
           choice,
           probabilities: probabilities ?? null,
-          ...gatewayReceipt(providerMetadata),
+          ...receipt,
         };
       } catch (error) {
         // A refusal is an answer. The SDK does not pass on its cost.

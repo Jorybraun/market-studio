@@ -1,6 +1,20 @@
 import { readFileSync } from "node:fs";
+import { uiAuthorized } from "../../lib/access";
+import { hosted, publicOrigin } from "../../lib/hosted";
+
+function hostedOrigin(req: Request) {
+  const site = req.headers.get("sec-fetch-site");
+  if (site === "same-origin" || site === "none") return true;
+  if (site) return false;
+  const origin = req.headers.get("origin");
+  const expected = publicOrigin();
+  if (origin && expected && origin === expected) return true;
+  // Smoke scripts and MCP-style clients send a bearer token and no Origin.
+  return !origin && uiAuthorized(req);
+}
 
 function sameOrigin(req: Request) {
+  if (hosted()) return hostedOrigin(req);
   const host = req.headers.get("host") ?? "";
   const origin = req.headers.get("origin");
   const loopback = /^(127\.0\.0\.1|localhost):\d+$/.test(host);
@@ -37,6 +51,7 @@ export function guarded(req: Request, limit: number) {
     length !== null &&
     /^\d+$/.test(length) &&
     Number(length) <= limit &&
-    sameOrigin(req)
+    sameOrigin(req) &&
+    uiAuthorized(req)
   );
 }

@@ -339,9 +339,11 @@ export function sourceOperations(dependencies: OperationDependencies) {
               }),
             },
             async (signal) => {
-              const saved = ingest.versions().find((v) => v.name === plan.name);
-              const version = saved?.id ?? ingest.save(plan, 0);
-              const run = ingest.start(
+              const saved = (await ingest.versions()).find(
+                (v) => v.name === plan.name,
+              );
+              const version = saved?.id ?? (await ingest.save(plan, 0));
+              const run = await ingest.start(
                 version,
                 plan.sources.map((s) => s.id),
                 false,
@@ -349,7 +351,7 @@ export function sourceOperations(dependencies: OperationDependencies) {
               );
               await drive(run, signal);
               signal.throwIfAborted();
-              const { status } = ingest.run(run);
+              const { status } = await ingest.run(run);
               if (["running", "stepping", "paused"].includes(status))
                 throw Error("Source collection is " + status);
               return {
@@ -360,7 +362,7 @@ export function sourceOperations(dependencies: OperationDependencies) {
             },
           ),
         );
-      const run = ingest.runs().find((r) => r.id === result.run);
+      const run = (await ingest.runs()).find((r) => r.id === result.run);
       if (!run) throw Error("The collected run is missing");
       const coverage: Coverage[] = summarizeCoverage(run).sources.map((s) => ({
         source: s.source,
@@ -406,10 +408,10 @@ export function sourceOperations(dependencies: OperationDependencies) {
       trace: "Companies and unidentified sites.",
       requires: ["ingest"],
     },
-    run({ inputs: { run: input } }) {
+    async run({ inputs: { run: input } }) {
       const ingest = need(dependencies.ingest, "evidence store");
       const documents = new Map(
-        ingest.documents(input.run).map((d) => [d.id, d]),
+        (await ingest.documents(input.run)).map((d) => [d.id, d]),
       );
       const listing = (
         fields: Partial<Record<string, string>>,
@@ -434,7 +436,7 @@ export function sourceOperations(dependencies: OperationDependencies) {
           },
         };
       };
-      const found = ingest.companies(input.run);
+      const found = await ingest.companies(input.run);
       const numbers = new Map<number, Set<string>>();
       for (const c of found)
         numbers.set(

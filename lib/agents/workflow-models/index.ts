@@ -36,8 +36,11 @@ export function workflowModels(
 ): WorkflowModels {
   const { env } = process;
   const models: WorkflowModels = { missing: [] };
-  if (env.AI_GATEWAY_API_KEY) {
-    const connection = { apiKey: env.AI_GATEWAY_API_KEY, fetch: options.fetch };
+  if (env.AI_GATEWAY_API_KEY || env.VERCEL === "1" || env.VERCEL_OIDC_TOKEN) {
+    const connection = {
+      apiKey: env.AI_GATEWAY_API_KEY ?? "",
+      fetch: options.fetch,
+    };
     models.decisionModels = new Map([[jevVersionHash, createJev(connection)]]);
     models.researchModels = createResearchModels(connection);
     models.agentModels = createAgentModels(connection);

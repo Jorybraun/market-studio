@@ -137,7 +137,7 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
         'List the data types people and agents have defined, with every revision. Use one as "data:<id>@<revision>".',
       annotations: reads,
     },
-    async () => text(storage.allData()),
+    async () => text(await storage.allData()),
   );
   mcp.registerTool(
     "save_data",
@@ -150,7 +150,7 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
       },
     },
     async ({ definition, baseRevision }) => {
-      const revision = storage.saveData(definition, baseRevision);
+      const revision = await storage.saveData(definition, baseRevision);
       return text({ revision, type: dataType(definition.id, revision) });
     },
   );
@@ -244,6 +244,8 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
           budgetMicros: grantLimits[grant].budgetMicros,
         })),
       });
+      const { dispatchRun } = await import("../workflow-server");
+      await dispatchRun(run.id);
       return text({ run: run.id, status: run.status });
     },
   );
@@ -319,6 +321,8 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
               budgetMicros: grantLimits[grant].budgetMicros,
             })),
           });
+          const { dispatchRun } = await import("../workflow-server");
+          await dispatchRun(run.id);
           results.push({ graph, revision, run: run.id, status: run.status });
         } catch (error) {
           results.push({
@@ -430,6 +434,8 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
         note: claimId,
         by: "agent:" + agent,
       });
+      const { resumeRun } = await import("../workflow-server");
+      await resumeRun(found.hold.run);
       return text(found.draft);
     },
   );
@@ -468,6 +474,8 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
         note: receipt,
         by: "agent:" + agent,
       });
+      const { resumeRun } = await import("../workflow-server");
+      await resumeRun(hold.run);
       return text("Recorded");
     },
   );
@@ -500,6 +508,8 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
         note: reply,
         by: "agent:" + agent,
       });
+      const { resumeRun } = await import("../workflow-server");
+      await resumeRun(hold.run);
       return text("Recorded");
     },
   );

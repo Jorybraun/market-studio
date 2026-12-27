@@ -69,7 +69,9 @@ export function provider(modelOverride?: string) {
   const apiKey = process.env.STUDIO_AGENT_API_KEY;
   const model = process.env.STUDIO_AGENT_MODEL;
   const gatewayKey = process.env.AI_GATEWAY_API_KEY;
-  if (gatewayKey && !baseUrl) {
+  const oidc =
+    process.env.VERCEL === "1" || Boolean(process.env.VERCEL_OIDC_TOKEN);
+  if ((gatewayKey || oidc) && !baseUrl) {
     const configured = gatewayModelId.parse(model || DEFAULT_GATEWAY_MODEL);
     const chosen = approvedModel(
       modelOverride ? gatewayModelId.parse(modelOverride) : undefined,
@@ -77,7 +79,7 @@ export function provider(modelOverride?: string) {
     );
     return {
       kind: "vercel-ai-gateway" as const,
-      apiKey: gatewayKey,
+      apiKey: gatewayKey ?? "",
       model: chosen,
       reasoning: process.env.STUDIO_AGENT_REASONING || "high",
     };
@@ -124,7 +126,11 @@ async function agentModel<T extends z.ZodType>(
   generating = true;
   try {
     if (configured.kind === "vercel-ai-gateway") {
-      const gw = createGateway({ apiKey: configured.apiKey });
+      const { assertSpendAvailable } = await import("../../spend");
+      await assertSpendAvailable(50_000);
+      const gw = createGateway({
+        ...(configured.apiKey ? { apiKey: configured.apiKey } : {}),
+      });
       const { output } = await generateText({
         model: gw(configured.model),
         instructions: prompt,
