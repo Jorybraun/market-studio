@@ -44,6 +44,8 @@ import { SignalWatch } from "../components/research/SignalWatch";
 import EmployerBoards, {
   clearBoardSelection,
 } from "../components/research/EmployerBoards";
+import { RunEmployers } from "../components/research/RunEmployers";
+import type { EmployerResult } from "../../lib/ingest/employers";
 import { api, download } from "../client";
 import { summarizeCoverage } from "../../lib/ingest/market";
 import {
@@ -90,6 +92,7 @@ type Evidence = {
   documents: DocumentRow[];
   companies: Company[];
   firms: Firm[];
+  employers?: EmployerResult[];
 };
 type Preview = {
   source: string;
@@ -910,6 +913,7 @@ export default function DataIngestion() {
           <RunReport
             key={run.id}
             run={run}
+            version={saved}
             config={config}
             offsets={offsets}
             setOffsets={setOffsets}
@@ -1871,10 +1875,12 @@ function RunReport({
   offsets,
   setOffsets,
   run,
+  version,
   config,
   retryable,
 }: {
   run: IngestRun;
+  version?: IngestVersion;
   config: Plan;
   retryable: string[];
   offsets: React.ComponentProps<typeof WorkflowGraph>["offsets"];
@@ -1885,6 +1891,7 @@ function RunReport({
     "Results",
   );
   const [tab, setTab] = useState("");
+  const [receipt, setReceipt] = useState<DocumentRow>();
   const scroll = useRef<HTMLDivElement>(null);
   const source = config.sources.find((s) => s.id === card);
   const specialist = activeStages(config).find((s) => s.id === card);
@@ -2273,6 +2280,21 @@ function RunReport({
           {run.documents > 0 &&
             (data ? (
               <div hidden={!showResults}>
+                {version?.config.brief.thesis && data.employers && (
+                  <RunEmployers
+                    employers={data.employers}
+                    version={version}
+                    open={(id) =>
+                      setReceipt(data.documents.find((d) => d.id === id))
+                    }
+                  />
+                )}
+                {receipt && (
+                  <DocumentDialog
+                    row={receipt}
+                    close={() => setReceipt(undefined)}
+                  />
+                )}
                 <SavedEvidence
                   key={run.epoch}
                   tab={
