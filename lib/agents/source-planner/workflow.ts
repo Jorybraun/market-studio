@@ -286,10 +286,15 @@ function hiringScope(goal: string) {
   if (!match || match[1].length > 80) return;
   const terms =
     /\b(?:permanent|temporary|contract|full[- ]time|part[- ]time|fixed[- ]term)\b/gi;
-  const employment = match[1].match(terms) ?? [];
+  const employment: string[] = [];
   const segment = match[1]
-    .replace(/\brecruiting\b/i, "hiring")
-    .replace(terms, "")
+    .split(/(["“][^"”]*["”])/)
+    .map((part, i) => {
+      if (i % 2) return part;
+      employment.push(...(part.match(terms) ?? []));
+      return part.replace(/\brecruiting\b/i, "hiring").replace(terms, "");
+    })
+    .join("")
     .replace(/\s+/g, " ")
     .trim();
   const duty = match[2]

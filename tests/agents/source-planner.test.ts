@@ -710,6 +710,20 @@ test("goal builds bounded public sources, counterqueries and a packet question w
   expect(draft).not.toHaveProperty("allowed");
 });
 
+test("quoted job titles retain employment words in local hiring drafts", async () => {
+  const { draft } = await converse({
+    fresh: true,
+    canvas: "{}",
+    history: [],
+    message:
+      'Find London employers hiring permanent "smart contract engineer" to write production code',
+  });
+  expect(draft?.brief.thesis).toMatchObject({
+    segment: 'London employers hiring "smart contract engineer"',
+    icp: "permanent and write production code",
+  });
+});
+
 test.each([
   [undefined, "forward deployed engineers to ship customer integrations"],
   ["pipey", "forward deployed engineers to ship customer integrations"],
