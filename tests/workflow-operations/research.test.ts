@@ -300,6 +300,20 @@ it("surfaces a lost model call instead of recording an abstention", async () => 
   ).rejects.toThrow("Lost reply");
 });
 
+const verified = {
+  id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  kind: "service_offering",
+  documentId: 1,
+  cutoffAt: "2026-01-01T00:00:00.000Z",
+  focus: null,
+  reader: "reader",
+  verifier: "verifier",
+  status: "supported",
+  value: { workflow: "Finds acquisition targets" },
+  fact: null,
+  check: null,
+};
+
 type Answer = {
   choice: string | null;
   probabilities: Record<string, number> | null;
@@ -334,7 +348,7 @@ it("routes a bounded agent's choice only above the configured probability", asyn
     });
     const result = await studio.emit(
       "decide-company",
-      { company },
+      { company: { ...company, claims: [verified] } },
       { versionHash: hash, ...config },
     );
     return { ...result, model };
@@ -375,6 +389,42 @@ it("routes a bounded agent's choice only above the configured probability", asyn
     { choice: "fits", probabilities: { fits: 7 } },
   ];
   for (const bad of invalid) expect((await ask(bad)).port).toBe("unknown");
+});
+
+it("never asks an agent to decide from unverified evidence", async () => {
+  const { model, hash } = decisionAgent({
+    choice: "fits",
+    probabilities: { fits: 1 },
+  });
+  const { studio, company } = await saved({
+    decisionModels: new Map([[hash, model]]),
+  });
+  const enriched = await studio.emit(
+    "enrich-company",
+    { company },
+    { sources },
+  );
+  expect(enriched.value.observations.length).toBeGreaterThan(0);
+  const ask = (claims: object[]) =>
+    studio.emit(
+      "decide-company",
+      { company: { ...enriched.value, claims } },
+      { versionHash: hash },
+    );
+  const proposed = { ...verified, id: "b".repeat(64), status: "proposed" };
+  expect(await ask([proposed])).toMatchObject({
+    port: "unknown",
+    value: {
+      decisions: { fit: { choice: null, reason: "No verified facts" } },
+    },
+  });
+  expect(model.complete).not.toHaveBeenCalled();
+  expect((await ask([proposed, verified])).port).toBe("fits");
+  const [{ evidence }] = vi.mocked(model.complete).mock.calls[0];
+  expect((evidence as { id: string }[]).map((e) => e.id)).toEqual([
+    "company",
+    verified.id,
+  ]);
 });
 
 it("refuses an agent that is missing or not the pinned version", async () => {

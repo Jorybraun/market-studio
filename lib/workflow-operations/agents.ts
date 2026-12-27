@@ -134,6 +134,15 @@ function journaled(
   };
 }
 
+// Raw pages and proposed facts have not been checked, so an agent never
+// decides from them.
+const verifiedClaims = (company: Company) =>
+  company.claims.filter(
+    (c) =>
+      c.value !== null &&
+      (c.status === "supported" || c.status === "contradicted"),
+  );
+
 function evidenceFor(company: Company) {
   const { row } = company;
   return [
@@ -146,16 +155,10 @@ function evidenceFor(company: Company) {
         industries: row.industry_code,
       },
     },
-    ...company.observations.map((o) => ({
-      id: o.id,
-      content: { family: o.family, value: o.value, observed: o.observed },
+    ...verifiedClaims(company).map((c) => ({
+      id: c.id,
+      content: { kind: c.kind, status: c.status, value: c.value },
     })),
-    ...company.claims
-      .filter((c) => c.value !== null)
-      .map((c) => ({
-        id: c.id,
-        content: { kind: c.kind, status: c.status, value: c.value },
-      })),
   ];
 }
 
@@ -266,7 +269,8 @@ export function agentOperations(dependencies: OperationDependencies) {
       let choice: string | null = null;
       let probability: number | null = null;
       let reason = "The evidence exceeds this agent's input limit";
-      if (Buffer.byteLength(input) <= version.maxInputBytes) {
+      if (!verifiedClaims(company).length) reason = "No verified facts";
+      else if (Buffer.byteLength(input) <= version.maxInputBytes) {
         const answer = await context.effect(
           {
             key: "decide",

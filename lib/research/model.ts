@@ -42,12 +42,13 @@ const limits = Object.freeze({
   maxInputBytes: 32768,
   maxOutputBytes: 8192,
   maxInputTokens: 8192,
-  maxOutputTokens: 2048,
   timeoutMs: 60000,
   maxUsd: 0.05,
   maxCalls: 1,
 });
 type Role = keyof typeof instructions;
+// Reasoning counts as output. Each limit keeps a full-size call within maxUsd.
+const maxOutputTokens: Record<Role, number> = { reader: 6000, verifier: 3000 };
 
 function outputSchema(role: Role, kind: FactKind) {
   return z.toJSONSchema(
@@ -65,7 +66,10 @@ export function agentVersion(role: Role, modelRef: string, kind: FactKind) {
     instructionsHash: sha256(instructions[role]),
     schemaHash: sha256(JSON.stringify(outputSchema(role, kind))),
     tools: Object.freeze([] as const),
-    limits,
+    limits: Object.freeze({
+      ...limits,
+      maxOutputTokens: maxOutputTokens[role],
+    }),
   });
 }
 export type AgentVersion = ReturnType<typeof agentVersion>;

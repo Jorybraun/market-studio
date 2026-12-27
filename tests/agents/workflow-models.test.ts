@@ -341,7 +341,21 @@ test("jev_routes_a_company_through_the_operation_without_a_repeat_call", async (
     documents: [],
     observations: [],
     sources: [],
-    claims: [],
+    claims: [
+      {
+        id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        kind: "service_offering",
+        documentId: 1,
+        cutoffAt: "2026-01-01T00:00:00.000Z",
+        focus: null,
+        reader: "reader",
+        verifier: "verifier",
+        status: "supported",
+        value: { workflow: "Finds acquisition targets" },
+        fact: null,
+        check: null,
+      },
+    ],
     decisions: {},
   };
   const run = (minProbability: number) =>
