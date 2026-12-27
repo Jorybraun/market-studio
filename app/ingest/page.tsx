@@ -29,7 +29,7 @@ import {
   applyCanvasActions,
   cardSummary,
   firstQuestion,
-  unsure,
+  localAnswers,
   canvasContext,
   type ChatMessage,
   type Turn,
@@ -368,11 +368,7 @@ export default function DataIngestion() {
                 message: text,
                 history:
                   interview && index.planner?.kind === "local-rules-v1"
-                    ? history
-                        .filter(
-                          (m) => m.role === "user" && !unsure.test(m.text),
-                        )
-                        .slice(0, 12)
+                    ? localAnswers(history, common.company).slice(0, 12)
                     : history.slice(-12),
                 interview,
                 canvas: JSON.stringify(
