@@ -4,6 +4,9 @@ test("a rewired exit changes the server result without changing an old run", asy
   page,
 }) => {
   await page.goto("/");
+  await expect(
+    page.getByRole("link", { name: "Demo · fictional data" }),
+  ).toHaveAttribute("href", "/research");
   const name = page.getByLabel("Workflow name");
   await expect(name).toBeEnabled();
   const title = "Fictional employer routing " + Date.now();

@@ -268,6 +268,8 @@ export default function Home() {
         <strong>Market Studio</strong>
         <a href="/ingest?new">Research with Eve</a>
         <a href="/ingest?watch=research">Signal watch</a>
+        <a href="/research">Demo · fictional data</a>
+        <a href="/ingest?watch=sandbox">Sandbox</a>
         <select
           className="push"
           aria-label="Workflow history"

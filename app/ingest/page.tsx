@@ -644,7 +644,7 @@ export default function DataIngestion() {
           <Link href="/">Market Studio</Link>
         </strong>
         <span className="workspace-path">
-          <span className="slash">/</span> Workflow
+          <span className="slash">/</span> <Link href="/">Workflow editor</Link>
         </span>
         <button
           className="quiet watch-open"
@@ -661,11 +661,9 @@ export default function DataIngestion() {
         >
           CSV discovery <ArrowUpRight size={13} />
         </Link>
-        {index.fixture && (
-          <Link href="/research" prefetch={false}>
-            Demo · fictional data
-          </Link>
-        )}
+        <Link href="/research" prefetch={false}>
+          Demo · fictional data
+        </Link>
         <select
           className="push"
           aria-label="Plans and run history"
