@@ -1,0 +1,671 @@
+"use client";
+import { ArrowRight, Plus, X } from "lucide-react";
+import type { z } from "zod";
+import type {
+  GraphDefinition,
+  GraphEdge,
+  GraphNode,
+  Json,
+  Port,
+} from "../../../lib/workflow/contract";
+import type { Selection } from "./GraphCanvas";
+import {
+  bodyOf,
+  connect,
+  operationOf,
+  portsOf,
+  titleOf,
+  words,
+  type Context,
+  type Issue,
+} from "./model";
+
+type Schema = z.core.JSONSchema.BaseSchema;
+type Edit = (next: GraphDefinition, merge?: string) => void;
+
+function Field({
+  name,
+  schema,
+  value,
+  onChange,
+}: {
+  name: string;
+  schema: Schema;
+  value: Json | undefined;
+  onChange: (value: Json) => void;
+}) {
+  const label = schema.title ?? words(name);
+  const item = schema.items as Schema | undefined;
+  if (schema.type === "array" && item) {
+    const rows = Array.isArray(value) ? value : [];
+    const set = (i: number, next: Json) =>
+      onChange(rows.map((r, j) => (j === i ? next : r)));
+    const fresh = (): Json =>
+      item.type === "object"
+        ? Object.fromEntries(
+            Object.entries(item.properties ?? {}).map(([k, p]) => [
+              k,
+              ((p as Schema).default ?? "") as Json,
+            ]),
+          )
+        : "";
+    return (
+      <fieldset className="gs-rows">
+        <legend>{label}</legend>
+        {rows.map((r, i) => (
+          <div key={i} className="gs-row">
+            {item.type === "object" ? (
+              Object.entries(item.properties ?? {}).map(([k, p]) => (
+                <Field
+                  key={k}
+                  name={k}
+                  schema={p as Schema}
+                  value={(r as Record<string, Json>)[k]}
+                  onChange={(v) =>
+                    set(i, { ...(r as Record<string, Json>), [k]: v })
+                  }
+                />
+              ))
+            ) : (
+              <input
+                aria-label={`${label} ${i + 1}`}
+                value={String(r)}
+                onChange={(e) => set(i, e.target.value)}
+              />
+            )}
+            <button
+              className="gs-icon"
+              aria-label={`Remove ${label.toLowerCase()} ${i + 1}`}
+              onClick={() => onChange(rows.filter((_, j) => j !== i))}
+            >
+              <X size={13} />
+            </button>
+          </div>
+        ))}
+        <button
+          className="gs-quiet"
+          onClick={() => onChange([...rows, fresh()])}
+        >
+          <Plus size={13} /> Add
+        </button>
+      </fieldset>
+    );
+  }
+  if (schema.type === "boolean")
+    return (
+      <label className="gs-check">
+        <input
+          type="checkbox"
+          checked={value === true}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+        {label}
+      </label>
+    );
+  return (
+    <label>
+      {label}
+      {schema.enum ? (
+        <select
+          value={String(value ?? "")}
+          onChange={(e) => onChange(e.target.value)}
+        >
+          {schema.enum.map((x) => (
+            <option key={String(x)}>{String(x)}</option>
+          ))}
+        </select>
+      ) : schema.type === "integer" || schema.type === "number" ? (
+        <input
+          type="number"
+          min={schema.minimum}
+          max={schema.maximum}
+          step={schema.type === "integer" ? 1 : "any"}
+          value={String(value ?? "")}
+          onChange={(e) =>
+            onChange(e.target.value === "" ? "" : Number(e.target.value))
+          }
+        />
+      ) : (schema.maxLength ?? 0) >= 400 ? (
+        <textarea
+          rows={3}
+          value={String(value ?? "")}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      ) : (
+        <input
+          value={String(value ?? "")}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
+    </label>
+  );
+}
+
+function PortList({
+  side,
+  definition,
+  types,
+  edit,
+}: {
+  side: "inputs" | "outputs";
+  definition: GraphDefinition;
+  types: string[];
+  edit: Edit;
+}) {
+  const ports = Object.entries(definition[side]);
+  const save = (
+    next: [string, Port][],
+    renamed?: { from: string; to: string },
+  ) => {
+    const node = side === "inputs" ? "input" : "output";
+    const end = side === "inputs" ? "from" : "to";
+    edit({
+      ...definition,
+      [side]: Object.fromEntries(next),
+      edges: definition.edges.map((e) =>
+        renamed && e[end].node === node && e[end].port === renamed.from
+          ? { ...e, [end]: { node, port: renamed.to } }
+          : e,
+      ),
+    });
+  };
+  const free = () => {
+    const base = side === "inputs" ? "value" : "result";
+    let name = base;
+    for (let i = 2; name in definition[side]; i++) name = base + i;
+    return name;
+  };
+  return (
+    <fieldset className="gs-rows">
+      <legend>{side === "inputs" ? "Inputs" : "Outputs"}</legend>
+      {ports.map(([name, port], i) => {
+        const set = (next: [string, Port]) =>
+          ports.map((p, j) => (j === i ? next : p));
+        return (
+          <div className="gs-row" key={name}>
+            <label>
+              Name
+              <input
+                defaultValue={name}
+                pattern="[a-z][a-zA-Z0-9]{0,39}"
+                title="One word, starting lowercase"
+                onBlur={(e) => {
+                  const to = e.target.value.trim();
+                  if (to === name) return;
+                  if (
+                    !e.target.checkValidity() ||
+                    !to ||
+                    to in definition[side]
+                  )
+                    e.target.value = name;
+                  else save(set([to, port]), { from: name, to });
+                }}
+              />
+            </label>
+            <label>
+              Type
+              <select
+                value={port.type}
+                onChange={(e) =>
+                  save(set([name, { ...port, type: e.target.value }]))
+                }
+              >
+                {types.map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </select>
+            </label>
+            <label className="gs-check">
+              <input
+                type="checkbox"
+                checked={port.required}
+                onChange={(e) =>
+                  save(set([name, { ...port, required: e.target.checked }]))
+                }
+              />
+              Required
+            </label>
+            <button
+              className="gs-icon"
+              aria-label={`Remove ${name} from ${side}`}
+              onClick={() => save(ports.filter((_, j) => j !== i))}
+            >
+              <X size={13} />
+            </button>
+          </div>
+        );
+      })}
+      <button
+        className="gs-quiet"
+        onClick={() =>
+          save([...ports, [free(), { type: "company-list", required: true }]])
+        }
+      >
+        <Plus size={13} /> Add {side === "inputs" ? "input" : "output"}
+      </button>
+    </fieldset>
+  );
+}
+
+function Connections({
+  id,
+  definition,
+  context,
+  edit,
+}: {
+  id: string;
+  definition: GraphDefinition;
+  context: Context;
+  edit: Edit;
+}) {
+  const { inputs } = portsOf(id, definition, context.ports);
+  const others = ["input", ...definition.nodes.map((n) => n.id)].filter(
+    (n) => n !== id,
+  );
+  if (!Object.keys(inputs).length) return null;
+  return (
+    <section>
+      <h4>Takes from</h4>
+      {Object.entries(inputs).map(([name, port]) => {
+        const to = { node: id, port: name };
+        const choices = others.flatMap((n) =>
+          Object.keys(portsOf(n, definition, context.ports).outputs).flatMap(
+            (p) => {
+              const made = connect(
+                definition,
+                { node: n, port: p },
+                to,
+                context.ports,
+              );
+              return "edge" in made
+                ? [
+                    {
+                      edge: made.edge,
+                      text: `${titleOf(n, definition)}, ${words(p)}`,
+                    },
+                  ]
+                : [];
+            },
+          ),
+        );
+        return (
+          <div className="gs-takes" key={name}>
+            <small>
+              {words(name)} · {port.type}
+              {port.required ? "" : " · optional"}
+            </small>
+            {definition.edges
+              .filter((e) => e.to.node === id && e.to.port === name)
+              .map((e) => (
+                <div key={e.id} className="gs-line">
+                  <span>
+                    {titleOf(e.from.node, definition)}, {words(e.from.port)}
+                  </span>
+                  <button
+                    className="gs-icon"
+                    aria-label={`Disconnect ${titleOf(e.from.node, definition)} from ${name}`}
+                    onClick={() =>
+                      edit({
+                        ...definition,
+                        edges: definition.edges.filter((x) => x.id !== e.id),
+                      })
+                    }
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              ))}
+            {choices.length > 0 && (
+              <select
+                aria-label={`Connect ${name}`}
+                value=""
+                onChange={(e) => {
+                  const edge = choices[Number(e.target.value)].edge;
+                  edit({ ...definition, edges: [...definition.edges, edge] });
+                }}
+              >
+                <option value="" disabled>
+                  Connect from…
+                </option>
+                {choices.map((c, i) => (
+                  <option key={c.text} value={i}>
+                    {c.text}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+export function Config({
+  definition,
+  context,
+  selected,
+  issues,
+  locked,
+  latest,
+  edit,
+  onOpen,
+  onSelect,
+}: {
+  definition: GraphDefinition;
+  context: Context;
+  selected: Selection;
+  issues: Issue[];
+  locked: string | null;
+  latest: (graph: string) => number;
+  edit: Edit;
+  onOpen: (node: string) => void;
+  onSelect: (selection: Selection) => void;
+}) {
+  const node =
+    selected?.type === "node"
+      ? definition.nodes.find((n) => n.id === selected.id)
+      : undefined;
+  const edge =
+    selected?.type === "edge"
+      ? definition.edges.find((e) => e.id === selected.id)
+      : undefined;
+  const replace = (next: GraphNode, field: string) =>
+    edit(
+      {
+        ...definition,
+        nodes: definition.nodes.map((n) => (n.id === next.id ? next : n)),
+      },
+      `${next.id}:${field}`,
+    );
+  const remove = (e: GraphEdge) => {
+    edit({
+      ...definition,
+      edges: definition.edges.filter((x) => x.id !== e.id),
+    });
+    onSelect(null);
+  };
+  const touches = new Set(
+    definition.edges
+      .filter((e) => e.from.node === node?.id || e.to.node === node?.id)
+      .map((e) => e.id),
+  );
+  const shown = issues.filter((i) =>
+    node
+      ? i.node === node.id || (i.edge && touches.has(i.edge))
+      : edge
+        ? i.edge === edge.id
+        : true,
+  );
+  const operation = operationOf(node, context);
+  const body = bodyOf(node, context);
+  const types = [
+    ...new Set([
+      "campaign-request",
+      ...Object.values(context.ports).flatMap((p) =>
+        [...Object.values(p.inputs), ...Object.values(p.outputs)].map(
+          (x) => x.type,
+        ),
+      ),
+      ...Object.values({ ...definition.inputs, ...definition.outputs }).map(
+        (x) => x.type,
+      ),
+    ]),
+  ].sort();
+
+  return (
+    <div className="gs-config">
+      {locked && <p className="gs-note">{locked}</p>}
+      {shown.length > 0 && (
+        <ul className="gs-issues" aria-label="Needs setup">
+          {shown.map((i) => (
+            <li key={i.message}>
+              <button
+                className="gs-quiet"
+                onClick={() =>
+                  onSelect(
+                    i.node
+                      ? { type: "node", id: i.node }
+                      : i.edge
+                        ? { type: "edge", id: i.edge }
+                        : null,
+                  )
+                }
+              >
+                {i.message}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <fieldset className="gs-form" disabled={!!locked}>
+        {node && (
+          <>
+            <label>
+              Title
+              <input
+                value={node.title}
+                onChange={(e) =>
+                  replace({ ...node, title: e.target.value }, "title")
+                }
+              />
+            </label>
+            {node.kind === "operation" && operation && (
+              <>
+                <p className="gs-note">{operation.description}</p>
+                {Object.entries(operation.config.properties ?? {}).map(
+                  ([name, schema]) => (
+                    <Field
+                      key={name}
+                      name={name}
+                      schema={schema as Schema}
+                      value={node.config[name]}
+                      onChange={(value) =>
+                        replace(
+                          {
+                            ...node,
+                            config: { ...node.config, [name]: value },
+                          },
+                          name,
+                        )
+                      }
+                    />
+                  ),
+                )}
+              </>
+            )}
+            {node.kind !== "operation" && (
+              <section>
+                <h4>Runs</h4>
+                <div className="gs-line">
+                  <span>
+                    {body?.name ?? node.body.graph} r{node.body.revision}
+                  </span>
+                  {latest(node.body.graph) > node.body.revision && (
+                    <button
+                      onClick={() =>
+                        replace(
+                          {
+                            ...node,
+                            body: {
+                              ...node.body,
+                              revision: latest(node.body.graph),
+                            },
+                          },
+                          "revision",
+                        )
+                      }
+                    >
+                      Use r{latest(node.body.graph)}
+                    </button>
+                  )}
+                </div>
+              </section>
+            )}
+            {node.kind === "loop" && (
+              <>
+                <label>
+                  Most passes
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={node.maxIterations}
+                    onChange={(e) =>
+                      replace(
+                        { ...node, maxIterations: Number(e.target.value) },
+                        "passes",
+                      )
+                    }
+                  />
+                </label>
+                <p className="gs-note">
+                  Repeats when the graph returns continue. Leaves by complete,
+                  or by exhausted at the limit.
+                </p>
+              </>
+            )}
+            {node.kind === "foreach" && (
+              <>
+                <label>
+                  Most items
+                  <input
+                    type="number"
+                    min={1}
+                    max={10000}
+                    value={node.maxItems}
+                    onChange={(e) =>
+                      replace(
+                        { ...node, maxItems: Number(e.target.value) },
+                        "items",
+                      )
+                    }
+                  />
+                </label>
+                <label>
+                  At the same time
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={node.concurrency}
+                    onChange={(e) =>
+                      replace(
+                        { ...node, concurrency: Number(e.target.value) },
+                        "concurrency",
+                      )
+                    }
+                  />
+                </label>
+                <label>
+                  If one fails
+                  <select
+                    value={node.onItemFailure}
+                    onChange={(e) =>
+                      replace(
+                        {
+                          ...node,
+                          onItemFailure:
+                            e.target.value === "stop" ? "stop" : "collect",
+                        },
+                        "failure",
+                      )
+                    }
+                  >
+                    <option value="collect">Keep going and record it</option>
+                    <option value="stop">Fail this step</option>
+                  </select>
+                </label>
+              </>
+            )}
+            <label>
+              Brief
+              <textarea
+                rows={2}
+                value={node.brief}
+                onChange={(e) =>
+                  replace({ ...node, brief: e.target.value }, "brief")
+                }
+              />
+            </label>
+          </>
+        )}
+        {edge && (
+          <section>
+            <h4>Connection</h4>
+            <p>
+              {titleOf(edge.from.node, definition)}, {words(edge.from.port)}{" "}
+              <ArrowRight size={12} aria-label="to" />{" "}
+              {titleOf(edge.to.node, definition)}, {words(edge.to.port)}
+            </p>
+            <p className="gs-note">
+              {
+                portsOf(edge.from.node, definition, context.ports).outputs[
+                  edge.from.port
+                ]?.type
+              }
+            </p>
+            <button onClick={() => remove(edge)}>Remove connection</button>
+          </section>
+        )}
+        {!node && !edge && (
+          <>
+            <label>
+              Graph name
+              <input
+                value={definition.name}
+                onChange={(e) =>
+                  edit({ ...definition, name: e.target.value }, "graph:name")
+                }
+              />
+            </label>
+            <PortList
+              side="inputs"
+              definition={definition}
+              types={types}
+              edit={edit}
+            />
+            <PortList
+              side="outputs"
+              definition={definition}
+              types={types}
+              edit={edit}
+            />
+          </>
+        )}
+        {(node || selected?.id === "output") && selected && (
+          <Connections
+            id={selected.id}
+            definition={definition}
+            context={context}
+            edit={edit}
+          />
+        )}
+        {operation && operation.grants.length > 0 && (
+          <p className="gs-note">Needs access: {operation.grants.join(", ")}</p>
+        )}
+        {node && (
+          <button
+            onClick={() => {
+              edit({
+                ...definition,
+                nodes: definition.nodes.filter((n) => n.id !== node.id),
+                edges: definition.edges.filter(
+                  (e) => e.from.node !== node.id && e.to.node !== node.id,
+                ),
+              });
+              onSelect(null);
+            }}
+          >
+            Remove step
+          </button>
+        )}
+      </fieldset>
+      {node && node.kind !== "operation" && (
+        <button onClick={() => onOpen(node.id)}>
+          Open graph <ArrowRight size={13} aria-hidden />
+        </button>
+      )}
+    </div>
+  );
+}
