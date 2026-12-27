@@ -109,28 +109,39 @@ export class BoardStore {
   }
 
   index() {
-    return boards.map((b) => {
-      const account = boardKey(b);
-      const receipt = this.latest(account);
-      const top = this.s.one<{
-        count: number;
-        decision: string | null;
-        duties: number | null;
-      }>(
-        "select json_array_length(packet,'$.roles') count, json_extract(packet,'$.screen.roles[0].decision') decision, json_extract(packet,'$.screen.roles[0].count') duties from board_receipts where id=? and coverage='complete'",
-        receipt?.id ?? 0,
+    return boards
+      .map((b) => {
+        const account = boardKey(b);
+        const receipt = this.latest(account);
+        const packet =
+          receipt?.coverage === "complete" ? this.snapshot(receipt) : null;
+        const top = packet?.screen.roles[0];
+        const post = packet?.roles.find((r) => r.id === top?.id);
+        const issue = !receipt
+          ? null
+          : !packet
+            ? "Latest read incomplete"
+            : stale(receipt)
+              ? "Evidence older than seven days"
+              : null;
+        const decision = issue ? "hold" : top?.decision;
+        const reason = issue ?? top?.reasons[0];
+        return {
+          ...b,
+          key: account,
+          url: boardUrl(b),
+          receipt,
+          count: packet?.roles.length,
+          decision,
+          reason,
+          post,
+        };
+      })
+      .sort(
+        (a, b) =>
+          Number(b.decision === "investigate") -
+          Number(a.decision === "investigate"),
       );
-      return {
-        ...b,
-        key: account,
-        url: boardUrl(b),
-        receipt,
-        stale: receipt && stale(receipt),
-        count: top?.count,
-        decision: receipt && (stale(receipt) || !top) ? "hold" : top?.decision,
-        duties: top?.duties,
-      };
-    });
   }
 
   async poll(board: Board, allowed: string) {

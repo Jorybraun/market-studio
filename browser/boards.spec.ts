@@ -17,8 +17,14 @@ test("employer evidence opens inside the workflow without polling or discarding 
   await expect(draft).toHaveValue("Keep my unsent notes");
   const panel = page.getByRole("complementary", { name: "Employer evidence" });
   await expect(
-    panel.getByRole("button", { name: "Read five Ashby boards" }),
+    panel.getByText("Saved watchlist · not workflow results"),
+  ).toBeVisible();
+  await panel.getByText("Sources", { exact: true }).click();
+  await expect(
+    panel.getByRole("button", { name: "Refresh watchlist" }),
   ).toBeEnabled();
+  page.once("dialog", (d) => d.dismiss());
+  await panel.getByRole("button", { name: "Refresh watchlist" }).click();
   await panel.getByRole("button", { name: "Close employers" }).click();
   await expect(panel).not.toBeVisible();
   await expect(draft).toHaveValue("Keep my unsent notes");

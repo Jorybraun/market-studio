@@ -3,7 +3,12 @@ import { BoardStore, boardCommand } from "../../lib/ingest/board-store";
 import { postings } from "../../lib/ingest/boards";
 import * as net from "../../lib/ingest/net";
 import { Ingest } from "../../lib/ingest/store";
-import { boardKey, boardUrl, type Board } from "../../lib/registry/employers";
+import {
+  boards,
+  boardKey,
+  boardUrl,
+  type Board,
+} from "../../lib/registry/employers";
 import { Store } from "../../lib/store";
 
 const board: Board = {
@@ -60,6 +65,34 @@ it("accepts only named public boards and disables reads in fixture mode", async 
   vi.stubEnv("STUDIO_FIXTURE_ORIGIN", "http://127.0.0.1:4197");
   await expect(store.poll(board, boardUrl(board))).rejects.toThrow();
   expect(net.read).not.toHaveBeenCalled();
+});
+
+it("leads with current investigation evidence and demotes it after a failed read", async () => {
+  const target = boards[1];
+  const url = boardUrl(target);
+  response = {
+    status: 200,
+    headers: {},
+    hops: [],
+    url,
+    body: bytes({
+      jobs: [
+        { ...job, jobUrl: "https://jobs.ashbyhq.com/" + target.slug + "/a" },
+      ],
+    }),
+  };
+  await store.poll(target, url);
+  expect(store.index()[0]).toMatchObject({
+    key: boardKey(target),
+    decision: "investigate",
+    post: { title: job.title },
+  });
+  response.status = 500;
+  await store.poll(target, url);
+  expect(store.index().find((b) => b.key === boardKey(target))).toMatchObject({
+    decision: "hold",
+    reason: "Latest read incomplete",
+  });
 });
 
 it("captures complete snapshots only; a recovery compares with the last good read", async () => {

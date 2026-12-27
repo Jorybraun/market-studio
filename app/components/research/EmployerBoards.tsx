@@ -189,6 +189,20 @@ function Review({
   );
 }
 
+function Fit() {
+  return (
+    <>
+      <p>
+        The UK role combines direct work with users, writing software and
+        running it in production.
+      </p>
+      <p>
+        <b>Still unknown:</b> Would the hiring team pay an external recruiter?
+      </p>
+    </>
+  );
+}
+
 function Packet({
   data,
   role,
@@ -214,102 +228,70 @@ function Packet({
   const events = receipt.coverage === "complete" ? (packet?.events ?? []) : [];
   const decision = hold ? "hold" : check?.decision;
   const source = { account: key, poll: basis?.id ?? 0 };
+  const controls = (
+    <div className="site-queue">
+      <select
+        aria-label="Filter recommendations"
+        value={filter}
+        onChange={(e) => select("", e.target.value)}
+      >
+        <option value="">All roles ({roles.length})</option>
+        {decisions.map((d) => (
+          <option key={d} value={d}>
+            {d} ({roles.filter((r) => r.decision === d).length})
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="Role"
+        value={post?.id ?? ""}
+        onChange={(e) => select(e.target.value, filter)}
+        disabled={!post}
+      >
+        {visible.map((r) => (
+          <option key={r.id} value={r.id}>
+            {records.get(r.id)?.title} · {records.get(r.id)?.location}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
   return (
     <div className="site-queue" key={receipt.id}>
-      <div>
-        <select
-          aria-label="Board history"
-          value={receipt.id}
-          onChange={(e) => open(Number(e.target.value))}
-        >
-          {history.map((r) => (
-            <option key={r.id} value={r.id}>
-              #{r.id} · {date(r.observed)} · {r.coverage}
-            </option>
-          ))}
-        </select>
-      </div>
       {hold && (
         <p role="status">
           <b>Hold · </b>
           {hold}. {receipt.issue}
         </p>
       )}
-      <details>
-        <summary>
-          Source receipt · {events.length} changes · 1 request · $0
-        </summary>
-        <p>
-          <a href={receipt.url} target="_blank" rel="noreferrer">
-            {receipt.url}
-          </a>
-        </p>
-        <p>
-          {receipt.http ?? "No response"} · {receipt.coverage} · observed{" "}
-          {receipt.observed}
-        </p>
-        {receipt.hash && <small>SHA-256 · {receipt.hash}</small>}
-        {events.map((e) => (
-          <div key={e.role.id} className="surface">
-            <b>{e.change}</b> · {e.role.title} · {e.role.location} · event time{" "}
-            {e.eventAt ?? "unknown"}
-            {e.before && (
-              <small>
-                Previously: {e.before.title} · {e.before.location} ·{" "}
-                {e.before.digest}
-              </small>
-            )}
-            <small>{e.role.digest}</small>
-            <button
-              onClick={() =>
-                e.change === "withdrawn"
-                  ? open(receipt.previous!, e.role.id)
-                  : select(e.role.id, "")
-              }
-            >
-              {e.change === "withdrawn"
-                ? "Hold · last seen packet"
-                : "Inspect role"}
-            </button>
-          </div>
-        ))}
-      </details>
       {packet && basis && (
         <>
-          <div className="site-queue">
-            <select
-              aria-label="Filter recommendations"
-              value={filter}
-              onChange={(e) => select("", e.target.value)}
-            >
-              <option value="">All roles ({roles.length})</option>
-              {decisions.map((d) => (
-                <option key={d} value={d}>
-                  {d} ({roles.filter((r) => r.decision === d).length})
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Role"
-              id="employer-role"
-              value={post?.id ?? ""}
-              onChange={(e) => select(e.target.value, filter)}
-              disabled={!post}
-            >
-              {visible.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {records.get(r.id)?.title} · {records.get(r.id)?.location}
-                </option>
-              ))}
-            </select>
-          </div>
           {!post ? (
-            <p>No roles in this selection.</p>
+            <>
+              <p>No roles in this selection.</p>
+              {controls}
+            </>
           ) : (
             <div key={post.id}>
-              <section className="surface">
+              <section>
+                <strong>
+                  {decision === "investigate"
+                    ? "Investigate"
+                    : decision === "reject"
+                      ? "Reject"
+                      : "Hold"}{" "}
+                  · {packet.account.name}
+                </strong>
+                <p>{post.title}</p>
+                {decision === "investigate" && <Fit />}
+              </section>
+              <details>
+                <summary>Change role · {roles.length} listings</summary>
+                {controls}
+              </details>
+              <details>
+                <summary>Posting details</summary>
                 <div className="line wrap">
-                  <span className="pill">{decision}</span>
                   <small>
                     {check.count} / 3 duties · rules v{packet.revision}
                   </small>
@@ -329,6 +311,9 @@ function Packet({
                   Observed {date(basis.observed)} · {packet.account.key} · legal
                   identity needs review
                 </small>
+                <Original {...source} role={post.id} />
+              </details>
+              <section>
                 {check.reasons.map((reason) => (
                   <p key={reason}>
                     <b>{reason}</b>
@@ -351,21 +336,22 @@ function Packet({
                 {check.reporting && (
                   <p>Reporting line · “{check.reporting.excerpt}”</p>
                 )}
-                <p>
-                  <b>Next check · </b>
-                  {hold
-                    ? "Refresh the board before relying on this role."
-                    : packet.screen.agency.length
-                      ? "Verify supplier terms and the authorised agency route."
-                      : check.conflict
-                        ? "Resolve conflicting scope with the hiring team."
-                        : check.count < 3
-                          ? "Check the missing duties before prioritising this role."
-                          : !check.uk
-                            ? "Confirm UK location."
-                            : "Which team owns the rollout, and can it engage an external recruiter?"}
-                </p>
-                <Original {...source} role={post.id} />
+                {decision !== "investigate" && (
+                  <p>
+                    <b>Next check · </b>
+                    {hold
+                      ? "Refresh the board before relying on this role."
+                      : packet.screen.agency.length
+                        ? "Verify supplier terms and the authorised agency route."
+                        : check.conflict
+                          ? "Resolve conflicting scope with the hiring team."
+                          : check.count < 3
+                            ? "Check the missing duties before prioritising this role."
+                            : !check.uk
+                              ? "Confirm UK location."
+                              : "Which team owns the rollout, and can it engage an external recruiter?"}
+                  </p>
+                )}
               </section>
               <section>
                 <h2>In the employer’s words</h2>
@@ -418,6 +404,61 @@ function Packet({
           )}
         </>
       )}
+      <details>
+        <summary>Source history</summary>{" "}
+        <div>
+          <select
+            aria-label="Board history"
+            value={receipt.id}
+            onChange={(e) => open(Number(e.target.value))}
+          >
+            {history.map((r) => (
+              <option key={r.id} value={r.id}>
+                #{r.id} · {date(r.observed)} · {r.coverage}
+              </option>
+            ))}
+          </select>
+        </div>
+      </details>
+      <details>
+        <summary>
+          Source receipt · {events.length} changes · 1 request · $0
+        </summary>
+        <p>
+          <a href={receipt.url} target="_blank" rel="noreferrer">
+            {receipt.url}
+          </a>
+        </p>
+        <p>
+          {receipt.http ?? "No response"} · {receipt.coverage} · observed{" "}
+          {receipt.observed}
+        </p>
+        {receipt.hash && <small>SHA-256 · {receipt.hash}</small>}
+        {events.map((e) => (
+          <div key={e.role.id} className="surface">
+            <b>{e.change}</b> · {e.role.title} · {e.role.location} · event time{" "}
+            {e.eventAt ?? "unknown"}
+            {e.before && (
+              <small>
+                Previously: {e.before.title} · {e.before.location} ·{" "}
+                {e.before.digest}
+              </small>
+            )}
+            <small>{e.role.digest}</small>
+            <button
+              onClick={() =>
+                e.change === "withdrawn"
+                  ? open(receipt.previous!, e.role.id)
+                  : select(e.role.id, "")
+              }
+            >
+              {e.change === "withdrawn"
+                ? "Hold · last seen packet"
+                : "Inspect role"}
+            </button>
+          </div>
+        ))}
+      </details>
     </div>
   );
 }
@@ -509,7 +550,6 @@ export default function EmployerBoards({ close }: { close: () => void }) {
       setBusy("");
     }
   }
-  const first = items.filter((i) => i.provider === "Ashby");
   return (
     <aside
       className="study-review card-inspector"
@@ -523,9 +563,9 @@ export default function EmployerBoards({ close }: { close: () => void }) {
           <h2>
             {data
               ? (data.packet?.account.name ?? data.receipt.account)
-              : "Employers"}
+              : "PIPEY employers"}
           </h2>
-          <small>PIPEY · UK engineering roles</small>
+          <small>Saved watchlist · not workflow results</small>
         </div>
         <button
           className="quiet push"
@@ -547,12 +587,7 @@ export default function EmployerBoards({ close }: { close: () => void }) {
           >
             <ArrowLeft size={14} /> Employers
           </button>
-          <button
-            aria-pressed={true}
-            onClick={() => document.getElementById("employer-role")?.focus()}
-          >
-            Role evidence
-          </button>
+          <b>Role evidence</b>
         </div>
       )}
       <div className="inspector-scroll" key={data?.receipt.id ?? 0}>
@@ -577,59 +612,86 @@ export default function EmployerBoards({ close }: { close: () => void }) {
           />
         ) : (
           <div className="site-queue">
-            <small>Top role per employer · three duty checks</small>
-            {items.map((b) => (
-              <div className="line" key={b.key}>
-                <button
-                  style={{
-                    flex: 1,
-                    justifyContent: "space-between",
-                    textAlign: "left",
-                    whiteSpace: "normal",
-                  }}
-                  disabled={!!busy || !b.receipt}
-                  onClick={() => open(b.key)}
-                >
-                  <span>
-                    <b>{b.employer}</b>
+            {!busy && !items.some((b) => b.receipt) && (
+              <p>
+                No saved evidence yet. This shared watchlist is independent of
+                your market and ICP.
+              </p>
+            )}
+            {items
+              .filter((b) => b.receipt)
+              .map((b) =>
+                b.decision === "investigate" && b.post ? (
+                  <section key={b.key} className="surface">
+                    <strong>Investigate {b.employer}</strong>
+                    <p>{b.post.title}</p>
+                    <small>
+                      {b.post.dated
+                        ? b.post.dateBasis + " " + b.post.dated.slice(0, 10)
+                        : "Seen " + b.receipt?.observed.slice(0, 10)}
+                    </small>
+                    <Fit />
+                    <button disabled={!!busy} onClick={() => open(b.key)}>
+                      Review {b.employer} evidence
+                    </button>
+                  </section>
+                ) : (
+                  <button
+                    key={b.key}
+                    disabled={!!busy}
+                    style={{
+                      display: "block",
+                      textAlign: "left",
+                      whiteSpace: "normal",
+                    }}
+                    onClick={() => open(b.key)}
+                  >
+                    <span className="line">
+                      <b>{b.employer}</b>
+                      <span className="pill push">
+                        {b.decision ?? "No open roles"}
+                      </span>
+                    </span>
+                    {b.reason && <span>{b.reason}</span>}
+                  </button>
+                ),
+              )}
+            <details>
+              <summary>Sources</summary>
+              <p>
+                Refresh public listings for this saved watchlist only. One
+                request per employer, no paid calls.
+              </p>
+              {items.map((b) => (
+                <div key={b.key} className="line">
+                  <div>
+                    {b.employer}
                     <small>
                       {b.provider} ·{" "}
-                      {b.stale
-                        ? "stale"
-                        : b.receipt?.coverage === "complete"
+                      {b.receipt
+                        ? b.count != null
                           ? b.count + " roles"
-                          : (b.receipt?.coverage ?? "not read")}
+                          : b.receipt.coverage
+                        : "not read"}
                     </small>
-                  </span>
-                  {b.decision && (
-                    <span className="pill">
-                      {b.decision}
-                      {b.duties != null && " · " + b.duties + "/3"}
-                    </span>
-                  )}
-                </button>
-                <button
-                  className="quiet"
-                  disabled={!!busy}
-                  aria-label={"Read " + b.employer + " board"}
-                  title={"Read " + b.employer + " · 1 request · $0"}
-                  onClick={() => refresh([b])}
-                >
-                  <RefreshCw size={15} />
-                </button>
-              </div>
-            ))}
-            <button
-              className="primary"
-              disabled={!!busy || !first.length}
-              onClick={() => refresh(first)}
-            >
-              <RefreshCw size={15} /> Read five Ashby boards · $0
-            </button>
-            <small>
-              One request per employer. Select a saved board to review its roles
-              without another read.
-            </small>
+                  </div>
+                  <button
+                    className="quiet push"
+                    disabled={!!busy}
+                    aria-label={"Refresh " + b.employer}
+                    onClick={() => refresh([b])}
+                  >
+                    <RefreshCw size={15} />
+                  </button>
+                </div>
+              ))}
+              <button
+                disabled={!!busy || !items.length}
+                onClick={() => refresh(items)}
+              >
+                Refresh watchlist
+              </button>
+            </details>
           </div>
         )}
       </div>
