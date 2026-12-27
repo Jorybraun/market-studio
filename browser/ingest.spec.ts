@@ -1242,7 +1242,20 @@ test("Eve offers the existing website reader inside an established chat", async 
   await button(page, "Save company").click();
   await expect(page.getByRole("log")).toContainText("What kind of candidate");
   await expect(field).toHaveValue("");
+  await field.fill("forward deployed engineers");
+  await field.press("Enter");
+  await expect(page.getByRole("log")).toContainText("What kind of company");
   expect(reads).toBe(2);
+});
+
+test("website approval remains available after skipping the guided questions", async ({
+  page,
+}) => {
+  await page.goto("/ingest?new");
+  await skipInterview(page);
+  const field = page.getByLabel("Your company website or research goal");
+  await field.fill("hire-pipe.example");
+  await expect(button(page, "Read my website")).toBeVisible();
 });
 
 test("Build with Eve waits through clarification and failure before showing a draft", async ({

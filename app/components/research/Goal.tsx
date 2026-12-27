@@ -139,7 +139,9 @@ export function Goal({
     runtime?.kind === "vercel-ai-gateway" ||
     runtime?.kind === "managed-agent-v1";
   const address =
-    interview && !focus && !review ? pageAddress(value) : undefined;
+    (interview || !messages.length) && !focus && !review
+      ? pageAddress(value)
+      : undefined;
   const locked = busy || !!pending;
   const sendLabel = interview
     ? "Send answer"
@@ -496,7 +498,11 @@ export function Goal({
                   disabled={locked}
                   onClick={() => readPage(address)}
                 >
-                  {error ? "Retry website read" : "Read website once"}
+                  {error
+                    ? "Retry website read"
+                    : messages.length
+                      ? "Read website once"
+                      : "Read my website"}
                 </button>
               </div>
             </>
