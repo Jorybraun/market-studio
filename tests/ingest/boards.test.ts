@@ -348,6 +348,18 @@ it("Verify duties within clauses rather than across instructions", async () => {
   expect(role.checks[1].conflict).toBeNull();
 });
 
+it("Recognize remote US-only location clauses without treating pronouns as places", async () => {
+  await feed([
+    {
+      ...job,
+      descriptionPlain:
+        job.descriptionPlain + " " + "Work from anywhere in the US.",
+    },
+  ]);
+  const role = store.open(key).packet!.screen.roles[0];
+  expect(role.decision).toBe("hold");
+});
+
 it("checks Greenhouse totals and decodes escaped markup, and includes Lever list duties and notices", () => {
   const gh: Board = { ...board, provider: "Greenhouse" };
   const jobs = [
