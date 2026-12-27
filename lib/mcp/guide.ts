@@ -1,4 +1,4 @@
-export const guideVersion = 4;
+export const guideVersion = 5;
 
 // What an agent must know to build a good graph without reading this repository.
 export const guide = `# Market Studio builder guide, version ${guideVersion}
@@ -43,6 +43,12 @@ Market Studio finds companies in a market, researches them with evidence, qualif
 - Every value an agent states needs an exact quote from an input or a page it read. Otherwise the value is unknown.
 - An agent leaves by unanswered when evidence is missing or it reaches a limit. Connect that output to something a person will see.
 - Limit an agent to the sites it needs. Give it one job.
+
+## Events
+
+- An event step starts its graph when a named event happens, and passes on the event's data. A graph has at most one, and it cannot sit inside another graph.
+- list_events shows what the graphs listen for. send_event reports one. Use the event's own ID, so a repeat never starts a second run.
+- An event says something happened. It does not say what is now true: check that inside the graph.
 
 ## Your own data
 

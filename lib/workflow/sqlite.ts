@@ -53,6 +53,7 @@ type RunRow = {
   outputs: string | null;
   error: string | null;
   created: string;
+  payload: string | null;
 };
 type EffectRow = {
   path: string;
@@ -82,7 +83,7 @@ type HoldRow = {
   decided_at: string;
 };
 const selectRun =
-  "select r.*,e.type,e.caused_by,e.trace from workflow_runs r join workflow_events e on e.id=r.event";
+  "select r.*,e.type,e.caused_by,e.trace,e.payload from workflow_runs r join workflow_events e on e.id=r.event";
 
 const toRun = (row: RunRow): Run => ({
   id: row.id,
@@ -93,6 +94,7 @@ const toRun = (row: RunRow): Run => ({
     id: row.event,
     type: row.type,
     ...(row.caused_by && { causedBy: row.caused_by }),
+    ...(row.payload !== null && { payload: JSON.parse(row.payload) }),
   },
   inputs: JSON.parse(row.inputs),
   asOf: row.as_of,
@@ -287,14 +289,21 @@ export class SqliteWorkflowStorage implements WorkflowStorage {
   async createRun(input: NewRun) {
     const { event } = input;
     this.store.tx(() => {
-      const prior = this.store.one<{ type: string; caused_by: string | null }>(
-        "select type,caused_by from workflow_events where id=?",
+      const payload = event.payload === undefined ? null : json(event.payload);
+      const prior = this.store.one<{
+        type: string;
+        caused_by: string | null;
+        payload: string | null;
+      }>(
+        "select type,caused_by,payload from workflow_events where id=?",
         event.id,
       );
       if (
         prior &&
         (prior.type !== event.type ||
-          prior.caused_by !== (event.causedBy ?? null))
+          prior.caused_by !== (event.causedBy ?? null) ||
+          digest(JSON.parse(prior.payload ?? "null")) !==
+            digest(event.payload ?? null))
       )
         throw Error("This event id was already used for a different event");
       if (!prior) {
@@ -309,12 +318,13 @@ export class SqliteWorkflowStorage implements WorkflowStorage {
         if (depth > maxEventDepth)
           throw Error("Event feedback exceeded its depth limit");
         this.store.write(
-          "insert into workflow_events values(?,?,?,?,?,?)",
+          "insert into workflow_events(id,type,caused_by,trace,depth,payload,created) values(?,?,?,?,?,?,?)",
           event.id,
           event.type,
           event.causedBy ?? null,
           cause?.trace ?? event.id,
           depth,
+          payload,
           this.at(),
         );
       }

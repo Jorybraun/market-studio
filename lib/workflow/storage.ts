@@ -22,7 +22,12 @@ export type RunStatus =
 export type Grant = { id: string; budgetMicros: number };
 
 /** Runs start from events. `causedBy` keeps a follow-up run in the same trace. */
-export type StartEvent = { id: string; type: string; causedBy?: string };
+export type StartEvent = {
+  id: string;
+  type: string;
+  causedBy?: string;
+  payload?: Json;
+};
 
 export type Run = GraphRef & {
   id: string;

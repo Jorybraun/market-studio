@@ -56,6 +56,7 @@ export type OperationSpec<
   effect: EffectClass;
   grants?: string[];
   needs?: (config: z.output<C>) => string[];
+  listens?: (config: z.output<C>) => { event: string; type: string };
   pin?: (config: z.output<C>) => string;
   unready?: (config: z.output<C>) => string | undefined;
   // Answers a person may give when this operation waits.
@@ -115,6 +116,9 @@ export function defineOperation<
     grants: spec.grants ?? [],
     ...(spec.needs && {
       needs: (value: unknown) => spec.needs!(parse(value)),
+    }),
+    ...(spec.listens && {
+      listens: (value: unknown) => spec.listens!(parse(value)),
     }),
     ...(spec.pin && { pin: (value: unknown) => spec.pin!(parse(value)) }),
     ...(spec.unready && {

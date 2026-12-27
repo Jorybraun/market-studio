@@ -141,6 +141,8 @@ export const command = z.discriminatedUnion("op", [
     graph: id,
     revision: z.int().positive(),
     event: z.string().trim().min(1).max(120),
+    payload: z.json().optional(),
+    inputs: z.record(z.string(), z.json()).default({}),
     grants: z.array(z.string().min(1).max(80)).max(20),
   }),
   z.strictObject({
@@ -164,6 +166,7 @@ export const command = z.discriminatedUnion("op", [
   }),
 ]);
 export type Command = z.infer<typeof command>;
+export type StartValues = { inputs: Record<string, Json>; payload?: Json };
 
 export type Ports = {
   inputs: Record<string, Port>;
@@ -198,13 +201,14 @@ export const latestData = (data: SavedData[]) => [
 
 // The types a port can have. Code may only return a person's own data.
 export function typeOptions(
-  side: "inputs" | "outputs",
+  side: "inputs" | "outputs" | "event",
   { data, types }: Pick<Workspace, "data" | "types">,
 ) {
   // Older revisions stay available, so a new step can join one that uses them.
   const own = data
     .toSorted((a, b) => b.revision - a.revision)
     .map((d) => dataType(d.definition.id, d.revision));
+  if (side === "event") return own;
   return side === "outputs"
     ? own.flatMap((t) => [t, listOf(t)])
     : [...own.flatMap((t) => [t, listOf(t), resultsOf(t)]), ...types];

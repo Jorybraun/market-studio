@@ -75,6 +75,7 @@ const system = [
   'If "selected" is a step, the operator is pointing at it. Words like "this" or "it" mean that step. Change it with replaceNode, keep its ID, and leave other steps alone unless asked.',
   'When the goal asks for logic no other operation covers, use "function": write its code from the operation description, and give the step a title that says what it does. Use "custom-function" only to keep, exclude or hold companies in a cohort. If the data it needs is not in its inputs, say so in the assumptions and return unknown.',
   'Use "agent" for research or judgement that code cannot do: write its prompt, choose only the tools it needs, and define its outputs as data. Send its "unanswered" output somewhere a person will see it. Use "tool" for one fixed read, and prefer a function to an agent when plain logic is enough.',
+  'Start a graph that reacts to something with one "event" step. It has no inputs, and its output "data" has the type in its config.',
   'A person\'s data type is written "data:<id>@<revision>", and a list of it "Item<data:<id>@<revision>>[]". Reuse one in "data", or put a new one in the proposal\'s "data" and refer to it at revision 1. Define only fields the goal needs. A field nobody has evidence for stays unknown.',
   "Put repeated or self-contained sections in subgraphs. Reference a new subgraph at revision 1.",
   "Start from the market the goal describes: industries, geography, company attributes, exclusions and evidence rules.",

@@ -13,6 +13,7 @@ import { configurableAgents } from "./agent";
 import { agentOperations } from "./agents";
 import { enrichmentOperations } from "./enrichment";
 import { customOperations } from "./custom";
+import { eventOperations } from "./event";
 import { functionOperations } from "./function";
 import { confirmOperations } from "./confirm";
 import { outboundOperations } from "./outbound";
@@ -45,6 +46,7 @@ export function createOperationCatalog(
     ...agentOperations(dependencies),
     ...routingOperations,
     ...statisticsOperations,
+    ...eventOperations(dependencies.findData),
     ...configurableAgents(dependencies),
     ...functionOperations(dependencies.findData),
     ...toolOperations(dependencies),

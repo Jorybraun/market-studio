@@ -69,6 +69,10 @@ An Agent has a prompt, one connected model, typed inputs, allowed tools and site
 
 A step asks only for the grants its settings use.
 
+### Event
+
+An Event step starts its graph when a named event happens and passes on the event's data. A graph has at most one, and it cannot sit inside another graph. The run keeps the event's data, so replay uses the same data. Over MCP, `send_event` starts the latest version of every graph that listens. Sending the same event ID again returns the same runs. An event says something happened, not what is now true.
+
 ## Data stores
 
 The local acquisition build uses one SQLite database per workspace. It keeps content-addressed bytes in the immutable `ingest_blobs` table, not yet in a separate directory. The following is the target split for the full vertical slice:

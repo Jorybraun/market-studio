@@ -365,3 +365,69 @@ test("a person builds an agent with a tool, and it answers with quotes", async (
     /register\.example/,
   );
 });
+
+test("a person starts a graph from an event and fills in its data", async ({
+  page,
+  baseURL,
+}) => {
+  const call = await agent(baseURL);
+  await call("save_data", {
+    baseRevision: 0,
+    definition: {
+      id: "job",
+      name: "Job",
+      fields: [
+        { name: "title", kind: "text" },
+        { name: "openRoles", kind: "number" },
+        { name: "salary", kind: "number" },
+      ],
+    },
+  });
+  await open(page, "market-plan");
+  await page.getByRole("button", { name: "New graph" }).click();
+  await expect(
+    page.getByLabel("Graph", { exact: true }).locator("option:checked"),
+  ).toHaveText("New graph");
+  const pane = page.locator(".react-flow__pane");
+  await pane.click({ position: { x: 5, y: 300 } });
+  await page.getByLabel("Graph name").fill("New jobs");
+  await page.getByRole("button", { name: "Add output" }).click();
+  await page
+    .getByRole("group", { name: "Outputs" })
+    .getByLabel("Type")
+    .selectOption({ label: "Job r1" });
+  await page.getByRole("button", { name: "Add step" }).click();
+  await page
+    .getByRole("region", { name: "Add a step" })
+    .getByRole("button", { name: /^Event Start/ })
+    .click();
+  await page.getByLabel("event", { exact: true }).fill("Job posted");
+  await page
+    .getByRole("combobox", { name: /^data/ })
+    .selectOption({ label: "Job r1" });
+  await expect(
+    page.getByRole("region", { name: "How this step works" }),
+  ).toContainText("data (Job r1)");
+  await page
+    .locator(".react-flow__node", { hasText: "Graph outputs" })
+    .getByRole("heading")
+    .click();
+  await page
+    .getByLabel("Connect result")
+    .selectOption({ label: "Event, data" });
+  await page.getByRole("button", { name: /^Save r/ }).click();
+  await expect(page.getByLabel("Save state")).toContainText("Saved");
+
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  const form = page.getByRole("form", { name: "Start a run" });
+  await expect(form.getByLabel("Event", { exact: true })).toHaveValue(
+    "Job posted",
+  );
+  await form.getByLabel("title").fill("Analyst");
+  await form.getByLabel("open roles").fill("3");
+  await form.getByRole("button", { name: "Start run" }).click();
+  const result = page.getByRole("region", { name: "Data: data" });
+  await expect(result).toContainText("title: Analyst (no source)");
+  await expect(result).toContainText("open roles: 3");
+  await expect(result).toContainText("salary: Unknown");
+});

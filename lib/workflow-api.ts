@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { buildGraph } from "./agents/graph-builder";
 import {
+  baseType,
   checkGraph,
+  dataRef,
   evidence,
   grantsOf,
   nodePorts,
@@ -161,6 +163,24 @@ export const grantLimits: Record<
   },
 };
 
+/**
+ * Built-in values record approvals and checked facts, so nobody can supply them
+ * when starting a run: only the market to search and their own data.
+ */
+export async function checkSupplied(
+  { storage }: Server,
+  ref: { graph: string; revision: number },
+  inputs: Record<string, unknown>,
+) {
+  const definition = await storage.graph(ref);
+  for (const name of Object.keys(inputs)) {
+    let type = definition?.inputs[name]?.type ?? "";
+    while (type !== baseType(type)) type = baseType(type);
+    if (type !== "market" && !dataRef(type))
+      throw new Refused(`A run cannot be given the input "${name}"`, 422);
+  }
+}
+
 export async function handle(server: Server, c: Command, signal: AbortSignal) {
   const { storage, workflow, catalog, models } = server;
   const one = async (id: string) => {
@@ -282,11 +302,16 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
     case "start": {
       const unknown = c.grants.find((g) => !Object.hasOwn(grantLimits, g));
       if (unknown) throw new Refused("Unknown permission: " + unknown, 422);
+      await checkSupplied(server, c, c.inputs);
       const run = await workflow.start({
         graph: c.graph,
         revision: c.revision,
-        event: { id: "manual-" + c.requestId, type: c.event },
-        inputs: {},
+        event: {
+          id: "manual-" + c.requestId,
+          type: c.event,
+          ...(c.payload !== undefined && { payload: c.payload }),
+        },
+        inputs: c.inputs,
         grants: c.grants.map((id) => ({
           id,
           budgetMicros: grantLimits[id].budgetMicros,
