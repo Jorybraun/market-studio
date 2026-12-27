@@ -100,7 +100,7 @@ const verifier: ResearchModel = {
       /\b(?:own|responsible|end[- ]to[- ]end|operate|run(?:ning)?|maintain|support|on[- ]call|monitor|lead deployments)\b.{0,160}\b(?:production|in prod|live|launch|go-live|in service)\b|\bproduction\b.{0,60}\bown it\b/i,
     ][duties.findIndex((d) => d.label === duty)];
     const clauses = text.split(
-      /(?:[,;]\s*|\s+)(?:but(?! also)|then|however|whereas|yet)\s+|;\s*/i,
+      /(?:[,;]\s*|\s+)(?:but|then|however|whereas|yet)\s+|;\s*/i,
     );
     const risk = clauses.some(
       (clause) => task?.test(clause) && negative.test(clause),
@@ -114,7 +114,7 @@ const verifier: ResearchModel = {
       /\?|directly or through|(?:customers?|clients?)['’]s (?:IT landscape|systems|data)|\b(?:company|lab|organisation|platform|product|startup) (?:that |is )?(?:build|develop|ship|operat|serv)|\b(?:our team|our engineers|a change in|the team|other engineers)\b/i.test(
         text,
       ) ||
-      !task?.test(text) ||
+      !clauses.some((clause) => task?.test(clause)) ||
       !document.text.includes(text);
     if (risk && !ambiguous)
       return JSON.stringify({

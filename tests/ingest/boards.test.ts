@@ -336,6 +336,18 @@ it("Identify experience requirements by their grammatical context", async () => 
   expect(role.checks[1].support).toBeNull();
 });
 
+it("Verify duties within clauses rather than across instructions", async () => {
+  await feed([
+    {
+      ...job,
+      descriptionPlain: "Write code, but also do not share credentials.",
+    },
+  ]);
+  const role = store.open(key).packet!.screen.roles[0];
+  expect(role.checks[1].support).not.toBeNull();
+  expect(role.checks[1].conflict).toBeNull();
+});
+
 it("checks Greenhouse totals and decodes escaped markup, and includes Lever list duties and notices", () => {
   const gh: Board = { ...board, provider: "Greenhouse" };
   const jobs = [
