@@ -183,17 +183,11 @@ export function assessVacancy(
       v.location +
       ". ";
   }
-  if (
-    (brief.geography === "GB" || uk.test(market)) &&
-    !uk.test(v.location) &&
-    !normalize(v.location).match(city)
-  )
+  const requiresUK = brief.geography === "GB" || uk.test(market);
+  if (requiresUK && !uk.test(v.location) && !normalize(v.location).match(city))
     return hold("UK eligibility not established");
   if (
-    (brief.geography === "GB" ||
-      uk.test(market) ||
-      places.length ||
-      icpCities.length) &&
+    requiresUK &&
     /\b(?:USA?|United States|Canada|Ontario|Australia)\b/i.test(v.location)
   )
     return hold("Conflicting location: verify UK eligibility");

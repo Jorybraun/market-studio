@@ -30,10 +30,12 @@ function screen(
   job: Partial<Vacancy> = {},
   status: SourceStatus = "complete",
   now = Date.parse(observed),
+  geography: "GB" | "any" = "GB",
 ) {
   return assessVacancy(
     {
       ...initialPlan().brief,
+      geography,
       thesis: { ...thesis, ...changes },
       clues: ["customer", "production"],
       against: ["pre-sales demos"],
@@ -120,6 +122,15 @@ it("screens the same posting against saved segment, ICP and exclusions", () => {
     screen({ icp: 'Healthcare employers requiring "customer systems"' })
       .decision,
   ).toBe("hold");
+});
+
+it("keeps the country requirement separate from a named place", () => {
+  const segment = "Boston FDEs";
+  const job = { title: "FDE", location: "Boston, United States" };
+  expect(
+    screen({ segment }, job, "complete", Date.parse(observed), "any").decision,
+  ).toBe("investigate");
+  expect(screen({ segment }, job).decision).toBe("hold");
 });
 
 it("does not promote uncertain, stale, negated or restricted evidence", () => {
