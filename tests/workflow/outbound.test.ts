@@ -206,11 +206,16 @@ test("silence prepares one follow-up after a restart and a reply stops the graph
   await run.answer("approved");
   const second = await run.send("receipt-2");
   expect(second.draftId).not.toBe(first.draftId);
-  await run.call("record_reply", {
+  const reply = {
     draftId: second.draftId,
+    claimId: "claim-receipt-2",
     agent: "Mailer",
     reply: "Yes, call me",
-  });
+  };
+  await expect(
+    run.call("record_reply", { ...reply, claimId: "claim-other" }),
+  ).rejects.toThrow("not claimed");
+  await run.call("record_reply", reply);
   expect(await summary(run.session, run.id)).toMatchObject({
     status: "complete",
     outputs: {

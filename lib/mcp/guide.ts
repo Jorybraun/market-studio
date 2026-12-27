@@ -50,5 +50,5 @@ Market Studio finds companies in a market, researches them with evidence, qualif
 2. claim_draft with your own unique claimId gives you the text. Only one claim succeeds. Repeat the same claimId if you lose the reply.
 3. Send that exact text from the account you already control.
 4. record_send with "sent" and the provider's message ID, or "failed" if it certainly was not sent. If you cannot tell, do not send again. Tell the person.
-5. record_reply when they answer. That stops the follow-ups.
+5. record_reply with the same claimId when they answer. That stops the follow-ups.
 `;

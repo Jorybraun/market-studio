@@ -108,7 +108,7 @@ test("an agent edits the graph over MCP and sends only the draft a person approv
   const claim = { draftId, claimId: "browser-claim", agent: "Mailer" };
   await call("claim_draft", claim);
   await call("record_send", { ...claim, outcome: "sent", receipt: "msg-1" });
-  await call("record_reply", { draftId, agent: "Mailer", reply: "Call me" });
+  await call("record_reply", { ...claim, reply: "Call me" });
   await expect(page.getByText("replied: 1")).toBeVisible();
 });
 

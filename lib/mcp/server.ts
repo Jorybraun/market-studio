@@ -351,11 +351,18 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
       description: "Record a reply to a sent draft. This stops its follow-ups.",
       inputSchema: {
         draftId: hash,
+        claimId,
         agent,
         reply: z.string().trim().min(1).max(5000),
       },
     },
-    async ({ draftId, agent, reply }) => {
+    async ({ draftId, claimId, agent, reply }) => {
+      const claim = (await draftHolds()).find(
+        (d) =>
+          d.draft.draftId === draftId && d.hold.choices.includes("claimed"),
+      );
+      if (claim?.hold.decision?.note !== claimId)
+        throw Error("You have not claimed this draft");
       const hold = await settled(async () => {
         for (const run of await storage.runs())
           for (const hold of await storage.holds(run.id))
