@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Activity,
+  Building2,
   Code2,
   Workflow,
   X,
@@ -39,6 +40,9 @@ import {
 import type { IndustryIdea } from "../../lib/agents/source-planner/workflow";
 import { WorkflowGraph } from "../components/research/WorkflowGraph";
 import { SignalWatch } from "../components/research/SignalWatch";
+import EmployerBoards, {
+  clearBoardSelection,
+} from "../components/research/EmployerBoards";
 import { api, download } from "../client";
 import { summarizeCoverage } from "../../lib/ingest/market";
 import {
@@ -163,7 +167,13 @@ export default function DataIngestion() {
   }>();
   const [node, setNode] = useState("");
   const [trace, showTrace] = useState(false);
+  const [employers, showEmployers] = useState(false);
+  function closeEmployers() {
+    clearBoardSelection();
+    showEmployers(false);
+  }
   function select(id: string) {
+    if (employers) closeEmployers();
     setNode(id);
     showTrace(false);
   }
@@ -475,6 +485,7 @@ export default function DataIngestion() {
     setDark(localStorage.getItem("studio-theme") === "dark");
     setIndex(next);
     const query = new URLSearchParams(window.location.search);
+    if (query.has("boards")) showEmployers(true);
     if (query.has("watch"))
       setWatch(query.get("watch") === "sandbox" ? "sandbox" : "research");
     if (query.has("new")) {
@@ -806,6 +817,15 @@ export default function DataIngestion() {
                 {plannerStatus}
               </small>
               <div className="line push workflow-actions">
+                <button
+                  aria-pressed={employers}
+                  disabled={busy}
+                  onClick={() =>
+                    employers ? closeEmployers() : showEmployers(true)
+                  }
+                >
+                  <Building2 size={14} /> Employers
+                </button>
                 {mode === "graph" && !node && !testing && !dirty && (
                   <>
                     <button disabled={!canRead} onClick={() => read("preview")}>
@@ -1000,7 +1020,8 @@ export default function DataIngestion() {
                 />
               </aside>
             )}
-            {(mode === "graph" || node) && (
+            {employers && <EmployerBoards close={closeEmployers} />}
+            {!employers && (mode === "graph" || node) && (
               <aside
                 className={
                   "study-review" + (node && !testing ? " card-inspector" : "")

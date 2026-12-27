@@ -1,0 +1,34 @@
+import { test, expect } from "@playwright/test";
+
+test("employer evidence opens inside the workflow without polling or discarding Eve's draft", async ({
+  page,
+}) => {
+  const calls: string[] = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && req.url().endsWith("/research/saved/packet"))
+      calls.push(req.postDataJSON().op);
+  });
+  await page.goto("/ingest?new");
+  const draft = page.locator("#goal");
+  await draft.fill("Keep my unsent notes");
+  await page.getByRole("button", { name: "Employers", exact: true }).click();
+  await expect(page.locator(".study-canvas")).toBeVisible();
+  await expect(page.getByLabel("Eve chat")).toBeVisible();
+  await expect(draft).toHaveValue("Keep my unsent notes");
+  const panel = page.getByRole("complementary", { name: "Employer evidence" });
+  await expect(
+    panel.getByText("Saved watchlist · not workflow results"),
+  ).toBeVisible();
+  await panel.getByText("Sources", { exact: true }).click();
+  await expect(
+    panel.getByRole("button", { name: "Refresh watchlist" }),
+  ).toBeEnabled();
+  page.once("dialog", (d) => d.dismiss());
+  await panel.getByRole("button", { name: "Refresh watchlist" }).click();
+  await panel.getByRole("button", { name: "Close employers" }).click();
+  await expect(panel).not.toBeVisible();
+  await expect(draft).toHaveValue("Keep my unsent notes");
+  await expect(page).toHaveURL(/\/ingest\?new$/);
+  expect(calls).toContain("boardIndex");
+  expect(calls).not.toContain("boardPoll");
+});
