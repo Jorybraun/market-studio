@@ -721,6 +721,10 @@ test.each([
     "permanent",
     "permanent forward deployed engineers to ship customer integrations",
   ],
+  [
+    "capability",
+    "forward deployed engineers who can ship customer integrations",
+  ],
 ] as const)(
   "hiring draft %s screens duties, not internal review questions, on a fixed posting",
   async (mode, role) => {

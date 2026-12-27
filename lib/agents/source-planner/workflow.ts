@@ -283,13 +283,7 @@ function hiringScope(goal: string) {
     .replace(searchRequest, "")
     .replace(/[?.!]$/, "")
     .match(/^(.+?\b(?:hiring|recruiting)\s+.+?)\s+(?:to|who|that)\s+(.+)$/i);
-  if (
-    !match ||
-    match[1].length > 80 ||
-    !phrase.safeParse(match[2]).success ||
-    !keywords(match[2]).length
-  )
-    return;
+  if (!match || match[1].length > 80) return;
   const terms =
     /\b(?:permanent|temporary|contract|full[- ]time|part[- ]time|fixed[- ]term)\b/gi;
   const employment = match[1].match(terms) ?? [];
@@ -298,7 +292,10 @@ function hiringScope(goal: string) {
     .replace(terms, "")
     .replace(/\s+/g, " ")
     .trim();
-  const duty = match[2].trim();
+  const duty = match[2]
+    .trim()
+    .replace(/^(?:can|will|must|are able to)\s+/i, "");
+  if (!phrase.safeParse(duty).success || !keywords(duty).length) return;
   const parts = duty.split(/\s*(?:[,;]\s*(?:and\s+)?|\s+and\s+)/i);
   const clues =
     parts.length <= 4 && parts.every((p) => p.length >= 3 && keywords(p).length)
