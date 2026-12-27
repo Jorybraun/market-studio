@@ -427,6 +427,151 @@ function Connections({
   );
 }
 
+function graphOutputName(definition: GraphDefinition, preferred: string) {
+  let name = preferred;
+  for (let i = 2; name in definition.outputs; i++) name = preferred + i;
+  return name;
+}
+
+function Sends({
+  id,
+  definition,
+  context,
+  edit,
+}: {
+  id: string;
+  definition: GraphDefinition;
+  context: Context;
+  edit: Edit;
+}) {
+  const { outputs } = portsOf(id, definition, context.ports);
+  const others = [
+    ...definition.nodes.map((n) => n.id),
+    ...(Object.keys(definition.outputs).length ? ["output"] : []),
+  ].filter((n) => n !== id);
+  if (!Object.keys(outputs).length) return null;
+  const sendAsOutput = (name: string, type: string) => {
+    const taken = definition.edges.some(
+      (e) => e.to.node === "output" && e.to.port === name,
+    );
+    const reuse =
+      definition.outputs[name]?.type === type && !taken ? name : undefined;
+    const port = reuse ?? graphOutputName(definition, name);
+    // A card emits on one route, so extra routes cannot all be required.
+    const required = Object.keys(outputs).length === 1;
+    const returned = new Set(
+      definition.edges
+        .filter((e) => e.from.node === id && e.to.node === "output")
+        .map((e) => e.to.port),
+    );
+    const outputsNext = {
+      ...definition.outputs,
+      [port]: { type, required },
+    };
+    if (!required)
+      for (const existing of returned)
+        if (outputsNext[existing])
+          outputsNext[existing] = {
+            ...outputsNext[existing],
+            required: false,
+          };
+    const next = { ...definition, outputs: outputsNext };
+    const made = connect(
+      next,
+      { node: id, port: name },
+      { node: "output", port },
+      context.ports,
+    );
+    if ("error" in made) return;
+    edit({ ...next, edges: [...next.edges, made.edge] });
+  };
+  return (
+    <section>
+      <h4>Sends to</h4>
+      {Object.entries(outputs).map(([name, port]) => {
+        const from = { node: id, port: name };
+        const linked = definition.edges.filter(
+          (e) => e.from.node === id && e.from.port === name,
+        );
+        const alreadyReturned = linked.some((e) => e.to.node === "output");
+        const choices = others.flatMap((n) =>
+          Object.keys(portsOf(n, definition, context.ports).inputs).flatMap(
+            (p) => {
+              const made = connect(
+                definition,
+                from,
+                { node: n, port: p },
+                context.ports,
+              );
+              return "edge" in made
+                ? [
+                    {
+                      edge: made.edge,
+                      text: `${titleOf(n, definition)}, ${words(p)}`,
+                    },
+                  ]
+                : [];
+            },
+          ),
+        );
+        return (
+          <div className="gs-takes" key={name}>
+            <small>
+              {words(name)} · {typeLabel(port.type, context)}
+            </small>
+            {linked.map((e) => (
+              <div key={e.id} className="gs-line">
+                <span>
+                  {titleOf(e.to.node, definition)}, {words(e.to.port)}
+                </span>
+                <button
+                  className="gs-icon"
+                  aria-label={`Disconnect ${name} from ${titleOf(e.to.node, definition)}`}
+                  onClick={() =>
+                    edit({
+                      ...definition,
+                      edges: definition.edges.filter((x) => x.id !== e.id),
+                    })
+                  }
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            ))}
+            {choices.length > 0 && (
+              <select
+                aria-label={`Connect ${name} to`}
+                value=""
+                onChange={(e) => {
+                  const edge = choices[Number(e.target.value)].edge;
+                  edit({ ...definition, edges: [...definition.edges, edge] });
+                }}
+              >
+                <option value="" disabled>
+                  Connect to…
+                </option>
+                {choices.map((c, i) => (
+                  <option key={c.text} value={i}>
+                    {c.text}
+                  </option>
+                ))}
+              </select>
+            )}
+            {!alreadyReturned && (
+              <button
+                className="gs-quiet"
+                onClick={() => sendAsOutput(name, port.type)}
+              >
+                Add {words(name)} as graph output
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
 export function Config({
   definition,
   context,
@@ -543,6 +688,7 @@ export function Config({
         </ul>
       )}
       <fieldset className="gs-form" disabled={!!locked}>
+        <DataTypes data={context.data} save={onSaveData} />
         {node && (
           <>
             <label>
@@ -809,11 +955,18 @@ export function Config({
               types={types}
               edit={edit}
             />
-            <DataTypes data={context.data} save={onSaveData} />
           </>
         )}
         {(node || selected?.id === "output") && selected && (
           <Connections
+            id={selected.id}
+            definition={definition}
+            context={context}
+            edit={edit}
+          />
+        )}
+        {selected && selected.id !== "output" && (
+          <Sends
             id={selected.id}
             definition={definition}
             context={context}

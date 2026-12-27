@@ -932,7 +932,10 @@ export function GraphStudio() {
                   kind: "operation",
                   operation: o.id,
                   revision: o.revision,
-                  config: o.defaultConfig,
+                  config:
+                    o.id === "agent"
+                      ? { ...o.defaultConfig, inputs: [] }
+                      : o.defaultConfig,
                 })
               }
               addGraph={addGraph}
