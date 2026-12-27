@@ -1,5 +1,6 @@
 import {
   buildWorkflow,
+  converse,
   planIndustry,
   plannerRuntime,
   suggestIndustries,
@@ -19,6 +20,8 @@ import {
 import { marketPreset } from "../../lib/agents/source-planner/markets";
 import { newSource, requestLimit } from "../../lib/ingest/plan";
 import { mentions } from "../../lib/ingest/extract";
+import { assessVacancy } from "../../lib/ingest/employers";
+import { publishedJobs } from "../../lib/ingest/vacancies";
 
 const cutoffAt = "2026-02-01T00:00:00.000Z";
 const after = "2026-02-01T00:00:00.001Z";
@@ -706,6 +709,133 @@ test("goal builds bounded public sources, counterqueries and a packet question w
   expect(draft.limits.paidCalls).toBe(0);
   expect(draft).not.toHaveProperty("allowed");
 });
+
+test("quoted job titles retain employment words in local hiring drafts", async () => {
+  const { draft } = await converse({
+    fresh: true,
+    canvas: "{}",
+    history: [],
+    message:
+      'Find London employers hiring permanent "smart contract engineer" to write production code',
+  });
+  expect(draft?.brief.thesis).toMatchObject({
+    segment: 'London employers hiring "smart contract engineer"',
+    icp: "permanent and write production code",
+  });
+});
+
+test.each([
+  [undefined, "forward deployed engineers to ship customer integrations"],
+  ["pipey", "forward deployed engineers to ship customer integrations"],
+  [
+    "multiple duties",
+    "forward deployed engineers who own deployment and ship customer integrations",
+  ],
+  [
+    "permanent",
+    "permanent forward deployed engineers to ship customer integrations",
+  ],
+  [
+    "capability",
+    "forward deployed engineers who can ship customer integrations",
+  ],
+] as const)(
+  "hiring draft %s screens duties, not internal review questions, on a fixed posting",
+  async (mode, role) => {
+    const preset = mode === "pipey" ? mode : undefined;
+    const message =
+      "Find London employers " +
+      (mode === "multiple duties" ? "recruiting " : "hiring ") +
+      role;
+    const { draft } = await converse({
+      fresh: true,
+      canvas: "{}",
+      history: [],
+      message,
+      preset,
+    });
+    if (!draft?.brief.thesis) throw Error("Missing hiring thesis");
+    validateWorkflow(draft);
+    expect(draft.brief.thesis.segment).not.toContain("ship");
+    expect(draft.brief.thesis.icp).not.toMatch(/shortlist|funded/i);
+    if (preset) expect(draft.brief.reviewQuestion).toMatch(/shortlist/);
+    const date = "2026-02-02T00:00:00Z";
+    const posting = (description: string) =>
+      publishedJobs(
+        '<script type="application/ld+json">' +
+          JSON.stringify({
+            "@type": "JobPosting",
+            title: "Forward Deployed Engineer",
+            hiringOrganization: { name: "Fictional" },
+            jobLocation: {
+              address: {
+                addressLocality: "London",
+                addressCountry: "United Kingdom",
+              },
+            },
+            datePosted: "2026-02-01",
+            description,
+          }) +
+          "</script>",
+        "https://fictional.example/jobs/123",
+      )[0];
+    const text =
+      "Work with customers, write production code and own deployment. Ship customer integrations.";
+    const original = posting(text + " Permanent position.");
+    const screen = (job = original, brief = draft.brief) =>
+      assessVacancy(brief, job, date, "complete", Date.parse(date));
+    expect(screen()).toMatchObject({
+      decision: "investigate",
+      excerpt: expect.stringContaining(
+        preset || mode === "multiple duties"
+          ? "own deployment"
+          : "Ship customer integrations",
+      ),
+    });
+    expect(screen(posting("Deliver demos.")).decision).toBe("hold");
+    if (mode === "permanent")
+      expect(screen(posting(text)).decision).toBe("hold");
+    if (preset || mode === "multiple duties")
+      expect(
+        screen(
+          posting(
+            "Work with customers and write production code. Ship customer integrations.",
+          ),
+        ).decision,
+      ).toBe("hold");
+    if (!mode)
+      expect(
+        screen(posting(text + " The role will be filled on a rolling basis."))
+          .decision,
+      ).toBe("investigate");
+    if (!mode)
+      expect(
+        screen(posting(text + " This role has been filled.")),
+      ).toMatchObject({
+        decision: "hold",
+        reason: "Contrary clue: role has been filled",
+      });
+    if (!mode)
+      expect(screen(posting(text + " Applications closed."))).toMatchObject({
+        decision: "hold",
+        reason: "Contrary clue: applications closed",
+      });
+    expect(screen(posting(text + " No agencies."))).toMatchObject({
+      decision: "hold",
+      reason: expect.stringMatching(/Agency/),
+    });
+    expect(
+      screen(original, {
+        ...draft.brief,
+        thesis: { ...draft.brief.thesis, icp: "build clinical software" },
+      }),
+    ).toMatchObject({
+      decision: "hold",
+      reason: expect.stringContaining("build clinical software"),
+    });
+    expect(screen().decision).toBe("investigate");
+  },
+);
 
 test.each([
   {
