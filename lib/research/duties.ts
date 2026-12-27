@@ -36,7 +36,7 @@ const policy =
 const scope =
   /\b(?:UK|United Kingdom|Great Britain|England|Scotland|Wales|Northern Ireland|London|Bristol|Manchester|Edinburgh|Cambridge, UK)\b/i;
 const officeConflict =
-  /(?:\b(?:offices? in|based in|work from|located in|relocate to|on[- ]site in)\b.{0,30}\b(?:NYC|SF|New York|San Francisco|United States|USA)\b|\b(?:offices? in|based in|work from|located in|relocate to|on[- ]site in) (?:.{0,30}\b(?:in|within|across) )?(?:the )?U\.?S\b|\b(?:US|USA|United States)[- ]only\b)/i;
+  /(?:\b(?:offices? in|based in|work from|located in|relocate to|on[- ]site in)\b(?:(?!\b(?:with|alongside|colleagues?|teams?|customers?|clients?)\b).){0,30}\b(?:NYC|SF|New York|San Francisco|United States|USA)\b|\b(?:offices? in|based in|work from|located in|relocate to|on[- ]site in) (?:(?:(?!\b(?:with|alongside|colleagues?|teams?|customers?|clients?)\b).){0,30}\b(?:in|within|across) )?(?:the )?U\.?S\b|\b(?:US|USA|United States)[- ]only\b)/i;
 const handoff =
   /\b(?:hand (?:it |off )?over to|hand off to|handoff to|varies by engagement|pre[- ]sales only|not a coding role|no coding|no production|only (?:a )?prototype)\b/i;
 

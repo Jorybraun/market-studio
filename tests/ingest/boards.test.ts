@@ -425,6 +425,17 @@ it("Match complete internal team nouns rather than prefixes", async () => {
   expect(role.checks[0].support).not.toBeNull();
 });
 
+it("Attribute a location to the hire, not to colleagues elsewhere", async () => {
+  await feed([
+    {
+      ...job,
+      descriptionPlain:
+        job.descriptionPlain + " Work from London with colleagues in the US.",
+    },
+  ]);
+  expect(store.open(key).packet!.screen.roles[0].conflict).toBeFalsy();
+});
+
 it("checks Greenhouse totals and decodes escaped markup, and includes Lever list duties and notices", () => {
   const gh: Board = { ...board, provider: "Greenhouse" };
   const jobs = [
