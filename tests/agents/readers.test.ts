@@ -196,6 +196,25 @@ it("binds a bounded reader window to the original Unicode location", async () =>
   expect(reader.complete).toHaveBeenCalledTimes(1);
 });
 
+it("places a unique exact quote but never repairs its words", async () => {
+  const read = (text: string, excerpt: string) => {
+    const input = fixture(text, "workflow_step");
+    const cited = { excerpt, locator: { start: 3, end: 9 } };
+    const answer = { ...workflowProposal(selected, step), passage: cited };
+    return readFact(input, model(input.readerVersion, answer));
+  };
+  const placed = await read("🔍 Intro. " + sentence, sentence);
+  expect(placed.evidence?.locator).toEqual(passage(sentence, 9).locator);
+  for (const [text, excerpt] of [
+    [sentence + " " + sentence, sentence],
+    [sentence, sentence.replace("checks", "check")],
+  ])
+    expect((await read(text, excerpt)).proposal).toMatchObject({
+      state: "unknown",
+      reason: "quote_mismatch",
+    });
+});
+
 it.skipIf(!checksConfigured())(
   "runs two local models on a fictional passage",
   async () => {

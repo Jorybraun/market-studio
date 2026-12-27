@@ -14,6 +14,7 @@ import {
   type ResearchModel,
 } from "./model";
 import {
+  locatePassage,
   provenance,
   resolvePassage,
   sha256,
@@ -145,7 +146,11 @@ export async function readFact(input: ResearchInput, reader: ResearchModel) {
   if (!isDeepStrictEqual(context, binding(input)) || !input.snapshot.permitted)
     return fail("snapshot_mismatch");
 
-  const proposal = result.data;
+  const { text } = input.snapshot.document;
+  const proposal =
+    result.data.state === "observed"
+      ? { ...result.data, passage: locatePassage(text, result.data.passage) }
+      : result.data;
   if (proposal.eventTime && proposal.eventTime > input.cutoffAt)
     return fail("future_event");
   // This state describes only this document. Account-level absence still
@@ -236,7 +241,7 @@ export async function verifyFact(
     input.snapshot,
     input.cutoffAt,
     input.claimId,
-    check.passage,
+    locatePassage(input.snapshot.document.text, check.passage),
   );
   if (resolved.status !== "resolved") return fail(resolved.code);
   if (
