@@ -1,6 +1,7 @@
 import { parse } from "csv-parse/sync";
 import { z } from "zod";
 import type { Market, Row } from "./contracts";
+import { hostedPreview } from "./preview";
 export const header =
   "company_name,jurisdiction,registration_number,industry_code,status,source_ref,observed_at";
 export function readCSV(text: string, m: Market) {
@@ -79,6 +80,8 @@ export async function search(
   allowed: boolean,
   active = () => true,
 ) {
+  if (hostedPreview())
+    throw Error("Live registry reads are off in this preview");
   const key = process.env.COMPANIES_HOUSE_KEY;
   if (!key || !allowed)
     throw Error("Companies House disconnected or read permission missing");
@@ -157,6 +160,8 @@ const profile = z.object({
 });
 // Returns null when the register has no company with this number.
 export async function lookupCompany(number: string, signal: AbortSignal) {
+  if (hostedPreview())
+    throw Error("Live registry reads are off in this preview");
   const key = process.env.COMPANIES_HOUSE_KEY;
   if (!key) throw Error("Companies House disconnected");
   const res = await fetch(

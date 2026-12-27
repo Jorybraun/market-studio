@@ -114,6 +114,10 @@ STUDIO_TEST_DATA=1 STUDIO_DIRECTORY=.studio/test-data npm start
 
 Open http://127.0.0.1:4180. Companies, contacts and model answers are stand-ins. No provider is called. Use a separate directory from your real workspace.
 
+## Hosted preview
+
+A Grok Build private preview sets `CURSOR_APP_ID`. That instance stays on fictional test data, refuses live source and model calls, and turns MCP off. Graphs live in temporary server storage and can reset when the preview restarts. This is a click-through preview, not the production architecture.
+
 ## Let agents build graphs over MCP
 
 Set `STUDIO_MCP_TOKEN` to a random value of at least 32 characters before starting the app. Then connect a local agent to `http://127.0.0.1:4180/api/mcp` (Streamable HTTP) with the header `Authorization: Bearer <token>`.

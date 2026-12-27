@@ -18,6 +18,7 @@ import { typeSchema } from "./workflow-operations/types";
 import { toJson } from "./workflow-operations/define";
 import { digest } from "./workflow-operations/values";
 import { starterGraphs } from "./workflow-templates";
+import { hostedPreview } from "./preview";
 
 // The app has one source worker. Queue the run there and wait for it to settle.
 async function driveSources(run: number, signal: AbortSignal) {
@@ -35,7 +36,8 @@ async function driveSources(run: number, signal: AbortSignal) {
   }
 }
 
-export const testData = () => process.env.STUDIO_TEST_DATA === "1";
+export const testData = () =>
+  process.env.STUDIO_TEST_DATA === "1" || hostedPreview();
 
 const logBuilderCall: CallLog = ({ version, model, maxCostMicros }) => {
   const { lastInsertRowid } = store()

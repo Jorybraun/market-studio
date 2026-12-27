@@ -25,7 +25,7 @@ import {
   watchCommand,
   watchEmployerCommand,
 } from "../../../lib/ingest/watch";
-import { guarded } from "../guard";
+import { admit } from "../guard";
 import {
   buildWorkflow,
   conversationRequest,
@@ -99,7 +99,8 @@ const request = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("document"), id }),
 ]);
 export async function POST(req: Request) {
-  if (!guarded(req, 1_000_000)) return new Response(null, { status: 403 });
+  const refused = await admit(req, 1_000_000);
+  if (refused) return refused;
   try {
     const parsed = request.safeParse(await req.json());
     if (!parsed.success) throw Error(parsed.error.issues[0].message);

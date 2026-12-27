@@ -10,6 +10,8 @@ const refuse = (status: number, error: string) =>
   Response.json({ error }, { status });
 
 export async function POST(req: Request) {
+  if (process.env.CURSOR_APP_ID)
+    return refuse(503, "MCP is off in this preview.");
   const token = process.env.STUDIO_MCP_TOKEN ?? "";
   if (token.length < 32)
     return refuse(503, "Set STUDIO_MCP_TOKEN to at least 32 characters.");

@@ -19,6 +19,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 it("keeps the default workspace loopback-only", () => {
   vi.stubEnv("STUDIO_PRIVATE_ORIGIN_FILE", undefined);
+  vi.stubEnv("CURSOR_APP_ID", undefined);
   expect(guarded(request("localhost:4180", "http://localhost:4180"), 8)).toBe(
     true,
   );
@@ -28,6 +29,20 @@ it("keeps the default workspace loopback-only", () => {
   expect(guarded(request("studio.example", "https://studio.example"), 8)).toBe(
     false,
   );
+});
+
+it("lets a hosted preview accept same-origin writes without matching Host", () => {
+  vi.stubEnv("CURSOR_APP_ID", "app_preview");
+  const hosted = request("provider.internal", "https://studio.example");
+  hosted.headers.set("sec-fetch-site", "same-origin");
+  expect(guarded(hosted, 8)).toBe(true);
+  hosted.headers.set("sec-fetch-site", "cross-site");
+  expect(guarded(hosted, 8)).toBe(false);
+  const noSite = request("provider.internal", "https://studio.example");
+  expect(guarded(noSite, 8)).toBe(true);
+  const missing = request("provider.internal", "https://studio.example");
+  missing.headers.delete("origin");
+  expect(guarded(missing, 8)).toBe(false);
 });
 
 it("requires an explicit HTTPS origin, isolated storage and bounded requests behind a private gateway", () => {

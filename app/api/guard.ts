@@ -1,6 +1,19 @@
 import { readFileSync } from "node:fs";
+import { requireIdentity } from "../../cursor/identity";
+import { hostedPreview } from "../../lib/preview";
+
+function hostedOrigin(req: Request) {
+  // The published host rewrites Host, so compare fetch metadata and Origin
+  // instead of matching Origin to the upstream Host header.
+  const site = req.headers.get("sec-fetch-site");
+  if (site === "same-origin" || site === "none") return true;
+  if (site) return false;
+  const origin = req.headers.get("origin");
+  return Boolean(origin && origin !== "null");
+}
 
 function sameOrigin(req: Request) {
+  if (hostedPreview()) return hostedOrigin(req);
   const host = req.headers.get("host") ?? "";
   const origin = req.headers.get("origin");
   const loopback = /^(127\.0\.0\.1|localhost):\d+$/.test(host);
@@ -39,4 +52,12 @@ export function guarded(req: Request, limit: number) {
     Number(length) <= limit &&
     sameOrigin(req)
   );
+}
+
+export async function admit(req: Request, limit: number) {
+  if (!guarded(req, limit))
+    return Response.json({ error: "Request refused." }, { status: 403 });
+  if (!hostedPreview()) return;
+  const identity = await requireIdentity(req);
+  if (identity instanceof Response) return identity;
 }

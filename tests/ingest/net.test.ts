@@ -62,6 +62,14 @@ function options(overrides: Partial<Options> = {}): Options {
   };
 }
 
+it("refuses live reads in a hosted preview", async () => {
+  vi.stubEnv("STUDIO_FIXTURE_ORIGIN", undefined);
+  vi.stubEnv("CURSOR_APP_ID", "app_preview");
+  await expect(read("https://example.com/", options())).rejects.toThrow(
+    "Live reads are off in this preview",
+  );
+});
+
 it("ingest_rejects_private_and_rebound_addresses", async () => {
   vi.stubEnv("STUDIO_FIXTURE_ORIGIN", undefined);
   for (const ip of [
