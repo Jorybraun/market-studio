@@ -295,7 +295,11 @@ it("surfaces a lost model call instead of recording an abstention", async () => 
   ).rejects.toThrow("Lost reply");
 });
 
-function decisionAgent(json: string) {
+type Answer = {
+  choice: string | null;
+  probabilities: Record<string, number> | null;
+};
+function decisionAgent(answer: Answer) {
   const version = {
     agent: "jev",
     model: "fixture",
@@ -303,48 +307,73 @@ function decisionAgent(json: string) {
     instructionsHash: sha256(JSON.stringify(decisionInstructions)),
     tools: [] as [],
     maxInputBytes: 16000,
-    maxOutputTokens: 300,
     maxCostMicros: 500,
     timeoutMs: 1000,
   };
   const model: DecisionModel = {
     version,
-    complete: vi.fn(async () => ({ json, costMicros: 100, receipt: "r1" })),
+    complete: vi.fn(async () => ({
+      ...answer,
+      costMicros: 100,
+      receipt: "r1",
+    })),
   };
   return { model, hash: decisionVersionHash(version) };
 }
 
-it("lets a bounded agent choose only configured routes with evidence", async () => {
-  const ask = async (answer: object | string) => {
-    const { model, hash } = decisionAgent(
-      typeof answer === "string" ? answer : JSON.stringify(answer),
-    );
+it("routes a bounded agent's choice only above the configured probability", async () => {
+  const ask = async (answer: Answer, config = {}) => {
+    const { model, hash } = decisionAgent(answer);
     const { studio, company } = await saved({
       decisionModels: new Map([[hash, model]]),
     });
-    return studio.emit("decide-company", { company }, { versionHash: hash });
+    const result = await studio.emit(
+      "decide-company",
+      { company },
+      { versionHash: hash, ...config },
+    );
+    return { ...result, model };
   };
-  const good = await ask({
+  const fits = (p: number): Answer => ({
     choice: "fits",
-    reason: "Active adviser",
-    evidence: ["company"],
+    probabilities: { fits: p, doesNotFit: 0, unknown: 1 - p },
   });
+  const good = await ask(fits(0.8));
   expect(good).toMatchObject({
     port: "fits",
-    value: { decisions: { fit: { choice: "fits", evidence: ["company"] } } },
+    value: {
+      decisions: {
+        fit: {
+          choice: "fits",
+          reason: "Probability 0.8 for fits; 0.8 required",
+          evidence: [],
+        },
+      },
+    },
   });
-  for (const bad of [
-    { choice: null, reason: "Conflicting", evidence: [] },
-    { choice: "sendEmail", reason: "No", evidence: ["company"] },
-    { choice: "fits", reason: "No citation", evidence: [] },
-    { choice: "fits", reason: "Invented", evidence: ["made-up"] },
-    "not json",
-  ])
-    expect((await ask(bad)).port).toBe("unknown");
+  expect(good.model.complete).toHaveBeenCalledWith(
+    expect.objectContaining({
+      options: expect.objectContaining({ unknown: expect.any(String) }),
+    }),
+  );
+  expect((await ask(fits(0.79))).port).toBe("unknown");
+  expect((await ask(fits(0.8), { minProbability: 0.9 })).port).toBe("unknown");
+  const invalid: Answer[] = [
+    { choice: null, probabilities: null },
+    { choice: "fits", probabilities: null },
+    { choice: "sendEmail", probabilities: { sendEmail: 1 } },
+    {
+      choice: "toString",
+      probabilities: Object.fromEntries([["toString", 1]]),
+    },
+    { choice: "unknown", probabilities: { unknown: 0.95 } },
+    { choice: "fits", probabilities: { fits: 7 } },
+  ];
+  for (const bad of invalid) expect((await ask(bad)).port).toBe("unknown");
 });
 
 it("refuses an agent that is missing or not the pinned version", async () => {
-  const { model, hash } = decisionAgent("{}");
+  const { model, hash } = decisionAgent({ choice: null, probabilities: null });
   const { studio, company } = await saved({
     decisionModels: new Map([
       [hash, { ...model, version: { ...model.version, revision: 2 } }],
