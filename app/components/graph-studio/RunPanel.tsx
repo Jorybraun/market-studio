@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { GraphDefinition } from "../../../lib/workflow/contract";
-import { bodyOf, operationOf, type SavedGraph, type Workspace } from "./model";
+import { bodyOf, grantsFor, type SavedGraph, type Workspace } from "./model";
 
 function access(
   definition: GraphDefinition,
@@ -9,7 +9,7 @@ function access(
   found = new Set<string>(),
 ) {
   for (const node of definition.nodes) {
-    for (const g of operationOf(node, workspace)?.grants ?? []) found.add(g);
+    for (const g of grantsFor(node, workspace)) found.add(g);
     const body = bodyOf(node, workspace);
     if (body) access(body, workspace, found);
   }

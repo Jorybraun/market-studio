@@ -3,7 +3,8 @@ import type { Ingest } from "./ingest/store";
 import { agentVersion, type ResearchModel } from "./research";
 import type { Store } from "./store";
 import type { GraphDefinition } from "./workflow";
-import type { OperationDependencies } from "./workflow-operations";
+import type { AgentModel, OperationDependencies } from "./workflow-operations";
+import type { Documents } from "./workflow-operations/values";
 import { researchModelKey } from "./workflow-operations/dependencies";
 import { researchModelRefs } from "./workflow-operations/models";
 
@@ -62,6 +63,58 @@ function researchModel(
       JSON.stringify(answer(JSON.parse(input).document.text)),
   };
 }
+
+// Searches when it may, then quotes the first line of each document it has.
+const testAgent: AgentModel = {
+  version: {
+    model: researchModelRefs.reader,
+    revision: 1,
+    maxInputBytes: 200_000,
+    maxOutputTokens: 4000,
+    timeoutMs: 1000,
+    price: { input: 0, output: 0 },
+  },
+  worstCost: () => 0,
+  complete: async ({ input }) => {
+    const { inputs, history, outputs, tools } = JSON.parse(input);
+    const given = [
+      ...Object.values(inputs),
+      ...history,
+    ] as Partial<Documents>[];
+    const documents = given.flatMap((item) => item.documents ?? []);
+    const [output] = outputs;
+    const answer = () => {
+      const records = documents.map(({ text, ...source }) => {
+        const quote = text.split("\n")[0];
+        return {
+          key: source.url ?? quote,
+          value: Object.fromEntries(
+            output.fields
+              .filter((f: { kind: string }) => f.kind === "text")
+              .slice(0, 1)
+              .map((f: { name: string }) => [
+                f.name,
+                { value: quote, evidence: [{ ...source, quote }] },
+              ]),
+          ),
+        };
+      });
+      return {
+        action: "answer",
+        output: output.name,
+        value: output.list ? records : records[0].value,
+      };
+    };
+    const search = "search-companies-house";
+    const next =
+      !history.length && tools.some((t: { name: string }) => t.name === search)
+        ? { action: "tool", tool: search, args: { industry: "70229" } }
+        : documents.length
+          ? answer()
+          : { action: "unanswered", reason: "No documents to quote" };
+    return { text: JSON.stringify(next), costMicros: 0, receipt: "test-data" };
+  },
+};
 
 const contacts = companies.map((c) => ({
   accountId: "GB:" + c.number,
@@ -183,6 +236,7 @@ export function testDependencies(
         })),
       ],
     ]),
+    agentModels: new Map([[testAgent.version.model, testAgent]]),
     // Stands in for Jev. It takes the first route when a verified fact mentions
     // acquisitions and the second when a fact says something else.
     decisionModels: new Map([

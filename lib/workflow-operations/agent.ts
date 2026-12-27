@@ -12,7 +12,7 @@ import {
 } from "./function";
 import { Grounding } from "./grounding";
 import { researchModelRefs } from "./models";
-import { installedTools, invalidArgs, toolIds, useTool } from "./tools";
+import { installedTools, invalidArgs, toolIds, readWith } from "./tools";
 import { findData, typeSchema } from "./types";
 import { digest, type PortType } from "./values";
 
@@ -269,7 +269,7 @@ export function configurableAgents(dependencies: OperationDependencies) {
                 problem("That site is not allowed");
               else {
                 const result = toJson(
-                  await useTool(context, "tool:" + step, tool, args.data),
+                  await readWith(context, "tool:" + step, tool, args.data),
                 );
                 known.add(result);
                 history.push(result);

@@ -163,8 +163,8 @@ test("a person can create and keep an unfinished custom graph", async ({
     );
   await page.getByRole("button", { name: "Add step" }).click();
   const menu = page.getByRole("region", { name: "Add a step" });
-  await menu.getByLabel("Search steps").fill("Agent");
-  await menu.getByRole("button", { name: /^Agent/ }).click();
+  await menu.getByLabel("Search steps").fill("Company decision");
+  await menu.getByRole("button", { name: /^Company decision/ }).click();
   await expect(page.getByLabel("Prompt")).toHaveValue(
     /Decide only from the verified facts/,
   );
@@ -311,4 +311,57 @@ test("a person defines data, and an agent runs their function on it", async ({
   const result = page.getByRole("region", { name: "Data: result" });
   await expect(result).toContainText("Alder is hiring");
   await expect(result.getByRole("link")).toHaveAttribute("href", evidence.url);
+});
+
+test("a person builds an agent with a tool, and it answers with quotes", async ({
+  page,
+  baseURL,
+}) => {
+  const call = await agent(baseURL);
+  await call("save_data", {
+    baseRevision: 0,
+    definition: {
+      id: "firm",
+      name: "Firm",
+      fields: [{ name: "title", kind: "text" }],
+    },
+  });
+  await open(page, "market-plan");
+  await page.getByRole("button", { name: "New graph" }).click();
+  await expect(
+    page.getByLabel("Graph", { exact: true }).locator("option:checked"),
+  ).toHaveText("New graph");
+  await page.getByRole("button", { name: "Add step" }).click();
+  await page
+    .getByRole("region", { name: "Add a step" })
+    .getByRole("button", { name: /^Agent Give/ })
+    .click();
+  await page.getByLabel("Prompt").fill("List advisory firms");
+  await page.getByRole("button", { name: "Remove inputs 1" }).click();
+  const outputs = page.getByRole("group", { name: "outputs" });
+  await outputs.getByRole("button", { name: "Add" }).click();
+  await outputs.getByLabel("name").fill("firms");
+  await outputs.getByLabel("type").selectOption({ label: "list of Firm r1" });
+  const contract = page.getByRole("region", { name: "Technical contract" });
+  await expect(contract).toContainText("model.call");
+  await expect(contract).not.toContainText("companies-house.read");
+  await page.getByLabel("search-companies-house").check();
+  await expect(contract).toContainText("companies-house.read");
+  await page.getByRole("button", { name: "Save as reusable agent" }).click();
+  await expect(page.locator(".gs-notice")).toContainText("Your agents");
+
+  const saved = JSON.parse(await call("list_graphs")).find(
+    (g: { name: string }) => g.name === "Agent",
+  );
+  await page.getByRole("button", { name: /^Save r/ }).click();
+  await expect(page.getByLabel("Save state")).toContainText("Saved");
+  await open(page, saved.graph);
+  await run(page);
+  await page.getByRole("tab", { name: "Live trace" }).click();
+  const result = page.getByRole("region", { name: "Data: firms" });
+  await expect(result).toContainText("title: Name: Alder Search");
+  await expect(result.getByRole("link").first()).toHaveAttribute(
+    "href",
+    /register\.example/,
+  );
 });

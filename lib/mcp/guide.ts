@@ -1,4 +1,4 @@
-export const guideVersion = 3;
+export const guideVersion = 4;
 
 // What an agent must know to build a good graph without reading this repository.
 export const guide = `# Market Studio builder guide, version ${guideVersion}
@@ -35,6 +35,14 @@ Market Studio finds companies in a market, researches them with evidence, qualif
 - Ordinary cycles are invalid. Use a loop: its body takes "state" and returns "continue" or "complete".
 - A foreach body takes "item" and returns "result". The node takes "items" and returns "results".
 - Put a review step before anything a person must own. Only a person can answer reviews and approvals, in the app.
+
+## Tools and agents
+
+- A tool step makes one read with an installed connector and returns documents. Use it when you already know what to read.
+- An agent step gives a model a prompt, inputs, allowed tools, outputs in your own data and a spending limit. Use it for research and judgement, and keep fixed logic in a function.
+- Every value an agent states needs an exact quote from an input or a page it read. Otherwise the value is unknown.
+- An agent leaves by unanswered when evidence is missing or it reaches a limit. Connect that output to something a person will see.
+- Limit an agent to the sites it needs. Give it one job.
 
 ## Your own data
 

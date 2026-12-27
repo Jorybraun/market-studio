@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { OperationDependencies } from "../../workflow-operations";
 import type { GraphBuilderModel } from "../graph-builder";
 import { provider } from "../source-planner/workflow";
+import { createAgentModels } from "./agents";
 import { createResearchModels } from "./research";
 import { createJev, jevVersionHash } from "./jev";
 import {
@@ -16,7 +17,7 @@ export type { CallLog } from "./language";
 
 export type WorkflowModels = Pick<
   OperationDependencies,
-  "decisionModels" | "plannerModel" | "researchModels"
+  "agentModels" | "decisionModels" | "plannerModel" | "researchModels"
 > & {
   graphBuilderModel?: GraphBuilderModel;
   // Why a model is absent, for the operator. Never contains a key.
@@ -39,9 +40,10 @@ export function workflowModels(
     const connection = { apiKey: env.AI_GATEWAY_API_KEY, fetch: options.fetch };
     models.decisionModels = new Map([[jevVersionHash, createJev(connection)]]);
     models.researchModels = createResearchModels(connection);
+    models.agentModels = createAgentModels(connection);
   } else
     models.missing.push(
-      "Jev, fact reader and fact checker: set AI_GATEWAY_API_KEY",
+      "Jev, agents, fact reader and fact checker: set AI_GATEWAY_API_KEY",
     );
 
   let endpoint: Endpoint | undefined;
@@ -70,9 +72,14 @@ export function workflowModels(
     connection,
     options.logBuilderCall,
   );
-  if (endpoint.kind === "vercel-ai-gateway")
+  if (endpoint.kind === "vercel-ai-gateway") {
     models.plannerModel = createPlannerModel(connection);
-  else
+    models.agentModels = createAgentModels({
+      apiKey: endpoint.apiKey,
+      fetch: options.fetch,
+      configured: { model: endpoint.model, price: price.data },
+    });
+  } else
     models.missing.push(
       "Source planner: this provider does not report the cost it requires",
     );

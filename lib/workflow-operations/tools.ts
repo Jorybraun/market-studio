@@ -106,7 +106,7 @@ export const installedTools = (dependencies: OperationDependencies): Tool[] => [
 export const toolIds = ["read-page", "search-companies-house"] as const;
 
 /** Makes one journaled read. An unreadable source is a result, not a failure. */
-export async function useTool(
+export async function readWith(
   context: OperationContext,
   key: string,
   tool: Tool,
@@ -238,7 +238,7 @@ export function toolOperations(dependencies: OperationDependencies) {
           const args = tool.args.safeParse(Object.fromEntries(settings));
           if (!args.success)
             throw Error(`${tool.title}: ${invalidArgs(args.error)}`);
-          const value = await useTool(context, "read", tool, args.data);
+          const value = await readWith(context, "read", tool, args.data);
           return {
             port: value.documents.length
               ? ("found" as const)

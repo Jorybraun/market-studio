@@ -72,6 +72,7 @@ async function create() {
         decisionModels: models.decisionModels,
         plannerModel: models.plannerModel,
         researchModels: models.researchModels,
+        agentModels: models.agentModels,
       };
   const catalog = createOperationCatalog(dependencies);
   const workflow = new Workflow({
@@ -86,6 +87,12 @@ async function create() {
     dependencies: {
       data: testData() ? "test" : "live",
       ...(dependencies.decisionModels && { jev: jevVersionHash }),
+      ...Object.fromEntries(
+        Array.from(dependencies.agentModels ?? [], ([model, { version }]) => [
+          "agent:" + model,
+          digest(toJson(version)),
+        ]),
+      ),
       ...Object.fromEntries(
         Array.from(dependencies.researchModels ?? [], ([key, { version }]) => [
           "research:" + key,
