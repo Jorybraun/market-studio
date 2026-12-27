@@ -2242,6 +2242,18 @@ function passageGroup(firm: Firm) {
   return firm.against.length ? "contrary" : "unknown";
 }
 
+function readQueueFilters(key: string) {
+  try {
+    const [review, passage] = (sessionStorage.getItem(key) ?? "").split(":");
+    return {
+      review: review === "pending" || review === "saved" ? review : "",
+      passage: Object.hasOwn(passageLabels, passage) ? passage : "",
+    };
+  } catch {
+    return { review: "", passage: "" };
+  }
+}
+
 function SavedEvidence({
   tab,
   setTab,
@@ -2263,27 +2275,44 @@ function SavedEvidence({
   const [baseline, setBaseline] = useState(limit > 1 ? 1 : 0);
   const [variant, setVariant] = useState(Math.min(2, limit));
   const [onlyChanges, setOnlyChanges] = useState(false);
-  const [reviewFilter, setReviewFilter] = useState("");
-  const [passageFilter, setPassageFilter] = useState("");
+  const queueKey = `studio:queue:${runId}:${epoch}`;
+  const [filters, setFilters] = useState(() => readQueueFilters(queueKey));
+  const { review: reviewFilter, passage: passageFilter } = filters;
+  function filterQueue(review: string, passage: string) {
+    setFilters({ review, passage });
+    try {
+      if (review || passage)
+        sessionStorage.setItem(queueKey, `${review}:${passage}`);
+      else sessionStorage.removeItem(queueKey);
+    } catch {
+      // Filters still work in memory when browser storage is blocked.
+    }
+  }
   const [selected, setSelected] = useState<DocumentRow>();
   const [reviewed, setReviewed] = useState<Set<string> | null>();
   const comparing = tab === "Compare rules";
   const comparison = comparing
     ? compareSiteRules(data.firms, clues, baseline, variant)
     : undefined;
+  const group = passageFilter
+    ? data.firms.filter((firm) => passageGroup(firm) === passageFilter)
+    : data.firms;
+  const waiting = reviewFilter && reviewed === undefined;
   const rows = comparison
     ? comparison.rows.filter(
         ({ result }) => !onlyChanges || result.before !== result.after,
       )
-    : data.firms
+    : group
         .filter(
           (firm) =>
-            (!passageFilter || passageGroup(firm) === passageFilter) &&
-            (!reviewFilter ||
-              !reviewed ||
-              reviewed.has(firm.site) === (reviewFilter === "saved")),
+            !reviewFilter ||
+            reviewed === null ||
+            reviewed?.has(firm.site) === (reviewFilter === "saved"),
         )
         .map((firm) => ({ firm, result: undefined }));
+  const groupDone =
+    reviewed && reviewFilter === "pending" && group.length > 0 && !rows.length;
+  const remaining = reviewed ? data.firms.length - reviewed.size : 0;
   useEffect(() => {
     if (!data.firms.length) return;
     let cancelled = false;
@@ -2347,9 +2376,9 @@ function SavedEvidence({
             <label>
               Review status
               <select
-                value={reviewFilter}
+                value={reviewed === null ? "" : reviewFilter}
                 disabled={!reviewed}
-                onChange={(e) => setReviewFilter(e.target.value)}
+                onChange={(e) => filterQueue(e.target.value, passageFilter)}
               >
                 <option value="">All sites</option>
                 <option value="pending">Not reviewed</option>
@@ -2360,7 +2389,7 @@ function SavedEvidence({
               Matched passages
               <select
                 value={passageFilter}
-                onChange={(e) => setPassageFilter(e.target.value)}
+                onChange={(e) => filterQueue(reviewFilter, e.target.value)}
               >
                 <option value="">All evidence</option>
                 {Object.entries(passageLabels).map(([key, label]) => (
@@ -2372,23 +2401,30 @@ function SavedEvidence({
             </label>
           </div>
           <small>
+            {reviewed === null && reviewFilter && "Review filter paused. "}
             {reviewed === null && "Reload to retry. "}
             {passageFilter === "unknown"
               ? "No clues matched the saved pages. The workflow is still unknown."
               : "Passage matches don’t confirm company identity or how a team works."}
           </small>
           <div className="line wrap" role="status">
-            {(reviewFilter || passageFilter) && (
+            {!waiting && (reviewFilter || passageFilter) && (
               <>
                 {rows.length
                   ? `Showing ${rows.length} of ${data.firms.length} sites`
-                  : "No sites match these filters."}
+                  : groupDone
+                    ? remaining
+                      ? "All sites in this group reviewed."
+                      : "All sites reviewed."
+                    : "No sites match these filters."}
+                {groupDone && remaining > 0 && (
+                  <button onClick={() => filterQueue("pending", "")}>
+                    Show {remaining} unreviewed
+                  </button>
+                )}
                 <button
                   className="quiet push"
-                  onClick={() => {
-                    setReviewFilter("");
-                    setPassageFilter("");
-                  }}
+                  onClick={() => filterQueue("", "")}
                 >
                   Clear filters
                 </button>
