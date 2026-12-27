@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Store } from "../store";
-import { binding } from "./capture";
-import { coverageAt } from "./coverage";
+import { binding, captureDocuments } from "./capture";
+import { captureCoverage, coverageAt } from "./coverage";
 import { observationsAt } from "./review";
 import { append, read, retry, retryRequest } from "./history";
 import { label, localId, project, utc, type Account } from "./identity";
@@ -90,15 +90,13 @@ function manifest(
   request: FreezeRequest,
   id: string,
   frozenAt: string,
+  market: RegistryMarket,
 ) {
-  const { marketId, revision, cutoffAt, runIds } = request;
+  const { cutoffAt, runIds } = request;
   if (cutoffAt > frozenAt) throw Error("Future cutoff");
-  const market = read<RegistryMarket>(store, marketKey(marketId, revision));
-  if (!market || market.at > cutoffAt)
-    throw Error("Market revision unavailable at cutoff");
   const coverage = runIds.flatMap((run) => {
     const { version, config, created } = binding(store, run);
-    if (version !== market.value.version || created > cutoffAt)
+    if (version !== market.version || created > cutoffAt)
       throw Error("Run outside market revision or cutoff");
     return coverageAt(store, run, version, config, cutoffAt);
   });
@@ -108,15 +106,13 @@ function manifest(
   if (new Set(observations.map((o) => o.citation?.origin)).size > 1)
     throw Error("Cannot combine fixture and live observations");
   const result = project(observations);
-  const assessed = result.accounts.map((account) =>
-    evaluate(account, market.value),
-  );
+  const assessed = result.accounts.map((account) => evaluate(account, market));
   const members = assessed.filter((a) => a.disposition === "eligible");
   return {
     id,
     request,
     frozenAt,
-    market: market.value,
+    market,
     coverage,
     members,
     memberCount: members.length,
@@ -126,6 +122,36 @@ function manifest(
   };
 }
 export type Cohort = ReturnType<typeof manifest>;
+
+// The saved workflow defines the scope. There is no second eligibility
+// filter: every exact account was observed, not necessarily an ICP match.
+// Capture and append the resulting list in the caller's single transaction.
+export function observedManifest(
+  store: Store,
+  run: number,
+  requestKey: string,
+  at: string,
+) {
+  const { version, config } = binding(store, run);
+  captureDocuments(store, run, version, config, at);
+  captureCoverage(store, run, at);
+  const market = {
+    id: "observed-workflow:" + version,
+    version,
+    revision: config.revision,
+    include: [],
+    exclude: [],
+  };
+  const request = requestSchema.parse({
+    requestKey,
+    operator: "Local operator",
+    marketId: market.id,
+    revision: market.revision,
+    cutoffAt: at,
+    runIds: [run],
+  });
+  return manifest(store, request, "cohort:" + requestKey, at, market);
+}
 
 export function readCohort(store: Store, id: string) {
   const snapshot = id.startsWith("cohort:") && read<Cohort>(store, id);
@@ -142,7 +168,13 @@ export function freezeCohort(store: Store, input: FreezeRequest) {
     const prior = retryRequest<Cohort>(store, id, request);
     if (prior) return prior.value;
     const at = new Date().toISOString();
-    const value = manifest(store, request, id, at);
+    const market = read<RegistryMarket>(
+      store,
+      marketKey(request.marketId, request.revision),
+    );
+    if (!market || market.at > request.cutoffAt)
+      throw Error("Market revision unavailable at cutoff");
+    const value = manifest(store, request, id, at, market.value);
     append(store, "cohort", { id, at, value }, null, null);
     return value;
   });

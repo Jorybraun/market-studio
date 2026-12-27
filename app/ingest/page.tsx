@@ -48,7 +48,7 @@ import {
   postingTarget,
   RunEmployers,
 } from "../components/research/RunEmployers";
-import type { EmployerResult } from "../../lib/ingest/employers";
+import type { EmployerResult, ReplayResult } from "../../lib/ingest/employers";
 import { api, download } from "../client";
 import { summarizeCoverage } from "../../lib/ingest/market";
 import { MarketCoverage } from "../components/research/MarketCoverage";
@@ -932,6 +932,7 @@ export default function DataIngestion() {
             key={run.id}
             run={run}
             version={saved}
+            versions={index.versions}
             offsets={offsets}
             setOffsets={setOffsets}
             retryable={retryable.map((b) => b.source)}
@@ -1893,10 +1894,12 @@ function RunReport({
   setOffsets,
   run,
   version,
+  versions,
   retryable,
 }: {
   run: IngestRun;
   version: IngestVersion;
+  versions: IngestVersion[];
   retryable: string[];
   offsets: React.ComponentProps<typeof WorkflowGraph>["offsets"];
   setOffsets: React.ComponentProps<typeof WorkflowGraph>["setOffsets"];
@@ -2183,6 +2186,9 @@ function RunReport({
                   config={config}
                   market={market}
                   coverage={coverage}
+                  open={(id) =>
+                    setReceipt(data?.documents.find((d) => d.id === id))
+                  }
                 />
               )}
               {!showAudit &&
@@ -2338,6 +2344,23 @@ function RunReport({
                     version={version}
                     open={(id) =>
                       setReceipt(data.documents.find((d) => d.id === id))
+                    }
+                    markets={versions.filter(
+                      (v) =>
+                        v.id !== version.id &&
+                        v.name === version.name &&
+                        v.config.brief.thesis,
+                    )}
+                    replay={(compareVersion) =>
+                      call<{
+                        employers: EmployerResult[];
+                        comparison: { employers: ReplayResult[] };
+                      }>("evidence", { run: run.id, compareVersion }).then(
+                        (r) => ({
+                          employers: r.employers,
+                          replayed: r.comparison.employers,
+                        }),
+                      )
                     }
                   />
                 )}
