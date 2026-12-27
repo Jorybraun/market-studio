@@ -88,6 +88,15 @@ it("screens the same posting against saved segment, ICP and exclusions", () => {
     screen(code, { description: "Ship production code for a customer." })
       .decision,
   ).toBe("investigate");
+  expect(
+    screen(
+      { icp: "Employers requiring integration with customer systems" },
+      {
+        description:
+          "Own integration with customer systems. Ship to production.",
+      },
+    ).decision,
+  ).toBe("investigate");
   const repeated = {
     description:
       "Maintain production services and ship production code. Integrate customer systems.",

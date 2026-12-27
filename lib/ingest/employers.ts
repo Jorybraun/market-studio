@@ -72,17 +72,17 @@ function icpGap(icp: string, description: string) {
   // repeated words and let separately stated duties match different passages.
   const duties = unquoted(icp)
     .split(/\band\b|[,;.!?]/i)
-    .map((clause) =>
-      tokens(clause)
-        .split(" ")
-        .filter(
-          (word) =>
-            !generic.has(stem(word)) &&
-            !word.match(city) &&
-            !/^(?:a|an|the|for|with|to|who|that)$/.test(word),
-        )
-        .join(" "),
-    )
+    .map((clause) => {
+      const words = tokens(clause).split(" ");
+      const meaningful = (word: string) =>
+        !generic.has(stem(word)) &&
+        !word.match(city) &&
+        !/^(?:a|an|the|in|for|with|to|who|that)$/.test(word);
+      const start = words.findIndex(meaningful);
+      return start < 0
+        ? ""
+        : words.slice(start, words.findLastIndex(meaningful) + 1).join(" ");
+    })
     .filter(Boolean);
   const phrases = [...quoted(icp), ...duties];
   if (!phrases.length) return "No specific posting terms in the saved ICP";
