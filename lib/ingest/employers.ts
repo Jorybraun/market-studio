@@ -31,7 +31,7 @@ export type EmployerResult = Omit<
   excerpt: string;
 };
 
-type ReplayResult = Omit<EmployerResult, "mode"> & {
+export type ReplayResult = Omit<EmployerResult, "mode"> & {
   mode: "replay";
   evaluatedVersion: number;
 };

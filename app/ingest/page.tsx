@@ -45,7 +45,7 @@ import EmployerBoards, {
   clearBoardSelection,
 } from "../components/research/EmployerBoards";
 import { RunEmployers } from "../components/research/RunEmployers";
-import type { EmployerResult } from "../../lib/ingest/employers";
+import type { EmployerResult, ReplayResult } from "../../lib/ingest/employers";
 import { api, download } from "../client";
 import { summarizeCoverage } from "../../lib/ingest/market";
 import {
@@ -914,6 +914,7 @@ export default function DataIngestion() {
             key={run.id}
             run={run}
             version={saved}
+            versions={index.versions}
             config={config}
             offsets={offsets}
             setOffsets={setOffsets}
@@ -1876,11 +1877,13 @@ function RunReport({
   setOffsets,
   run,
   version,
+  versions,
   config,
   retryable,
 }: {
   run: IngestRun;
   version?: IngestVersion;
+  versions: IngestVersion[];
   config: Plan;
   retryable: string[];
   offsets: React.ComponentProps<typeof WorkflowGraph>["offsets"];
@@ -2286,6 +2289,18 @@ function RunReport({
                     version={version}
                     open={(id) =>
                       setReceipt(data.documents.find((d) => d.id === id))
+                    }
+                    markets={versions.filter(
+                      (v) =>
+                        v.id !== version.id &&
+                        v.name === version.name &&
+                        v.config.brief.thesis,
+                    )}
+                    replay={(compareVersion) =>
+                      call<{ comparison: { employers: ReplayResult[] } }>(
+                        "evidence",
+                        { run: run.id, compareVersion },
+                      ).then((r) => r.comparison.employers)
                     }
                   />
                 )}
