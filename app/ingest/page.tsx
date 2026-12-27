@@ -39,6 +39,7 @@ import { WorkflowGraph } from "../components/research/WorkflowGraph";
 import { SignalWatch } from "../components/research/SignalWatch";
 import { api, download } from "../client";
 import { summarizeCoverage } from "../../lib/ingest/market";
+import { MarketCoverage } from "../components/research/MarketCoverage";
 import {
   activeStages,
   addGtmStage,
@@ -2023,6 +2024,14 @@ function RunReport({
                 run.documents === 0 && (
                   <p>No documents observed within these queries and limits.</p>
                 )
+              )}
+              {data && (showResults || !canToggle) && (
+                <MarketCoverage
+                  run={run}
+                  config={config}
+                  data={data}
+                  coverage={coverage}
+                />
               )}
               {!showAudit &&
                 branches.some(
