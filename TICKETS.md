@@ -85,8 +85,9 @@ The saved graph revision is the executable market plan. The server compiles and 
 | G5    | Data and Function building blocks                | foundation  | `lib/workflow/**`, `lib/workflow-operations/**`, `lib/workflow-*.ts`, `lib/mcp/**`, `lib/agents/graph-builder/**`, `app/components/graph-studio/**`, matching tests | A person or an agent over MCP defines a versioned data type. A function takes and returns it, alone or as a list, inside a foreach. Unknown stays unknown, code cannot invent evidence, and replay makes no calls.                                                 |
 | G6    | Tool cards and configurable Agents               | agent       | Same as G5, plus `lib/agents/**`                                                                                                                                    | An agent has a chosen model, allowed tools, typed outputs and a spending limit. Each call is journaled, and evidence must come from a tool result or an input.                                                                                                     |
 | G7    | Event card                                       | foundation  | Same as G5                                                                                                                                                          | A run starts from a typed event whose data the graph can use, from the canvas or over MCP.                                                                                                                                                                         |
+| H1    | Production hosting and sandbox architecture      | architecture | `docs/adr/**`, additive `TICKETS.md`                                                                                                                               | An accepted ADR chooses durable hosting, workers, checkpoint storage, the Function sandbox, object storage, tenant isolation and secrets. No deployment and no cloud resources. Market Studio still never sends email or stores email credentials.                 |
 
-G1 is the bottom of the stack. G2 and the G3 prototype may proceed against the G1 interface. G4 follows the operation catalog. G5 and G6 integrate landed heads. G7 is last. The first release still stops at the reviewed research packet.
+G1 is the bottom of the stack. G2 and the G3 prototype may proceed against the G1 interface. G4 follows the operation catalog. G5 and G6 integrate landed heads. G7 is last. H1 is a decision record after the graph runtime exists; it does not deploy. The first release still stops at the reviewed research packet.
 
 ## Core records
 
@@ -477,6 +478,47 @@ The screen shows:
 - no mocked provider result counted
 - no paid call without the operator-approved source and run budget
 - no claim that a fact or packet predicts a sale
+
+## Ticket 6 · Production hosting and sandbox architecture
+
+**Outcome:** Record the production hosting and sandbox decision for the graph-native studio. The local loopback process, SQLite workspace and QuickJS WASM prototype stay as they are.
+
+**Depends:** Graph-native Data, Function, Tool, Agent and Event slices.
+
+**Owner:** architecture.
+
+**Write paths:**
+
+- `docs/adr/**`
+- additive hosting section in `TICKETS.md`
+
+**Implements:**
+
+- ADR `docs/adr/0001-production-hosting-and-sandbox.md`
+- durable hosting for the app and MCP server
+- LangGraph workers and checkpoint storage
+- the generated-code sandbox that replaces QuickJS WASM in a hosted process
+- object storage for crawled documents and evidence
+- tenant isolation
+- secret management, including model-gateway keys per tenant
+- cost at small scale, operational burden for a solo founder, migration from the local setup, risks, and rejected options with vendor links
+
+**Hard constraints:**
+
+- Market Studio never sends email and never stores email credentials. Outside agents claim approved drafts over MCP.
+- This ticket creates no cloud resources and deploys nothing.
+- Application code keeps identity, permissions, storage, routing, budgets and promotion.
+
+**Acceptance:**
+
+- The ADR is accepted and linked from `docs/adr/README.md`.
+- Each required topic has a decision, a small-scale cost note, an operational note, a migration step and named risks.
+- Rejected options include the reason and a vendor or project link.
+- `TICKETS.md` lists the write paths and the no-deploy stop condition.
+
+**Stop condition:** stop after the ADR and this ticket text. Do not implement hosting, create accounts, or change the local runtime.
+
+---
 
 ## Dispatch and stack
 
