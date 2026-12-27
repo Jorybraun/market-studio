@@ -363,15 +363,21 @@ function publicCatalog(goal: string): CatalogEntry[] {
 }
 
 export function validateWorkflow(data: Plan) {
-  if (!data.brief.planner) return;
-  if (privateData.test(JSON.stringify(data)))
+  const planned = data.brief.planner
+    ? data.sources
+    : data.sources.filter((s) => s.kind === "search" && s.agent);
+  if (!planned.length) return;
+  if (privateData.test(JSON.stringify({ ...data, sources: planned })))
     throw Error(
       "Use public company activities rather than personal or contact data.",
     );
-  if (!data.brief.reviewQuestion || !data.brief.against.length)
+  if (
+    data.brief.planner &&
+    (!data.brief.reviewQuestion || !data.brief.against.length)
+  )
     throw Error("Include contrary evidence and a packet review question.");
   let requests = 0;
-  for (const source of data.sources) {
+  for (const source of planned) {
     if (source.kind === "website") source.seeds.forEach(checkSite);
     else if (source.kind === "search" && !source.account) {
       if (
@@ -613,7 +619,8 @@ const conversationPrompt = [
   "For an existing thesis use action thesis with target equal to one thesis field name and values containing its new text. Update affected queries and evidence tests together for a changed segment. Preserve unrelated human edits. The buyer and signal cards can also be opened on a canvas with a thesis.",
   "Only for a new research request on a fresh canvas return a draft with a standalone goal incorporating prior answers. Keep URLs out of the draft; for URLs supplied in the latest request use add website and websites actions. Choose a buyer page type for source, primary query, two to four short supporting clues, one distinct competing alternative for against, counterQuery and a falsifiable check. Keep the seller out of queries.",
   "Otherwise draft MUST be null. Edit only what the user requests, using actions in order. target is a card ID. add takes search, website, source-planner, identity, enrichment, qualification or outcome. New sources use first free ID search1, website1 etc. remove takes an existing source or specialist. open takes any existing card, market, criteria, packet, review or test. Use [] for those actions.",
-  "objective sets one specialist objective. queries replaces all queries on a search ID (include a counterexample); websites appends to a website ID. Send only new URLs literally supplied in the latest message. Existing addresses are retained automatically. clues and against replace respective lists on criteria. question, geography (GB or any), name and reviewQuestion take one string each. For edits preserve unrelated values. Use open last to inspect the result when asked.",
+  "For a dynamic search agent use searchAgent, target new or an existing search agent ID, values [name (max 80), objective keywords (include market and geography), supporting terms, contrary terms]. Each search field is 3-99 characters without URLs. Objective is prepended to each of the two distinct terms. This is keyless search, never autonomous, scheduled or approved. Do not also add a search or send queries for this agent.",
+  "objective sets one specialist objective or changes just the objective keywords of a search agent. queries replaces all queries on a plain search ID (include a counterexample); websites appends to a website ID. Send only new URLs literally supplied in the latest message. Existing addresses are retained automatically. clues and against replace respective lists on criteria. question, geography (GB or any), name and reviewQuestion take one string each. For edits preserve unrelated values. Use open last to inspect the result when asked.",
   "No source calls, grants, runs, contact data, spending or outreach. Never claim to have executed a run or verified a hypothesis. Explain the specific change concisely in plain text.",
 ].join("\n");
 
