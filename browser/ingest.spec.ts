@@ -1250,6 +1250,32 @@ test("a simulated model drafts from one prompt, revises the buyer and preserves 
   await expect(owner).toHaveValue(before);
   await expect(icp).toHaveValue("Fictional advisory partnerships");
   expect(operations).toEqual(["index", "converse", "converse"]);
+  await page.route("**/api/ingest", (route) => {
+    const req = route.request().postDataJSON();
+    operations.push(req.op);
+    if (req.op === "converse")
+      return route.fulfill({
+        json: { reply: "Paste your public website address.", actions: [] },
+      });
+    return route.fulfill({
+      json: { site: req.approvedPage, description: "We build target lists." },
+    });
+  });
+  const chat = page.locator("#goal");
+  await chat.fill("Can you read my website?");
+  await chat.press("Enter");
+  await expect(page.getByRole("log")).toContainText(
+    "Paste your public website",
+  );
+  await chat.fill("fictional.example");
+  await expect(owner).toBeVisible();
+  await expect(button(page, "Read website once")).toBeVisible();
+  expect(operations.at(-1)).toBe("converse");
+  await button(page, "Read website once").click();
+  await expect(page.getByLabel("What does your company offer?")).toHaveValue(
+    "We build target lists.",
+  );
+  expect(operations.slice(3)).toEqual(["converse", "companyPage"]);
 });
 
 test("a saved offer starts the local interview at the work question", async ({

@@ -143,12 +143,10 @@ export function Goal({
   const model =
     runtime?.kind === "vercel-ai-gateway" ||
     runtime?.kind === "managed-agent-v1";
+  const lastRequest = messages.at(-2);
   const address =
-    (interview ||
-      !messages.length ||
-      asksForWebsite(messages.at(-2)?.text ?? "")) &&
-    !focus &&
-    !review
+    (lastRequest?.role === "user" && asksForWebsite(lastRequest.text)) ||
+    ((interview || !messages.length) && !focus && !review)
       ? pageAddress(value)
       : undefined;
   const locked = busy || !!pending;
