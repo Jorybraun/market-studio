@@ -1,4 +1,5 @@
 import { it, expect, vi } from "vitest";
+import { marketPreset } from "../../lib/agents/source-planner/markets";
 import {
   converse,
   validateWorkflow,
@@ -97,6 +98,19 @@ it("supports clarification and a validated research draft from an answer", async
         actions: [],
         draft: {
           name: "Freight",
+          thesis: {
+            segment: "UK freight forwarders",
+            alternative: "Customs brokers",
+            rationale:
+              "Verify how often carriers rekey forms before expanding to brokers.",
+            icp: "Forwarders checking import declarations",
+            buyer: "Customs operations manager",
+            approver: "Operations director",
+            trigger: "New customs clerk listing",
+            window: "Open within 30 days",
+            exclusions: "Self-service clearance only",
+            hold: "Conflicting descriptions of manual checks",
+          },
           goal: "Find UK freight operators",
           source: "services",
           query: "UK freight customs checks",
@@ -109,6 +123,24 @@ it("supports clarification and a validated research draft from an answer", async
     },
   );
   expect(turn.draft?.brief.geography).toBe("GB");
+  expect(turn.draft?.brief.thesis?.buyer).toBe("Customs operations manager");
+  const edited = applyCanvasActions(turn.draft!, [
+    { action: "thesis", target: "buyer", values: ["UK trade lead"] },
+  ]);
+  expect(edited.focus).toBe("buyer");
+  expect(edited.plan.brief.thesis?.buyer).toBe("UK trade lead");
+  expect(turn.draft?.brief.thesis?.buyer).toBe("Customs operations manager");
+  expect(canvasContext(edited.plan, "buyer").handoff?.passesTo).toBe(
+    "Signal & holds",
+  );
+  expect(canvasContext(edited.plan, "signal").handoff?.passesTo).toBe(
+    "Source planner",
+  );
+  expect(() =>
+    applyCanvasActions(edited.plan, [
+      { action: "thesis", target: "limits", values: ["unlimited"] },
+    ]),
+  ).toThrow();
   expect(turn.draft?.sources).toHaveLength(1);
   const { plan } = applyCanvasActions(turn.draft!, [
     { action: "add", target: "website", values: [] },
@@ -226,6 +258,25 @@ it("rejects authority changes, invented URLs and invalid batches without mutatin
     ]),
   ).toThrow();
   expect(original).toEqual(copy);
+});
+
+it("keeps a seller pitch out of local buyer searches and drafts on clarification", async () => {
+  const message = "We recruit engineers to ship customer integrations.";
+  const turn = await converse({ ...request, message });
+  expect(turn.draft).toBeUndefined();
+  expect(turn.reply).toContain("Which companies");
+  const { draft } = await converse({
+    ...request,
+    message: "Find UK employers hiring integration engineers",
+    history: [
+      { role: "user", text: message },
+      { role: "assistant", text: turn.reply },
+    ],
+  });
+  expect(draft?.brief.thesis?.icp).toBe(
+    "UK employers hiring integration engineers",
+  );
+  expect(JSON.stringify(draft?.sources)).not.toContain("We recruit");
 });
 
 it("does not mistake shipping software releases for freight", async () => {
@@ -412,6 +463,62 @@ it("rejects premature drafts, multiple questions and canvas edits during the int
     /cannot replace/,
   );
 });
+
+it.each([undefined, "pipey" as const])(
+  "routes a fresh prompt with starter %s through the configured planner without fallback",
+  async (preset) => {
+    vi.stubEnv("STUDIO_AGENT_BASE_URL", "https://planner.example/v1");
+    vi.stubEnv("STUDIO_AGENT_API_KEY", "fixture");
+    vi.stubEnv("STUDIO_AGENT_MODEL", "fictional");
+    const { goal, thesis, proposal } = marketPreset("pipey");
+    const buyer = "UK customer platform lead";
+    const response = {
+      reply: "Check launch responsibility before accepting a title.",
+      actions: [],
+      draft: { ...proposal, goal, thesis: { ...thesis, buyer } },
+    };
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(
+        Response.json({
+          choices: [{ message: { content: JSON.stringify(response) } }],
+        }),
+      );
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      const input = {
+        ...request,
+        message:
+          "Which London teams need engineers who ship customer integrations?",
+        preset,
+        company: preset
+          ? undefined
+          : "We recruit engineers to deliver customer integrations.",
+      };
+      await expect(converse(input)).rejects.toThrow(/could not finish/);
+      const { draft } = await converse(input);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      const body = JSON.parse(String(fetcher.mock.calls[1][1]?.body));
+      const user = JSON.parse(body.messages[1].content);
+      expect(user.seller).toEqual(input.company);
+      expect(JSON.parse(user.goal).starter).toEqual(
+        preset && marketPreset(preset),
+      );
+      expect(body.messages[0].content).toContain("without an interview");
+      expect(draft?.brief).toMatchObject({
+        planner: "managed-agent-v1",
+        plannerModel: "fictional",
+        thesis: { buyer },
+      });
+      expect(draft?.brief.starter).toBe(preset);
+      expect(draft?.limits.paidCalls).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  },
+);
 
 it("carries interview context into a managed planner, surfaces failure, and validates a stubbed signal on retry", async () => {
   vi.stubEnv("STUDIO_AGENT_BASE_URL", "https://planner.example/v1");
