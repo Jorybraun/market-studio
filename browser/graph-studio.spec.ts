@@ -538,6 +538,135 @@ test("a person builds event to function to output without leaving the card", asy
   await expect(result).toContainText("title: Analyst");
 });
 
+test("same-type card outputs become separate graph outputs", async ({
+  page,
+}) => {
+  await open(page, "market-plan");
+  await page.getByRole("button", { name: "New graph" }).click();
+  await expect(
+    page.getByLabel("Graph", { exact: true }).locator("option:checked"),
+  ).toHaveText("New graph");
+  await page.getByRole("button", { name: "Add step" }).click();
+  await page
+    .getByRole("region", { name: "Add a step" })
+    .getByRole("button", { name: /^Event Start/ })
+    .click();
+  const data = page.getByRole("region", { name: "Your data" });
+  await data.getByRole("button", { name: "New data" }).click();
+  await data.getByLabel("Data name").fill("Split job");
+  await data.getByLabel("Field name").fill("title");
+  await data.getByRole("button", { name: "Save data r1" }).click();
+  await expect(
+    data.getByRole("button", { name: "Split job r1" }),
+  ).toBeVisible();
+  await page
+    .getByRole("combobox", { name: /^data/ })
+    .selectOption({ label: "Split job r1" });
+
+  const addFunction = async (title: string, output: string) => {
+    await page.getByRole("button", { name: "Add step" }).click();
+    await page
+      .getByRole("region", { name: "Add a step" })
+      .getByRole("button", { name: /^Function Run/ })
+      .click();
+    await page.getByLabel("Title").fill(title);
+    const inputs = page.getByRole("group", { name: "inputs" });
+    await inputs.getByLabel("name").fill("job");
+    await inputs.getByLabel("type").selectOption({ label: "Split job r1" });
+    const outputs = page.getByRole("group", { name: "outputs" });
+    await outputs.getByRole("button", { name: "Add" }).click();
+    await outputs.getByLabel("name").fill(output);
+    await outputs.getByLabel("type").selectOption({ label: "Split job r1" });
+    await page
+      .getByLabel("Code")
+      .fill(`return { output: "${output}", value: input.job };`);
+    await expect(
+      page.getByRole("region", { name: "How this step works" }),
+    ).toContainText(`${output} (Split job r1)`);
+    await page.getByLabel("Connect job").selectOption({ label: "Event, data" });
+    await page
+      .getByRole("button", { name: `Add ${output} as graph output` })
+      .click();
+  };
+  await addFunction("Original", "original");
+  await expect(
+    page.getByRole("button", {
+      name: "Disconnect original from Graph outputs",
+    }),
+  ).toBeVisible();
+  await addFunction("Summary", "summary");
+  await expect(
+    page.getByRole("button", {
+      name: "Disconnect summary from Graph outputs",
+    }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: /^Save r/ }).click();
+  await expect(page.getByLabel("Save state")).toContainText("Saved");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  const form = page.getByRole("form", { name: "Start a run" });
+  await form.getByLabel("title").fill("Analyst");
+  await form.getByRole("button", { name: "Start run" }).click();
+  await expect(
+    page.getByRole("region", { name: "Data: original" }),
+  ).toContainText("title: Analyst");
+  await expect(
+    page.getByRole("region", { name: "Data: summary" }),
+  ).toContainText("title: Analyst");
+});
+
+test("an agent can return either its answer or unanswered", async ({
+  page,
+  baseURL,
+}) => {
+  const call = await agent(baseURL);
+  await call("save_data", {
+    baseRevision: 0,
+    definition: {
+      id: "route-firm",
+      name: "Route firm",
+      fields: [{ name: "title", kind: "text" }],
+    },
+  });
+  await open(page, "market-plan");
+  await page.getByRole("button", { name: "New graph" }).click();
+  await expect(
+    page.getByLabel("Graph", { exact: true }).locator("option:checked"),
+  ).toHaveText("New graph");
+  await page.getByRole("button", { name: "Add step" }).click();
+  await page
+    .getByRole("region", { name: "Add a step" })
+    .getByRole("button", { name: /^Agent Give/ })
+    .click();
+  await page.getByLabel("Prompt").fill("List advisory firms");
+  const outputs = page.getByRole("group", { name: "outputs" });
+  await outputs.getByRole("button", { name: "Add" }).click();
+  await outputs.getByLabel("name").fill("firms");
+  await outputs
+    .getByLabel("type")
+    .selectOption({ label: "list of Route firm r1" });
+  await page.getByLabel("search-companies-house").check();
+  await expect(
+    page.getByRole("region", { name: "How this step works" }),
+  ).toContainText("firms (list of Route firm r1)");
+  await page.getByRole("button", { name: "Add firms as graph output" }).click();
+  await page
+    .getByRole("button", { name: "Add unanswered as graph output" })
+    .click();
+  await page.locator(".react-flow__pane").click({ position: { x: 5, y: 300 } });
+  const graphOutputs = page.getByRole("group", { name: "Outputs" });
+  await expect(graphOutputs.getByLabel("Required")).toHaveCount(2);
+  await expect(graphOutputs.getByLabel("Required").nth(0)).not.toBeChecked();
+  await expect(graphOutputs.getByLabel("Required").nth(1)).not.toBeChecked();
+
+  await page.getByRole("button", { name: /^Save r/ }).click();
+  await expect(page.getByLabel("Save state")).toContainText("Saved");
+  await run(page);
+  await expect(page.getByRole("region", { name: "Data: firms" })).toContainText(
+    "title: Name: Alder Search",
+  );
+});
+
 test("a tool-only agent starts with no required company input", async ({
   page,
 }) => {

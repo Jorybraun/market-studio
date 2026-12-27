@@ -451,19 +451,31 @@ function Sends({
   ].filter((n) => n !== id);
   if (!Object.keys(outputs).length) return null;
   const sendAsOutput = (name: string, type: string) => {
-    const existing = Object.entries(definition.outputs).find(
-      ([, port]) => port.type === type,
+    const taken = definition.edges.some(
+      (e) => e.to.node === "output" && e.to.port === name,
     );
-    const port = existing?.[0] ?? graphOutputName(definition, name);
-    const next = existing
-      ? definition
-      : {
-          ...definition,
-          outputs: {
-            ...definition.outputs,
-            [port]: { type, required: true },
-          },
-        };
+    const reuse =
+      definition.outputs[name]?.type === type && !taken ? name : undefined;
+    const port = reuse ?? graphOutputName(definition, name);
+    // A card emits on one route, so extra routes cannot all be required.
+    const required = Object.keys(outputs).length === 1;
+    const returned = new Set(
+      definition.edges
+        .filter((e) => e.from.node === id && e.to.node === "output")
+        .map((e) => e.to.port),
+    );
+    const outputsNext = {
+      ...definition.outputs,
+      [port]: { type, required },
+    };
+    if (!required)
+      for (const existing of returned)
+        if (outputsNext[existing])
+          outputsNext[existing] = {
+            ...outputsNext[existing],
+            required: false,
+          };
+    const next = { ...definition, outputs: outputsNext };
     const made = connect(
       next,
       { node: id, port: name },
