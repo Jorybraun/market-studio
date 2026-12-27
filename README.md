@@ -116,7 +116,7 @@ Open http://127.0.0.1:4180. Companies, contacts and model answers are stand-ins.
 
 ## Hosted preview
 
-A Grok Build private preview sets `CURSOR_APP_ID`. That instance stays on fictional test data, refuses live source and model calls, and turns MCP off. Graphs live in temporary server storage and can reset when the preview restarts. This is a click-through preview, not the production architecture.
+A Grok Build private preview sets `CURSOR_APP_ID`. That instance stays on fictional test data, refuses live source and model calls, and turns MCP off. Graphs live in an isolated temporary directory and can reset when the preview restarts. This is a click-through preview, not the production architecture.
 
 ## Let agents build graphs over MCP
 
