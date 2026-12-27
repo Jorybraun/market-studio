@@ -242,6 +242,20 @@ it("preserves emphasis in a not-only construction", async () => {
   });
 });
 
+it("binds a denial to the duty after the contrast", async () => {
+  await feed([
+    {
+      ...job,
+      descriptionPlain:
+        "Work with customers, but do not write code. Own production systems.",
+    },
+  ]);
+  const role = store.open(key).packet!.screen.roles[0];
+  expect(role.checks[0].support).not.toBeNull();
+  expect(role.checks[1].conflict).not.toBeNull();
+  expect(role.decision).toBe("hold");
+});
+
 it("checks Greenhouse totals and decodes escaped markup, and includes Lever list duties and notices", () => {
   const gh: Board = { ...board, provider: "Greenhouse" };
   const jobs = [
