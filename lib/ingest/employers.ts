@@ -68,24 +68,30 @@ const negative =
   /(?:\b(?:not(?! limited to\b)|no|never|without|cannot)|n['’]t)\b/i;
 
 function icpGap(icp: string, description: string) {
-  const phrases = quoted(icp);
-  const terms = keywords(unquoted(icp)).filter(
-    (w) => !generic.has(w) && !w.match(city),
-  );
-  if (!terms.length && !phrases.length)
-    return "No specific posting terms in the saved ICP";
+  // Match each required phrase in a single affirmative passage. Preserve
+  // repeated words and let separately stated duties match different passages.
+  const duties = unquoted(icp)
+    .split(/\band\b|[,;.!?]/i)
+    .map((clause) =>
+      tokens(clause)
+        .split(" ")
+        .filter(
+          (word) =>
+            !generic.has(stem(word)) &&
+            !word.match(city) &&
+            !/^(?:a|an|the|for|with|to|who|that)$/.test(word),
+        )
+        .join(" "),
+    )
+    .filter(Boolean);
+  const phrases = [...quoted(icp), ...duties];
+  if (!phrases.length) return "No specific posting terms in the saved ICP";
   const passages = description
     .split(/\n+|(?<=[.!?])\s+/)
     .filter((p) => !negative.test(p));
-  const requirement = terms.join(" ");
-  const missing =
-    phrases.find((w) => !passages.some((p) => contains(p, w))) ??
-    (requirement &&
-    !passages.some((p) =>
-      (" " + keywords(p).join(" ") + " ").includes(" " + requirement + " "),
-    )
-      ? requirement
-      : null);
+  const missing = phrases.find(
+    (phrase) => !passages.some((p) => contains(p, phrase)),
+  );
   return missing
     ? "No affirmative match for the saved ICP wording “" +
         missing +

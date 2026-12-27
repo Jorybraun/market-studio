@@ -86,6 +86,17 @@ it("screens the same posting against saved segment, ICP and exclusions", () => {
     screen(code, { description: "Ship production code for a customer." })
       .decision,
   ).toBe("investigate");
+  const repeated = {
+    description:
+      "Maintain production services and ship production code. Integrate customer systems.",
+  };
+  expect(screen(code, repeated).decision).toBe("investigate");
+  expect(
+    screen(
+      { icp: "Employers requiring production code and customer systems" },
+      repeated,
+    ).decision,
+  ).toBe("investigate");
   const cambridge = { segment: "Cambridge software employers hiring FDEs" };
   expect(screen(cambridge, { location: "London, GB" }).decision).toBe("hold");
   expect(
