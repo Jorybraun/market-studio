@@ -53,7 +53,19 @@ test("leads with the employer to research and never implies clearance", () => {
   expect(html).toContain("Public page");
   expect(html).toContain("Fixture, not evidence");
   expect(html).toContain("Saved receipt #31");
-  expect(html).toContain("Hiring owner unverified");
+  expect(html).not.toContain("Buyer and agency checks");
+});
+
+test("search and link leads are board labels, not employers or buyer hypotheses", () => {
+  const html = render([
+    { ...row, kind: "search" },
+    { ...row, kind: "link", employer: "other-board" },
+  ]);
+  expect(html).toContain("Search lead · Board: Northwind");
+  expect(html).toContain("Link lead · Board: other-board");
+  expect(html).toContain("Board names do not identify employers");
+  expect(html).not.toContain("Employers from this run");
+  expect(html).not.toContain("Buyer and agency checks");
 });
 
 test("keeps a job ID that the saved source carries in its query", () => {

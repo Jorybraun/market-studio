@@ -71,7 +71,10 @@ export function MarketCoverage({
         <small>ICP unknown · No employer postings to assess.</small>
       )}
       {leads > 0 && (
-        <small>Lead observations outside the ICP screen: {leads}</small>
+        <small>
+          {leads} {leads === 1 ? "lead" : "leads"} · Not counted as employers or
+          ICP matches
+        </small>
       )}
       {fixtures > 0 && <small>Fixture documents omitted: {fixtures}</small>}
       {skipped > 0 && (
