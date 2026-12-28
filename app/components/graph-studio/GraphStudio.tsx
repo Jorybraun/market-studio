@@ -12,6 +12,7 @@ import { AddStep, type Container } from "./AddStep";
 import { errorText, send } from "./client";
 import { Config } from "./Config";
 import { EveBar } from "./EveBar";
+import type { BriefFields } from "./ResearchBrief";
 import { GraphCanvas, Status, type Flow, type Selection } from "./GraphCanvas";
 import {
   changes,
@@ -633,12 +634,13 @@ export function GraphStudio() {
     edit({ ...definition, edges: [...definition.edges, made.edge] });
   };
 
-  const ask = async (goal: string) => {
+  const ask = async (goal: string, research?: BriefFields) => {
     setReply("");
     try {
       const next = await send<Proposal>({
         op: "propose",
         goal,
+        ...(research && { research }),
         definition,
         layout,
         ...(selected?.type === "node" ? { selected: selected.id } : {}),
@@ -660,8 +662,15 @@ export function GraphStudio() {
     try {
       for (const d of proposal.proposal.data)
         if (!(await saveData(d, 0))) return;
-      for (const g of proposal.proposal.subgraphs)
+      for (const g of proposal.proposal.subgraphs) {
+        // A later save might have failed on the previous attempt.
+        const created = workspace.graphs.find(
+          (item) => item.definition.id === g.id,
+        );
+        if (created?.revision === 1 && digest(created.definition) === digest(g))
+          continue;
         await store({ definition: g, layout: place(g, {}) });
+      }
       commit({
         definition: proposal.preview,
         layout: place(proposal.preview, layout),
@@ -944,6 +953,15 @@ export function GraphStudio() {
           )}
           {!viewing && (
             <EveBar
+              key={graph}
+              empty={
+                graph === root &&
+                !definition.nodes.length &&
+                !definition.edges.length &&
+                !Object.keys(definition.inputs).length &&
+                !Object.keys(definition.outputs).length
+              }
+              testData={workspace.testData}
               proposal={previewing}
               reply={reply}
               disabled={locked}

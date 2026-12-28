@@ -2,6 +2,7 @@
 import { ArrowUp } from "lucide-react";
 import { useState } from "react";
 import type { Proposal } from "./model";
+import { ResearchBrief, type BriefFields } from "./ResearchBrief";
 
 function describe({ proposal, preview }: Proposal) {
   const nodes = proposal.changes.flatMap((c) =>
@@ -32,6 +33,8 @@ export function EveBar({
   proposal,
   reply,
   disabled,
+  empty,
+  testData,
   about,
   ask,
   apply,
@@ -41,14 +44,36 @@ export function EveBar({
   reply: string;
   disabled: boolean;
   about?: string;
-  ask: (goal: string) => Promise<void>;
+  empty: boolean;
+  testData: boolean;
+  ask: (goal: string, brief?: BriefFields) => Promise<void>;
   apply: () => Promise<void>;
   dismiss: () => void;
 }) {
   const [goal, setGoal] = useState("");
   const [busy, setBusy] = useState(false);
+  const [planning, setPlanning] = useState(false);
   return (
     <section className="gs-eve" aria-label="Eve">
+      {empty && planning && (
+        <section hidden={!!proposal}>
+          <ResearchBrief
+            goal={goal}
+            fixture={testData}
+            busy={busy}
+            close={() => setPlanning(false)}
+            submit={async (question, brief) => {
+              setBusy(true);
+              try {
+                await ask(question, brief);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
+          {reply && <p role="alert">{reply}</p>}
+        </section>
+      )}
       {proposal ? (
         <div>
           <strong>{proposal.proposal.summary}</strong>
@@ -77,7 +102,7 @@ export function EveBar({
             </button>
           </div>
         </div>
-      ) : (
+      ) : empty && planning ? null : (
         <>
           {reply && <p role="status">{reply}</p>}
           {busy ? (
@@ -95,6 +120,15 @@ export function EveBar({
             }}
           >
             <span>Eve</span>
+            {empty && (
+              <button
+                type="button"
+                disabled={busy || disabled}
+                onClick={() => setPlanning(true)}
+              >
+                Research plan
+              </button>
+            )}
             <input
               aria-label="Ask Eve to change this graph"
               placeholder={

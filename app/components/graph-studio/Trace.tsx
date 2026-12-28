@@ -37,14 +37,32 @@ export function pathTitles(
 
 const claims = z.array(
   z.object({
-    fact: z.object({
-      context: z.object({ source: z.object({ url: z.string() }) }),
-      proposal: z.object({ passage: z.object({ excerpt: z.string() }) }),
-    }),
+    id: z.string(),
+    kind: z.string(),
+    status: z.string(),
+    // A missing citation should affect just this claim, not the whole packet.
+    check: z.unknown().optional(),
   }),
 );
+const checked = z.object({
+  verdict: z.enum(["supported", "contradicted"]),
+  passage: z.object({
+    excerpt: z.string().regex(/\S/),
+    url: z.string().nullish(),
+    publisher: z.string().nullish(),
+    dated: z.string().nullish(),
+    observedAt: z.string().nullish(),
+  }),
+});
 const packet = z.object({
-  held: z.array(z.object({ name: z.string(), reason: z.string() })),
+  market: z.object({ question: z.string() }),
+  held: z.array(
+    z.object({
+      accountId: z.string().nullable(),
+      name: z.string(),
+      reason: z.string(),
+    }),
+  ),
   coverage: z.array(
     z.object({
       source: z.string(),
@@ -89,39 +107,107 @@ function Message({ payload }: { payload: Hold["payload"] }) {
   );
 }
 
-function Quotes({ claims: list }: { claims: z.infer<typeof claims> }) {
-  return list.map(({ fact }, i) => (
-    <p key={i}>
-      <q>{fact.proposal.passage.excerpt}</q>{" "}
-      <a href={fact.context.source.url} target="_blank" rel="noreferrer">
-        Source
-      </a>
-    </p>
-  ));
+function sourceLink(value: string | null | undefined) {
+  if (!value || !URL.canParse(value)) return null;
+  const url = new URL(value);
+  return ["http:", "https:"].includes(url.protocol) &&
+    !url.username &&
+    !url.password
+    ? url
+    : null;
 }
 
-function Packet({ payload }: { payload: Hold["payload"] }) {
+function Quotes({
+  claims: list,
+  verdict,
+}: {
+  claims: z.infer<typeof claims>;
+  verdict: "supported" | "contradicted";
+}) {
+  return list.map(({ id, kind, status, check }) => {
+    // The verifier can cite a different passage to contradict the reader.
+    const parsed = checked.safeParse(check);
+    const label =
+      (verdict === "supported" ? "Supported" : "Contradicted") +
+      " · " +
+      kind.replaceAll("_", " ");
+    if (
+      !parsed.success ||
+      parsed.data.verdict !== verdict ||
+      status !== verdict
+    )
+      return (
+        <p key={id}>
+          {kind.replaceAll("_", " ")} · Verifier passage unavailable.
+        </p>
+      );
+    const { excerpt, url, publisher, dated, observedAt } = parsed.data.passage;
+    const link = sourceLink(url);
+    return (
+      <p key={id}>
+        <strong>{label}</strong>
+        <br />
+        <q>{excerpt}</q>
+        <br />
+        <small>
+          {link ? (
+            <a href={link.href} target="_blank" rel="noreferrer">
+              {publisher?.trim() || link.hostname}
+            </a>
+          ) : (
+            "Source link unavailable"
+          )}
+          {" · "}
+          {dated ? "Source dated " + dated.slice(0, 10) : "Source date unknown"}
+          {" · "}
+          {observedAt
+            ? "Observed " + observedAt.slice(0, 10)
+            : "Observation date unknown"}
+        </small>
+      </p>
+    );
+  });
+}
+
+function Packet({
+  payload,
+  reviewed = false,
+}: {
+  payload: Hold["payload"];
+  reviewed?: boolean;
+}) {
   const parsed = packet.safeParse(payload);
-  if (!parsed.success) return null;
-  const { companies, held, coverage } = parsed.data;
+  if (!parsed.success)
+    return reviewed ? <p>Reviewed packet unavailable.</p> : null;
+  const { market, companies, held, coverage } = parsed.data;
   return (
     <>
-      <ul className="gs-items" aria-label="Companies to review">
+      <p>{market.question}</p>
+      {!companies.length && <p>No companies in this packet.</p>}
+      <ul
+        className="gs-items gs-takes"
+        aria-label={reviewed ? "Reviewed companies" : "Companies to review"}
+      >
         {companies.map((c) => (
           <li key={c.accountId}>
             <div>
-              <strong>{c.name}</strong>
+              <p>
+                <strong>{c.name}</strong> · <small>{c.accountId}</small>
+              </p>
               {Object.entries(c.decisions).map(([name, d]) => (
                 <p key={name}>
-                  {words(name)}: {d.choice ? words(d.choice) : "Needs evidence"}
-                  . {d.reason}
+                  {words(name)} ·{" "}
+                  {d.choice ? words(d.choice) : "Needs evidence"}. {d.reason}
                 </p>
               ))}
-              <Quotes claims={c.facts} />
-              {!c.facts.length && <p>No verified facts.</p>}
-              {c.counterevidence.length > 0 && <p>Evidence against:</p>}
-              <Quotes claims={c.counterevidence} />
-              {c.unknowns.length > 0 && <p>Unknown: {c.unknowns.join("; ")}</p>}
+              <Quotes claims={c.facts} verdict="supported" />
+              <Quotes claims={c.counterevidence} verdict="contradicted" />
+              {!c.facts.length && !c.counterevidence.length && (
+                <p>No checked evidence for this company.</p>
+              )}
+              {c.unknowns.map((gap, i) => (
+                <p key={i}>Unknown · {gap}</p>
+              ))}
             </div>
           </li>
         ))}
@@ -132,19 +218,25 @@ function Packet({ payload }: { payload: Hold["payload"] }) {
           <ul className="gs-items" aria-label="Held companies">
             {held.map((h, i) => (
               <li key={i}>
-                {h.name}: {h.reason}
+                <p>
+                  {h.name || "Unresolved company"}
+                  {h.accountId && " · " + h.accountId} · {h.reason}
+                </p>
               </li>
             ))}
           </ul>
         </>
       )}
       <h4>Source coverage</h4>
+      {!coverage.length && <p>No source coverage recorded.</p>}
       <ul className="gs-items" aria-label="Source coverage">
         {coverage.map((c, i) => (
           <li key={i}>
-            {c.source}, {c.query}: {c.status}, {c.returned}
-            {c.total === null ? "" : " of " + c.total} returned
-            {c.issue ? ". " + c.issue : ""}
+            <p>
+              {c.source}, {c.query} · {c.status}, {c.returned}
+              {c.total === null ? "" : " of " + c.total} returned
+              {c.issue ? ". " + c.issue : ""}
+            </p>
           </li>
         ))}
       </ul>
@@ -292,6 +384,16 @@ export function Trace({
           title={pathTitles(h.path, root, revisions).join(" / ")}
           decide={decide}
         />
+      ))}
+      {run.reviewedPackets?.map(({ choice, payload }, i) => (
+        <section
+          className="gs-hold"
+          aria-label="Reviewed research packet"
+          key={i}
+        >
+          <h4>Reviewed research packet · {words(choice)}</h4>
+          <Packet payload={payload} reviewed />
+        </section>
       ))}
       {items.length > 0 && (
         <section>

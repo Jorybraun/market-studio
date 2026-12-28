@@ -40,6 +40,107 @@ async function agent(baseURL: string | undefined) {
   };
 }
 
+for (const pilot of [
+  {
+    name: "Food manufacturing",
+    market: "Ice cream makers",
+    company: "Drift Ice Cream",
+    contrary: "automatically sync revised orders",
+    gap: "Summit Scoops",
+    identifier: "00000011",
+  },
+  {
+    name: "Field service",
+    market: "Field service teams",
+    company: "Oakline Heating",
+    contrary: "automatically sync signed jobs",
+    gap: "Vale Service",
+    identifier: "00000021",
+  },
+])
+  test(
+    "Eve builds, checks and reopens a reviewed " + pilot.name + " plan",
+    async ({ page, baseURL }) => {
+      await open(page, "market-plan");
+      await page.getByRole("button", { name: "New graph" }).click();
+      await page.getByRole("button", { name: "Research plan" }).click();
+      const brief = page.getByRole("region", { name: "Research brief" });
+      await brief.getByRole("button", { name: pilot.name }).click();
+      await expect(brief.getByLabel("Market name")).toHaveValue(pilot.market);
+      const no = brief.getByLabel("Search for an alternative");
+      const original = await no.inputValue();
+      await no.fill(
+        await brief.getByLabel("Search for the process").inputValue(),
+      );
+      await brief.getByRole("button", { name: "Preview plan" }).click();
+      await expect(page.getByRole("alert")).toContainText("distinct search");
+      await no.fill(original);
+      await brief.getByRole("button", { name: "Preview plan" }).click();
+      const eve = page.getByRole("region", { name: "Eve", exact: true });
+      await expect(eve).toContainText("Apply creates three reusable graphs");
+      await eve.getByRole("button", { name: "Dismiss" }).click();
+      await expect(no).toHaveValue(original);
+      await brief.getByRole("button", { name: "Preview plan" }).click();
+      await eve.getByRole("button", { name: "Apply" }).click();
+      await page.getByRole("button", { name: "Save r2", exact: true }).click();
+      await expect(page.getByLabel("Save state")).toContainText("Saved r2");
+      const id = await page.getByLabel("Graph", { exact: true }).inputValue();
+      const call = await agent(baseURL);
+      const report = JSON.parse(
+        await call("preflight_graph", { graph: id, revision: 2 }),
+      );
+      expect(report.checks).toHaveLength(4);
+      for (const check of report.checks)
+        expect(check).toMatchObject({ issues: [], missingDependencies: [] });
+      await run(page);
+      const match = page.getByRole("button", { name: "Link exact numbers" });
+      const packet = page.getByLabel("Companies to review");
+      await expect(match.or(packet)).toBeVisible({ timeout: 12000 });
+      if (await match.isVisible()) await match.click();
+      await expect(packet).toContainText(pilot.company);
+      await expect(packet).toContainText(pilot.gap);
+      await expect(packet).toContainText(pilot.contrary);
+      await expect(packet).toContainText("GB:" + pilot.identifier);
+      await page.getByRole("button", { name: /^approved$/i }).click();
+      await expect(page.getByLabel("Reviewed companies")).toContainText(
+        pilot.contrary,
+      );
+      const runId = await page.getByLabel("Runs").inputValue();
+      const score = JSON.parse(
+        await call("evaluate_research", {
+          run: runId,
+          kind: "workflow_step",
+          labels: [
+            { accountId: "GB:" + pilot.identifier, expected: "supported" },
+            {
+              accountId: "GB:" + pilot.identifier.slice(0, -1) + "2",
+              expected: "contradicted",
+            },
+            {
+              accountId: "GB:" + pilot.identifier.slice(0, -1) + "3",
+              expected: "unknown",
+            },
+          ],
+        }),
+      );
+      expect(score.coverage).toMatchObject({
+        supported: 1,
+        contradicted: 1,
+        unknown: 1,
+        labelled: 3,
+      });
+      expect(score.differences).toEqual([]);
+      await open(page, id);
+      await page.getByLabel("Runs").selectOption(runId);
+      await expect(page.getByLabel("Reviewed companies")).toContainText(
+        pilot.company,
+      );
+      await expect(
+        page.getByRole("button", { name: /^approved$/i }),
+      ).toHaveCount(0);
+    },
+  );
+
 test("the server runs the saved revision and an edited industry changes the companies", async ({
   page,
 }) => {

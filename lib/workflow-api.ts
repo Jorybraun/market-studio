@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { buildGraph } from "./agents/graph-builder";
+import { researchProposal } from "./agents/graph-builder/research";
 import {
   baseType,
   checkGraph,
@@ -114,6 +115,16 @@ async function snapshot(
     grants: run.grants.map((g) => g.id),
     state: run.status === "queued" ? "running" : run.status,
     trace: await storage.trace(run.id),
+    ...(run.status === "complete" && {
+      reviewedPackets: holds.flatMap(({ kind, decision, payload }) =>
+        kind === "wait" &&
+        decision &&
+        ["approved", "needsResearch", "rejected"].includes(decision.choice) &&
+        portTypes.packet.safeParse(payload).success
+          ? [{ choice: decision.choice, payload }]
+          : [],
+      ),
+    }),
     // Only a person's own data. Built-in values have their own views.
     data: (await storage.outcomes(run.id)).filter(({ value }) =>
       isRecords(value),
@@ -251,6 +262,43 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
         revision: await storage.saveData(c.definition, c.baseRevision),
       } satisfies SavedData;
     case "propose": {
+      if (c.research) {
+        const existing = (await storage.graphs()).map((g) => g.graph);
+        try {
+          const { proposal, preview } = researchProposal(
+            c.definition,
+            {
+              ...c.research,
+              question: c.goal,
+              prefix: c.definition.id.slice(0, 48),
+            },
+            catalog,
+            existing,
+          );
+          const library = [...proposal.subgraphs, preview].map(
+            (definition) => ({ definition, revision: 1 }),
+          );
+          const checks = library.map(({ definition }) =>
+            check(server, definition, library),
+          );
+          for (const result of checks)
+            if (result.issues.length) throw Error(result.issues[0].message);
+          return {
+            graph: c.definition.id,
+            baseDigest: digest(c.definition),
+            proposal,
+            preview,
+            ports: Object.assign({}, ...checks.map((result) => result.ports)),
+          } satisfies Proposal;
+        } catch (error) {
+          throw new Refused(
+            error instanceof Error
+              ? error.message
+              : "Check the research brief.",
+            422,
+          );
+        }
+      }
       if (!models.graphBuilderModel)
         throw new Refused(
           "Eve is not connected. " + models.missing.join(". "),

@@ -48,6 +48,53 @@ const companies = [
   },
 ];
 
+// The second site in each market contradicts the reader's first impression.
+// A third company has only a register row. No production provider uses these.
+const operations = [
+  {
+    name: "Drift Ice Cream",
+    number: "00000011",
+    industry: "10520",
+    region: "Leeds",
+    text: "We copy amended orders by hand for the packing team.",
+  },
+  {
+    name: "Glacier Kitchen",
+    number: "00000012",
+    industry: "10520",
+    region: "York",
+    text: "We automatically sync revised orders for the packing team.",
+  },
+  {
+    name: "Summit Scoops",
+    number: "00000013",
+    industry: "10520",
+    region: "York",
+    text: null,
+  },
+  {
+    name: "Oakline Heating",
+    number: "00000021",
+    industry: "43220",
+    region: "Leeds",
+    text: "We copy paper job sheets by hand for the billing team.",
+  },
+  {
+    name: "Nightjar Systems",
+    number: "00000022",
+    industry: "80200",
+    region: "York",
+    text: "We automatically sync signed jobs for the billing team.",
+  },
+  {
+    name: "Vale Service",
+    number: "00000023",
+    industry: "43220",
+    region: "York",
+    text: null,
+  },
+];
+
 const whole = (text: string) => ({
   excerpt: text,
   locator: { start: 0, end: Array.from(text).length },
@@ -56,9 +103,10 @@ const whole = (text: string) => ({
 function researchModel(
   role: "reader" | "verifier",
   answer: (text: string) => object,
+  kind: "service_offering" | "workflow_step" = "service_offering",
 ): ResearchModel {
   return {
-    version: agentVersion(role, role + "-model", "service_offering"),
+    version: agentVersion(role, role + "-model", kind),
     complete: async ({ input }) =>
       JSON.stringify(answer(JSON.parse(input).document.text)),
   };
@@ -140,7 +188,7 @@ export function testDependencies(
   return {
     ingest,
     searchRegister: async (market, sic, start, size) => {
-      const found = companies.filter(
+      const found = [...companies, ...operations].filter(
         (c) =>
           c.industry === sic &&
           (!market.region ||
@@ -164,11 +212,21 @@ export function testDependencies(
       };
     },
     driveSources: async (run) => {
+      const queries = ingest
+        .version(ingest.run(run).version)
+        .sources.flatMap((s) => (s.kind === "search" ? s.queries : []))
+        .join(" ");
+      const pilot = operations.filter((c) =>
+        c.industry === "10520"
+          ? /ice cream/i.test(queries)
+          : /field service/i.test(queries),
+      );
+      const pages = pilot.length ? pilot : companies;
       for (const { source } of store.many<{ source: string }>(
         "select source from ingest_sources where run=?",
         run,
       ))
-        for (const [position, c] of companies.entries())
+        for (const [position, c] of pages.entries())
           if (c.text)
             ingest.document(run, source, {
               kind: "page",
@@ -207,6 +265,70 @@ export function testDependencies(
       throw Error("No other test pages");
     },
     researchModels: new Map([
+      [
+        researchModelKey(researchModelRefs.reader, "workflow_step"),
+        researchModel(
+          "reader",
+          (text) => {
+            if (!operations.some((c) => c.text === text))
+              return {
+                state: "not_observed",
+                applicability: "applicable",
+                value: null,
+                eventTime: null,
+                passage: null,
+              };
+            return {
+              state: "observed",
+              applicability: "applicable",
+              polarity: "affirmed",
+              eventTime: null,
+              value: {
+                kind: "workflow_step",
+                actor: "We",
+                input: null,
+                action: text.includes("packing")
+                  ? "copy amended orders by hand"
+                  : "copy paper job sheets by hand",
+                tool: null,
+                output: null,
+                mode: "manual",
+              },
+              passage: whole(text),
+            };
+          },
+          "workflow_step",
+        ),
+      ],
+      [
+        researchModelKey(researchModelRefs.verifier, "workflow_step"),
+        researchModel(
+          "verifier",
+          (text) =>
+            text.includes("automatically")
+              ? {
+                  verdict: "contradicted",
+                  reason: "conflicting_value",
+                  passage: whole(text),
+                  probabilities: {
+                    supported: 0.05,
+                    contradicted: 0.9,
+                    unknown: 0.05,
+                  },
+                }
+              : {
+                  verdict: "supported",
+                  reason: "entailed",
+                  passage: whole(text),
+                  probabilities: {
+                    supported: 0.9,
+                    contradicted: 0.05,
+                    unknown: 0.05,
+                  },
+                },
+          "workflow_step",
+        ),
+      ],
       [
         researchModelKey(researchModelRefs.reader, "service_offering"),
         researchModel("reader", (text) => {

@@ -11,6 +11,8 @@ import {
 import { requiredGrants } from "../../workflow/manifest";
 import { market } from "../../workflow-operations/values";
 import { starterGraphs } from "../../workflow-templates";
+import { graphProposal } from "./index";
+import { applyPatch } from "./patch";
 
 // Compile the same editable cards as the canvas. No saved graph, model call,
 // connector, automatic qualification or grant is involved in a proposal.
@@ -32,6 +34,49 @@ export const researchBrief = z.strictObject({
   maxPerIndustry: z.int().min(1).max(100).default(25),
 });
 export type ResearchBrief = z.infer<typeof researchBrief>;
+
+export function researchProposal(
+  current: GraphDefinition,
+  request: unknown,
+  catalog: OperationCatalog,
+  existing: readonly string[],
+) {
+  if (
+    current.nodes.length ||
+    current.edges.length ||
+    Object.keys(current.inputs).length ||
+    Object.keys(current.outputs).length
+  )
+    throw Error("Start a new empty graph to build a research plan.");
+  const parsed = researchBrief.safeParse(request);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    throw Error(issue.path.join(" ") + " — " + issue.message);
+  }
+  const plan = planResearch(parsed.data, catalog, existing);
+  const root = plan.definitions.at(-1)!;
+  const subgraphs = plan.definitions.slice(0, -1);
+  if (subgraphs.some((g) => g.id === current.id))
+    throw Error("Use a new graph prefix.");
+  const proposal = graphProposal.parse({
+    summary: parsed.data.question,
+    assumptions: [
+      ...plan.assumptions,
+      "Check labels for " +
+        plan.evaluation.kind.replaceAll("_", " ") +
+        " against an independently reviewed list. Measure process outcomes separately.",
+      "Apply creates three reusable graphs and edits this draft. Save and run are separate steps.",
+    ],
+    subgraphs,
+    changes: [
+      { type: "rename", name: root.name },
+      { type: "setPorts", inputs: root.inputs, outputs: root.outputs },
+      ...root.nodes.map((node) => ({ type: "addNode", node })),
+      ...root.edges.map((edge) => ({ type: "connect", edge })),
+    ],
+  });
+  return { proposal, preview: applyPatch(current, proposal.changes) };
+}
 
 function template(id: string, prefix: string, suffix: string, name: string) {
   const source = starterGraphs.find((g) => g.id === id);

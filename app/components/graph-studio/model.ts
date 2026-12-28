@@ -62,6 +62,7 @@ export type RunSnapshot = {
   state: RunState;
   trace: TraceEvent[];
   holds: Hold[];
+  reviewedPackets?: { choice: string; payload: Json }[];
   data: { path: readonly string[]; port: string; value: Json }[];
 };
 export type Workspace = {
@@ -131,6 +132,7 @@ export const command = z.discriminatedUnion("op", [
     op: z.literal("propose"),
     workspace,
     goal: z.string().trim().min(3).max(500),
+    research: z.record(z.string(), z.json()).optional(),
     selected: id.optional(),
     ...draft,
   }),

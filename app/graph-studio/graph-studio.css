@@ -411,6 +411,72 @@
   display: grid;
   gap: 9px;
   padding: 8px;
+  max-height: min(64dvh, 570px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.gs-eve > div li + li {
+  margin-top: 5px;
+}
+.gs-eve > section {
+  max-height: min(72dvh, 630px);
+  overflow: auto;
+  padding: 4px 10px 10px;
+}
+.gs-brief header,
+.gs-examples {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.gs-brief header {
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.gs-examples button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--card);
+}
+.gs-brief form {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 14px 0 0;
+  align-items: end;
+}
+.gs-brief label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  min-width: 0;
+}
+.gs-brief :is(input, textarea, select) {
+  min-width: 0;
+  width: 100%;
+  padding: 7px 8px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.gs-brief .gs-wide {
+  grid-column: 1 / -1;
+}
+.gs-brief p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.gs-eve [role="alert"] {
+  margin-top: 8px;
+  font-weight: 600;
+}
+@media (max-width: 540px) {
+  .gs-brief form {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .gs-eve strong {
   font-size: 14px;
