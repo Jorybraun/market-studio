@@ -839,6 +839,111 @@ test("same-type card outputs become separate graph outputs", async ({
   ).toContainText("title: Analyst");
 });
 
+test("a typed list file is checked locally, replaced safely and run with its original receipts", async ({
+  page,
+  baseURL,
+}) => {
+  const call = await agent(baseURL);
+  await call("save_data", {
+    baseRevision: 0,
+    definition: {
+      id: "import-item",
+      name: "Import item",
+      fields: [{ name: "item", kind: "text" }],
+    },
+  });
+  const type = "Item<data:import-item@1>[]";
+  const graph = "import-list";
+  await call("save_graph", {
+    baseRevision: 0,
+    definition: {
+      schemaVersion: 1,
+      id: graph,
+      name: "Check typed list",
+      inputs: { items: { type, required: true } },
+      outputs: { checked: { type, required: true } },
+      nodes: [
+        {
+          id: "copy",
+          kind: "operation",
+          title: "Forward records",
+          brief: "Preserve supplied citations",
+          operation: "function",
+          revision: 1,
+          config: {
+            inputs: [{ name: "items", type, required: true }],
+            outputs: [{ name: "checked", type }],
+            code: 'return {output:"checked",value:input.items};',
+          },
+        },
+      ],
+      edges: [
+        {
+          id: "receive",
+          from: { node: "input", port: "items" },
+          to: { node: "copy", port: "items" },
+        },
+        {
+          id: "publish",
+          from: { node: "copy", port: "checked" },
+          to: { node: "output", port: "checked" },
+        },
+      ],
+    },
+  });
+  await open(page, graph);
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  const form = page.getByRole("form", { name: "Start a run" }),
+    start = form.getByRole("button", { name: "Start run" });
+  const input = form.getByLabel("Input JSON file");
+  await expect(start).toBeDisabled();
+  const downloading = page.waitForEvent("download");
+  await form.getByRole("button", { name: "Download input template" }).click();
+  expect((await downloading).suggestedFilename()).toBe(
+    "import-list-inputs-r1.json",
+  );
+  const receipt = {
+    source: "Approved test record",
+    url: null,
+    quote: "Proof from the fictional file",
+    observedAt: "2026-09-01T00:00:00Z",
+  };
+  const row = {
+    key: "ref01",
+    value: { item: { value: "MINT", evidence: [receipt] } },
+  };
+  const upload = (payload: unknown) =>
+    input.setInputFiles({
+      name: "input.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(payload)),
+    });
+  const submitted: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.postData()?.includes(receipt.quote))
+      submitted.push(new URL(r.url()).pathname);
+  });
+  await upload({ items: [row] });
+  await expect(form.getByRole("status")).toContainText("Ready to run");
+  await expect(start).toBeEnabled();
+  for (const unsafe of [
+    { items: [row, row] },
+    { items: [row], grants: ["model.call"] },
+  ]) {
+    await upload(unsafe);
+    await expect(form.getByRole("alert")).toBeVisible();
+    await expect(start).toBeDisabled();
+  }
+  await upload({ items: [row] });
+  await expect(start).toBeEnabled();
+  expect(submitted).toEqual([]);
+  await start.click();
+  const result = page.getByRole("region", { name: "Data: checked" }).first();
+  await expect(result).toContainText("MINT");
+  await expect(result).toContainText(receipt.quote);
+  expect(submitted).toEqual(["/api/workflow"]);
+});
+
 test("an agent can return either its answer or unanswered", async ({
   page,
   baseURL,
