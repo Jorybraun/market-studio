@@ -112,6 +112,17 @@ function researchModel(
   };
 }
 
+const fixturePages = operations.flatMap((c) => {
+  if (!c.text) return [];
+  const process = c.industry === "10520" ? "Order amendments" : "Job sheets";
+  return [
+    {
+      url: "https://company-" + c.number + ".example/",
+      text: [c.name, process, c.text].join("\n"),
+    },
+  ];
+});
+
 // Searches when it may, then quotes the first line of each document it has.
 const testAgent: AgentModel = {
   version: {
@@ -134,6 +145,29 @@ const testAgent: AgentModel = {
     const answer = () => {
       const records = documents.map(({ text, ...source }) => {
         const quote = text.split("\n")[0];
+        if (
+          fixturePages.some((p) => p.url === source.url && p.text === text) &&
+          ["company", "process", "clue"].every((name) =>
+            output.fields.some(
+              (f: { name: string; kind: string }) =>
+                f.kind === "text" && f.name === name,
+            ),
+          )
+        ) {
+          const [company, process, clue] = text.split("\n");
+          const cite = (quote: string) => ({
+            value: quote,
+            evidence: [{ ...source, quote }],
+          });
+          return {
+            key: source.url,
+            value: {
+              company: cite(company),
+              process: cite(process),
+              clue: cite(clue),
+            },
+          };
+        }
         return {
           key: source.url ?? quote,
           value: Object.fromEntries(
@@ -161,6 +195,57 @@ const testAgent: AgentModel = {
           ? answer()
           : { action: "unanswered", reason: "No documents to quote" };
     return { text: JSON.stringify(next), costMicros: 0, receipt: "test-data" };
+  },
+};
+
+// A distinct offline fixture for checking a proposal against the original
+// page. Only literal, site-matched quotes are supported in this simulation.
+const testVerifier: AgentModel = {
+  version: { ...testAgent.version, model: researchModelRefs.verifier },
+  worstCost: () => 0,
+  complete: async ({ input }) => {
+    const { inputs, outputs } = JSON.parse(input);
+    const page = inputs.documents?.documents?.[0] as
+      | Documents["documents"][number]
+      | undefined;
+    const proposal = inputs.proposal;
+    const names = ["company", "process", "clue"];
+    const valid =
+      page &&
+      inputs.documents.documents.length === 1 &&
+      fixturePages.some((p) => p.url === page.url && p.text === page.text) &&
+      inputs.target?.page?.value === page.url &&
+      proposal?.company?.value === inputs.target?.company?.value &&
+      names.every((name, index) => {
+        const field = proposal?.[name];
+        const citation = field?.evidence?.[0];
+        return (
+          field?.value === page.text.split("\n")[index] &&
+          field?.evidence?.length === 1 &&
+          citation?.quote === field.value &&
+          citation?.source === page.source &&
+          citation.url === page.url &&
+          citation.observedAt === page.observedAt
+        );
+      });
+    const result = valid
+      ? {
+          action: "answer",
+          output: outputs[0].name,
+          value: Object.fromEntries(
+            names.map((name) => [name, proposal[name]]),
+          ),
+        }
+      : {
+          action: "unanswered",
+          reason:
+            "The fixture page does not support this company and proposal.",
+        };
+    return {
+      text: JSON.stringify(result),
+      costMicros: 0,
+      receipt: "test-verifier",
+    };
   },
 };
 
@@ -261,7 +346,9 @@ export function testDependencies(
     },
     // The search above already returns every fictional company.
     lookupCompany: async () => null,
-    readPage: async () => {
+    readPage: async (url) => {
+      const page = fixturePages.find((p) => p.url === url);
+      if (page) return { ...page };
       throw Error("No other test pages");
     },
     researchModels: new Map([
@@ -358,7 +445,10 @@ export function testDependencies(
         })),
       ],
     ]),
-    agentModels: new Map([[testAgent.version.model, testAgent]]),
+    agentModels: new Map([
+      [testAgent.version.model, testAgent],
+      [testVerifier.version.model, testVerifier],
+    ]),
     // Stands in for Jev. It takes the first route when a verified fact mentions
     // acquisitions and the second when a fact says something else.
     decisionModels: new Map([
