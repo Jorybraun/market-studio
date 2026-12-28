@@ -434,6 +434,10 @@ test("a person can create and keep an unfinished custom graph", async ({
   await expect(
     page.getByLabel("Graph", { exact: true }).locator("option:checked"),
   ).toHaveText("New graph");
+  // Draft names are editable and can repeat. Reopen this exact graph.
+  const savedGraph = await page
+    .getByLabel("Graph", { exact: true })
+    .inputValue();
   await page.getByRole("button", { name: "Add step" }).click();
   await page
     .getByRole("region", { name: "Add a step" })
@@ -467,9 +471,7 @@ test("a person can create and keep an unfinished custom graph", async ({
   await page.getByRole("button", { name: /^Save r/ }).click();
   await expect(page.getByLabel("Save state")).toHaveText("Saved r2");
   await page.reload();
-  await page
-    .getByLabel("Graph", { exact: true })
-    .selectOption({ label: "New graph" });
+  await page.getByLabel("Graph", { exact: true }).selectOption(savedGraph);
   await expect(
     page.getByLabel("Graph", { exact: true }).locator("option:checked"),
   ).toHaveText("New graph");
