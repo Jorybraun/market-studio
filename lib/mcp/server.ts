@@ -4,6 +4,8 @@ import { z } from "zod";
 import { planResearch, researchBrief } from "../agents/graph-builder/research";
 import {
   evaluateResearch,
+  evaluateResearchCases,
+  evaluateResearchCasesInput,
   evaluateResearchInput,
   planResearchEval,
   planResearchEvalInput,
@@ -339,6 +341,29 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
       if (!run) throw Error("Unknown research run");
       return text(
         await planResearchEval(
+          run,
+          await storage.holds(run.id),
+          await storage.outcomes(run.id),
+          server.dependencies.ingest,
+          args,
+          testData(),
+        ),
+      );
+    },
+  );
+  mcp.registerTool(
+    "evaluate_research_cases",
+    {
+      description:
+        "Check one independent human label per original review card. Use the exact run, kind, limit and worksheetId from plan_research_eval. Returns disagreements, abstentions and missing checks separately. No new model calls or promotions.",
+      inputSchema: evaluateResearchCasesInput,
+      annotations: reads,
+    },
+    async (args) => {
+      const run = await storage.run(args.run);
+      if (!run) throw Error("Unknown research run");
+      return text(
+        await evaluateResearchCases(
           run,
           await storage.holds(run.id),
           await storage.outcomes(run.id),

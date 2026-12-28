@@ -32,6 +32,7 @@ export const researchBrief = z.strictObject({
     .enum(Object.keys(factValues) as [FactKind, ...FactKind[]])
     .default("workflow_step"),
   maxPerIndustry: z.int().min(1).max(100).default(25),
+  passagesPerCompany: z.int().min(1).max(3).default(1),
 });
 export type ResearchBrief = z.infer<typeof researchBrief>;
 
@@ -116,6 +117,7 @@ export function planResearch(
     against,
     kind,
     maxPerIndustry,
+    passagesPerCompany,
   } = brief;
   const fold = (value: string) =>
     value.toLowerCase().replace(/\s+/g, " ").trim();
@@ -166,9 +168,17 @@ export function planResearch(
     name + " · check one company",
   );
   const reader = operation(research, "read");
-  reader.title = "Read one " + kind.replaceAll("_", " ");
-  reader.config = { ...reader.config, kind, passages: "matching", maxReads: 1 };
-  operation(research, "verify").config = { maxChecks: 1 };
+  const deep = passagesPerCompany > 1;
+  reader.title = deep
+    ? "Read up to " + passagesPerCompany + " passages"
+    : "Read one " + kind.replaceAll("_", " ");
+  reader.config = {
+    ...reader.config,
+    kind,
+    passages: deep ? "balanced" : "matching",
+    maxReads: passagesPerCompany,
+  };
+  operation(research, "verify").config = { maxChecks: passagesPerCompany };
   const root = template(
     "market-plan",
     prefix,
@@ -278,7 +288,13 @@ export function planResearch(
       "Search for “" + brief.supportingQuery + "” and up to five results.",
       "Cross-check “" + brief.contraryQuery + "” and up to five results.",
       "Read up to six pages from search results. Identity checks may request six more paths per site for up to 25 listings.",
-      "Read the first matching passage per company from either side and independently check one claim. Further matches go unread. No match stays unknown.",
+      deep
+        ? "Read up to " +
+          passagesPerCompany +
+          " matching passages per company. Prefer a different side second. Only the first excerpt per phrase on each page is available. Independently check each proposal. Model limit $" +
+          (passagesPerCompany * 0.1).toFixed(2) +
+          " per company. The run budget can stop work earlier."
+        : "Read the first matching passage per company from either side and independently check one claim. Further matches go unread. No match stays unknown.",
       "A supported claim can describe an alternative. Check site, date, staffing and relevance at review. This pilot cannot reach the 20 known companies needed for a rate.",
     ],
     evaluation: {

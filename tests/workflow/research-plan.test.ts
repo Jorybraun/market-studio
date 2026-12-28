@@ -31,7 +31,8 @@ async function setup() {
   const file = workspace();
   const store = new Store(file);
   onTestFinished(() => store.db.close());
-  const dependencies = testDependencies(store, new Ingest(store));
+  const ingest = new Ingest(store);
+  const dependencies = testDependencies(store, ingest);
   const catalog = createOperationCatalog(dependencies);
   const session = connect(file, catalog);
   const mcp = createMcpServer(
@@ -52,7 +53,7 @@ async function setup() {
     if (response.isError) throw Error(text);
     return JSON.parse(text);
   }
-  return { ...session, call, dependencies };
+  return { ...session, call, dependencies, ingest };
 }
 
 test("research proposals reject ambiguous briefs and never overwrite saved graphs", async () => {
@@ -88,6 +89,18 @@ test("research proposals reject ambiguous briefs and never overwrite saved graph
     maxReads: 1,
   });
   expect(plan.definitions[3].nodes[0].config.industries).toEqual(["10520"]);
+  for (const passagesPerCompany of [0, 1.5, 4])
+    await expect(
+      call("plan_research", { ...brief, passagesPerCompany }),
+    ).rejects.toThrow();
+  const deep = await call("plan_research", { ...brief, passagesPerCompany: 3 });
+  expect(deep.definitions[2].nodes[1].config).toMatchObject({
+    passages: "balanced",
+    maxReads: 3,
+  });
+  expect(deep.definitions[2].nodes[2].config).toMatchObject({ maxChecks: 3 });
+  expect(deep.requiredGrants).toEqual(plan.requiredGrants);
+  expect(deep.assumptions.join(" ")).toContain("$0.30");
   await call("save_graph", {
     definition: plan.definitions[0],
     baseRevision: 0,
@@ -222,6 +235,39 @@ test("a brief becomes pinned graphs, a reviewed packet, an offline replay and la
     /Checked fictional evidence|verdict|supported|entailed|readerVersion|verifierVersion|probabilities/,
   );
   expect(await call("plan_research_eval", worksheet)).toEqual(planForReviewer);
+  const { caseId } = planForReviewer.cards[0];
+  const cases = {
+    ...worksheet,
+    worksheetId: planForReviewer.worksheetId,
+    limit: planForReviewer.limit,
+    labels: [{ caseId, expected: "supported" }],
+  };
+  expect(await call("evaluate_research_cases", cases)).toMatchObject({
+    coverage: { labelled: 1, checked: 1, unchecked: 0 },
+    precision: { numerator: 1, denominator: 1, value: 1 },
+    recall: { numerator: 1, denominator: 1, value: 1 },
+    differences: [],
+  });
+  for (const change of [
+    { worksheetId: "a".repeat(64) },
+    { limit: 9 },
+    { labels: [{ caseId: "b".repeat(64), expected: "supported" }] },
+    { labels: [...cases.labels, ...cases.labels] },
+    { labels: [{ caseId, expected: "supported", observed: "supported" }] },
+  ])
+    await expect(
+      call("evaluate_research_cases", { ...cases, ...change }),
+    ).rejects.toThrow();
+  expect(
+    await call("evaluate_research_cases", {
+      ...cases,
+      labels: [{ caseId, expected: "contradicted" }],
+    }),
+  ).toMatchObject({
+    differences: [{ caseId, expected: "contradicted", observed: "supported" }],
+    precision: { numerator: 0, denominator: 1, value: 0 },
+    recall: { denominator: 0, value: null },
+  });
   await expect(
     call("plan_research_eval", { ...worksheet, limit: 21 }),
   ).rejects.toThrow();
@@ -232,6 +278,117 @@ test("a brief becomes pinned graphs, a reviewed packet, an offline replay and la
     missing: [],
   });
   expect(search).toHaveBeenCalledTimes(count);
+});
+
+test("a deeper plan scores different propositions for one company without counting an invalid response as an abstention", async () => {
+  const session = await setup();
+  const { call, storage, dependencies, ingest } = session;
+  const save = ingest.document.bind(ingest);
+  vi.spyOn(ingest, "document").mockImplementation((run, source, doc) => {
+    if (!doc.text.includes("identify acquisition targets"))
+      return save(run, source, doc);
+    const text =
+      doc.text +
+      " We offer research reports. We do not offer automated matching.";
+    return save(run, source, { ...doc, text, raw: Buffer.from(text) });
+  });
+  const model = (ref: string) =>
+    dependencies.researchModels!.get(researchModelKey(ref, brief.kind))!;
+  const read = vi
+    .spyOn(model(researchModelRefs.reader), "complete")
+    .mockImplementation(async ({ input }) => {
+      const { focus } = JSON.parse(input).document;
+      return JSON.stringify({
+        state: "observed",
+        applicability: "applicable",
+        polarity: "affirmed",
+        value: {
+          kind: brief.kind,
+          workflow: focus.excerpt.includes("automated")
+            ? "automated matching"
+            : focus.excerpt,
+          client: "buyers",
+          promisedOutput: null,
+        },
+        eventTime: null,
+        passage: focus,
+      });
+    });
+  const verify = vi
+    .spyOn(model(researchModelRefs.verifier), "complete")
+    .mockImplementation(async ({ input }) => {
+      const { focus } = JSON.parse(input).document;
+      if (focus.excerpt.includes("reports")) return "invalid output";
+      const negative = focus.excerpt.includes("automated");
+      return JSON.stringify({
+        verdict: negative ? "contradicted" : "supported",
+        reason: negative ? "negation" : "entailed",
+        passage: focus,
+        probabilities: {
+          supported: negative ? 0 : 1,
+          contradicted: negative ? 1 : 0,
+          unknown: 0,
+        },
+      });
+    });
+  const plan = await call("plan_research", {
+    ...brief,
+    clues: [...brief.clues, "research reports"],
+    passagesPerCompany: 3,
+  });
+  for (const definition of plan.definitions)
+    await call("save_graph", { baseRevision: 0, definition });
+  const { id } = await session.workflow.start({
+    graph: plan.root,
+    revision: 1,
+    inputs: {},
+    event: { id: "mixed", type: "research.requested" },
+    grants: plan.requiredGrants.map((id: string) => ({
+      id,
+      budgetMicros: 1_000_000,
+    })),
+  });
+  for (let i = 0; i < 4; i++) {
+    await session.drain();
+    const hold = (await storage.holds(id)).find((h) => !h.decision);
+    if (!hold) break;
+    await storage.decide(hold.id, {
+      choice: hold.path.at(-1) === "review" ? "approved" : "linkExactNumbers",
+      note: "Check both statements",
+      by: "Reviewer",
+    });
+  }
+  const ref = { run: id, kind: brief.kind };
+  const sheet = await call("plan_research_eval", ref);
+  expect(sheet.coverage).toMatchObject({
+    proposals: 3,
+    withoutProposal: 2,
+    evidenceGaps: 0,
+  });
+  expect(
+    new Set(sheet.cards.map((c: { accountId: string }) => c.accountId)),
+  ).toEqual(new Set(["GB:00000001"]));
+  const labels = sheet.cards
+    .map(({ caseId, quote }: { caseId: string; quote: string }) => ({
+      caseId,
+      expected: quote.includes("automated") ? "contradicted" : "supported",
+    }))
+    .reverse();
+  expect(
+    await call("evaluate_research_cases", {
+      ...ref,
+      worksheetId: sheet.worksheetId,
+      labels,
+    }),
+  ).toMatchObject({
+    coverage: { labelled: 3, checked: 2, unchecked: 1, abstained: 0 },
+    precision: { numerator: 1, denominator: 1, value: 1 },
+    recall: { numerator: 1, denominator: 2, value: 0.5 },
+    differences: [{ observed: "unchecked", expected: "supported" }],
+  });
+  expect(await session.workflow.replay(id)).toMatchObject({ status: "same" });
+  expect(read).toHaveBeenCalledTimes(3);
+  expect(verify).toHaveBeenCalledTimes(3);
 });
 
 test("review cards include abstentions, withhold decisions and keep missing evidence visible", async () => {
@@ -293,12 +450,36 @@ test("review cards include abstentions, withhold decisions and keep missing evid
   const first = await call("plan_research_eval", { ...ref, limit: 1 });
   expect(first.cards).toEqual(full.cards.slice(0, 1));
   expect(first.coverage.omitted).toBe(1);
+  const cases = {
+    ...ref,
+    limit: full.limit,
+    worksheetId: full.worksheetId,
+    labels: full.cards.map(({ caseId }: { caseId: string }, i: number) => ({
+      caseId,
+      expected: i ? "supported" : "unknown",
+    })),
+  };
+  await expect(
+    call("evaluate_research_cases", {
+      ...cases,
+      labels: cases.labels.slice(1),
+    }),
+  ).rejects.toThrow();
+  expect(await call("evaluate_research_cases", cases)).toMatchObject({
+    coverage: { labelled: 2, checked: 2, abstained: 2, inconclusive: 1 },
+    precision: { denominator: 0, value: null },
+    recall: { denominator: 1, value: 0 },
+    differences: [{ expected: "supported", observed: "unknown" }],
+  });
   vi.spyOn(dependencies.ingest!, "detail").mockImplementation(() => {
     throw Error("Private error");
   });
   const unavailable = await call("plan_research_eval", ref);
   expect(unavailable.cards).toEqual([]);
   expect(unavailable.coverage.evidenceGaps).toBe(2);
+  await expect(call("evaluate_research_cases", cases)).rejects.toThrow(
+    /worksheet/i,
+  );
   expect(JSON.stringify(unavailable)).not.toContain("Private error");
   expect(check).toHaveBeenCalledTimes(2);
 });

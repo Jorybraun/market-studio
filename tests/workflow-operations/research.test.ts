@@ -201,7 +201,10 @@ function research(
     ),
   };
 }
-async function readMatching(webText: string) {
+async function readMatching(
+  webText: string,
+  config: Record<string, unknown> = {},
+) {
   const reader = research("reader", claim);
   const { studio, company } = await saved(
     {
@@ -227,10 +230,46 @@ async function readMatching(webText: string) {
       kind: "work_volume",
       passages: "matching",
       maxReads: 1,
+      ...config,
     },
   );
   return { reader, result };
 }
+
+it("balances the next distinct clue across both sides without changing existing multi-read graphs", async () => {
+  const first = "We identify acquisition targets and build target lists.";
+  const next = "Our analysts do the research.";
+  const other = "We use automated deal sourcing.";
+  const both = "We conduct AI-driven market research.";
+  for (const { original, expected, mode = "balanced" } of [
+    { original: [first, next, other], expected: [first, other, next] },
+    {
+      original: [first, next, other],
+      expected: [first, next, other],
+      mode: "matching",
+    },
+    { original: [both, next, other], expected: [both, next, other] },
+    { original: [other, first, next], expected: [other, first, next] },
+  ]) {
+    const text = "🏢 " + original.join(" ");
+    const { reader, result } = await readMatching(text, {
+      passages: mode,
+      maxReads: 3,
+    });
+    expect(reader.complete).toHaveBeenCalledTimes(3);
+    const focuses = reader.complete.mock.calls.map(
+      ([call]) => JSON.parse(call.input).document.focus,
+    );
+    expect(focuses.map((f) => f.excerpt.trim().replace(/^🏢 /, ""))).toEqual(
+      expected,
+    );
+    for (const { locator, excerpt } of focuses)
+      expect(Array.from(text).slice(locator.start, locator.end).join("")).toBe(
+        excerpt,
+      );
+    expect(result.value.claims).toHaveLength(3);
+  }
+});
 
 it("skips absent, clipped or ambiguous passage matches without a model call", async () => {
   for (const page of [

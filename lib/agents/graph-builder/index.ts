@@ -63,6 +63,7 @@ const newPlanSchema = z.toJSONSchema(newPlan, { io: "input" });
 const planning = [
   "Start an empty graph with exactly one of research or edit.",
   "For an active GB company list with one evidence question, prefer research. Return a narrow falsifiable question, market name, relevant five-digit UK SIC codes, region (null for all GB), clues, against, supportingQuery, contraryQuery, kind and maxPerIndustry.",
+  "Leave passagesPerCompany at 1 unless the operator asks for deeper research. Use 2 to check both sides or 3 for additional context. Supply distinct search phrases that identify different claims. A keyword match never settles the question.",
   "Use a question about a handoff or observable process. Search separately for an existing solution or conflicting account. Use workflow_step for a process, service_offering for what a company sells. Keep searches at most 200 characters.",
   "The compiler will build linked discovery, resolution, reading, independent verification, coverage and human review graphs. Staffing and site fit still need human confirmation. A register search limit is not an employee range.",
   "For a different workflow, unsupported constraints or a general graph edit use edit. Never silently discard a requirement or change geography.",

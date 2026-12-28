@@ -1,4 +1,4 @@
-export const guideVersion = 8;
+export const guideVersion = 9;
 
 // What an agent must know to build a good graph without reading this repository.
 export const guide = `# Market Studio builder guide, version ${guideVersion}
@@ -62,10 +62,10 @@ Market Studio finds companies in a market, researches them with evidence, qualif
 
 1. Name one handoff and the evidence that would change your mind. Distinguish a site's process from its parent company's claims. Treat missing dates, headcount or site identity as gaps.
 2. Use plan_research with a new prefix, a GB market name, a question, industry codes, clues, opposing terms in against and distinct supportingQuery and contraryQuery searches. Pick a fact kind such as workflow_step or service_offering. A plan reads nothing from providers.
-3. Inspect the definitions and assumptions. After the user asks to save, call save_graph on each definition in order with baseRevision 0. If interrupted, compare existing revisions to the proposal before resuming. Never overwrite a collision.
+3. Default to one matching passage. If asked to read deeper, set passagesPerCompany to 2 or 3 and supply distinct clues. The second read favours a different search stance when available. Check the subject and site manually. Inspect limits and model costs. After the user asks to save, call save_graph on each definition in order with baseRevision 0. If interrupted, compare existing revisions to the proposal before resuming. Never overwrite a collision.
 4. Use preflight_graph on the root revision. Inspect the grants and limits with the operator before any live run. Route ambiguous identities and the final packet to a person.
 5. Use plan_research_eval for up to 20 unlabelled proposals of one kind. Pass only the cards to a human reviewer without trace access. Include abstentions and report missing context, held companies and sampling limits. Never infer gold labels or promote an agent from these cards.
-6. Use evaluate_research with the run ID, kind and independent company labels. Each label gives an accountId such as GB:00000001 and an expected verifier verdict of supported, contradicted or unknown. Do not turn several different claims into one assumed company label. A supported negative statement still counts as supported. Review disagreements and gaps separately.
+6. Prefer evaluate_research_cases with the same run, kind, limit and worksheetId. Supply exactly one independently adjudicated label per card with caseId and expected (supported, contradicted or unknown). Use evaluate_research for independent company labels with accountId such as GB:00000001 only when one proposition represents the account. A supported negative statement still counts as supported. Missing or invalid checks are distinct from verifier abstentions.
 7. Precision compares supported predictions to decisive labels. Recall counts every supported label, even when held or absent. A zero denominator gives null. Test operational impact separately with records of actual outcomes.
 
 ## A good graph

@@ -11,6 +11,7 @@ export type BriefFields = {
   supportingQuery: string;
   contraryQuery: string;
   maxPerIndustry: number;
+  passagesPerCompany?: number;
   kind: "workflow_step" | "service_offering";
 };
 
@@ -149,6 +150,7 @@ export function ResearchBrief({
             supportingQuery: read("supportingQuery"),
             contraryQuery: read("contraryQuery"),
             maxPerIndustry: Number(read("limit")),
+            passagesPerCompany: Number(read("passages")),
             kind:
               read("kind") === "service_offering"
                 ? "service_offering"
@@ -241,13 +243,21 @@ export function ResearchBrief({
           />
         </label>
         <label>
-          Read one
+          Fact type
           <select name="kind">
             <option value="workflow_step">Workflow step</option>
             <option value="service_offering">Service offering</option>
           </select>
         </label>
-        <button className="primary" disabled={busy}>
+        <label>
+          Passages per company
+          <select name="passages" defaultValue="1">
+            <option value="1">1 · First match</option>
+            <option value="2">2 · Check both sides</option>
+            <option value="3">3 · More context</option>
+          </select>
+        </label>
+        <button className="primary gs-wide" disabled={busy}>
           {busy ? "Checking…" : "Preview plan"} <ArrowRight size={14} />
         </button>
         <p className="gs-wide">

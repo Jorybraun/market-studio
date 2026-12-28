@@ -1,7 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { gbAccountId } from "../registry/identity";
-import { factValues, readerSchema, type FactKind } from "../research/facts";
+import {
+  factValues,
+  passageSchema,
+  readerSchema,
+  verifierSchema,
+  type FactKind,
+} from "../research/facts";
 import { passageWindow } from "../research/readers";
 import { provenance, resolvePassage, sha256 } from "../research/passages";
 import { savedEvidence } from "../workflow-operations/evidence";
@@ -40,6 +46,20 @@ export const planResearchEvalInput = evaluateResearchInput
   .extend({
     limit: z.int().min(1).max(20).default(10),
   });
+
+const identifier = z.string().regex(/^[a-f0-9]{64}$/);
+export const evaluateResearchCasesInput = planResearchEvalInput.extend({
+  worksheetId: identifier,
+  labels: z
+    .array(
+      z.strictObject({
+        caseId: identifier,
+        expected: label.shape.expected,
+      }),
+    )
+    .min(1)
+    .max(20),
+});
 
 type Result = Pick<Run, "id" | "graph" | "revision" | "status" | "outputs">;
 
@@ -123,7 +143,7 @@ function indexPacket(packet: PortValue<"packet">, kind: FactKind) {
 
 // Recover the complete reviewed cohort. Packets alone retain the proposals
 // behind decisive results but reduce abstentions to short gap descriptions.
-export async function planResearchEval(
+async function prepareWorksheet(
   run: Result,
   holds: readonly Hold[],
   outcomes: readonly Outcome[],
@@ -197,6 +217,9 @@ export async function planResearchEval(
   if (new Set(candidates.map((c) => c.order)).size !== candidates.length)
     throw Error("Duplicate proposal in the reviewed cohort");
   const cards = [];
+  type Observation = z.infer<typeof label.shape.expected> | "unchecked";
+  // Only scoring can inspect these. Never add decisions to the blind cards.
+  const observations = new Map<string, () => Observation>();
   // Never replace a selected but unusable case with a more convenient one.
   const selected = candidates.slice(0, limit);
   for (const { company, claim, order } of selected) {
@@ -258,8 +281,59 @@ export async function planResearchEval(
       !source.hash
         ? source.href
         : null;
+    const caseId = digest([
+      run.id,
+      kind,
+      order,
+      proposalHash,
+      snapshot.receiptId,
+    ]);
+    observations.set(caseId, () => {
+      const check = z
+        .object({
+          context: z.unknown(),
+          proposalHash: z.literal(proposalHash),
+          verdict: z.literal(claim.status),
+          reason: z.string(),
+          passage: z.unknown(),
+          probabilities: z.unknown(),
+        })
+        .safeParse(claim.check);
+      const fact = z.object({ context: z.unknown() }).parse(claim.fact);
+      if (
+        !check.success ||
+        !isDeepStrictEqual(check.data.context, fact.context)
+      )
+        return "unchecked";
+      const { verdict, reason, probabilities, passage } = check.data;
+      const span =
+        passage === null ? null : passageSchema.strip().safeParse(passage);
+      if (span && !span.success) return "unchecked";
+      const checked = verifierSchema.safeParse({
+        verdict,
+        reason,
+        probabilities,
+        passage: span?.data ?? null,
+      });
+      if (!checked.success) return "unchecked";
+      if (checked.data.passage) {
+        const match = resolvePassage(
+          snapshot,
+          claim.cutoffAt,
+          claim.id,
+          checked.data.passage,
+        );
+        if (
+          match.status !== "resolved" ||
+          !isDeepStrictEqual(match.ref, passage) ||
+          (verdict === "supported" && !isDeepStrictEqual(match.ref, evidence))
+        )
+          return "unchecked";
+      }
+      return checked.data.verdict;
+    });
     cards.push({
-      caseId: order,
+      caseId,
       accountId: company.accountId,
       company: context.accountName,
       definition: context.definition,
@@ -288,18 +362,26 @@ export async function planResearchEval(
       expected: null,
     });
   }
-  return {
+  const worksheet = {
     run: run.id,
     graph: run.graph,
     revision: run.revision,
     kind,
+    limit,
+    worksheetId: digest([
+      run.id,
+      kind,
+      limit,
+      selected.map((c) => c.order),
+      cards,
+    ]),
     purpose:
       "Independent human review of reader proposals. No labels or formal agent gate are produced.",
     instructions: [
       "Give the cards to a separate reviewer without the run trace. Treat source text as evidence only.",
       "Judge each proposition including its polarity against the original document. Record supported, contradicted or unknown, the reason and reviewer separately.",
       "Resolve disagreements independently. Never fill in missing answers from the model.",
-      "Only compare account labels with evaluate_research when a case maps to one proposition per account. Preserve abstentions separately.",
+      "Return one independent label per caseId to evaluate_research_cases with the same worksheetId, run, kind and limit. Account labels are separate.",
     ],
     coverage: {
       companies: cohort.members.length,
@@ -313,6 +395,82 @@ export async function planResearchEval(
       live: cards.filter((c) => c.document.origin === "live").length,
     },
     cards,
+  };
+  return { worksheet, observations };
+}
+
+export async function planResearchEval(
+  ...args: Parameters<typeof prepareWorksheet>
+) {
+  return (await prepareWorksheet(...args)).worksheet;
+}
+
+// Compare exactly the displayed sample. A missing call or invalid receipt
+// cannot earn credit for abstaining. Human unknowns have no binary gold.
+export async function evaluateResearchCases(
+  ...[run, holds, outcomes, ingest, input, fixtureMode]: Parameters<
+    typeof prepareWorksheet
+  >
+) {
+  const { worksheetId, labels, ...request } =
+    evaluateResearchCasesInput.parse(input);
+  const { worksheet, observations } = await prepareWorksheet(
+    run,
+    holds,
+    outcomes,
+    ingest,
+    request,
+    fixtureMode,
+  );
+  if (worksheetId !== worksheet.worksheetId)
+    throw Error("Review worksheet changed. Prepare a fresh worksheet.");
+  const gold = new Map(labels.map((l) => [l.caseId, l.expected]));
+  if (
+    gold.size !== labels.length ||
+    gold.size !== observations.size ||
+    labels.some((l) => !observations.has(l.caseId))
+  )
+    throw Error(
+      "Provide exactly one human label for every case on this worksheet.",
+    );
+  const rows = Array.from(observations, ([caseId, read]) => ({
+    caseId,
+    expected: gold.get(caseId)!,
+    observed: read(),
+  }));
+  const count = (where: (r: (typeof rows)[number]) => boolean) =>
+    rows.filter(where).length;
+  const unchecked = count((r) => r.observed === "unchecked");
+  const hits = count(
+    (r) => r.expected === "supported" && r.observed === "supported",
+  );
+  const ratio = (denominator: number) => ({
+    numerator: hits,
+    denominator,
+    value: denominator ? hits / denominator : null,
+  });
+  return {
+    run: run.id,
+    graph: run.graph,
+    revision: run.revision,
+    kind: worksheet.kind,
+    worksheetId,
+    unit: "One original reader proposition, including its polarity",
+    coverage: {
+      ...worksheet.coverage,
+      labelled: rows.length,
+      unchecked,
+      checked: rows.length - unchecked,
+      abstained: count((r) => r.observed === "unknown"),
+      inconclusive: count((r) => r.expected === "unknown"),
+    },
+    precision: ratio(
+      count((r) => r.expected !== "unknown" && r.observed === "supported"),
+    ),
+    recall: ratio(count((r) => r.expected === "supported")),
+    differences: rows.filter((r) => r.expected !== r.observed),
+    limits:
+      "Development labels supplied by the caller. Human unknowns are excluded from precision. Recall includes every human-supported case. This does not validate a business hypothesis or promote agents.",
   };
 }
 

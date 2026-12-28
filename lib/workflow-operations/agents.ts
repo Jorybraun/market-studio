@@ -351,8 +351,10 @@ export function agentOperations(dependencies: OperationDependencies) {
         kind: z.enum(Object.keys(factValues) as [FactKind, ...FactKind[]]),
         reader: z.string().min(1).max(300),
         verifier: z.string().min(1).max(300),
-        // "matching" reads only passages that matched the market's phrases.
-        passages: z.enum(["document", "matching"]).default("document"),
+        // "balanced" also reserves the second read for an unseen search stance.
+        passages: z
+          .enum(["document", "matching", "balanced"])
+          .default("document"),
         maxReads: z.int().min(1).max(50).default(10),
       })
       .refine((c) => c.reader !== c.verifier, "Use two different models"),
@@ -411,12 +413,30 @@ export function agentOperations(dependencies: OperationDependencies) {
             // Several phrases can match one passage. Read it once.
             return [
               ...new Map(passages.map((p) => [JSON.stringify(p), p])).values(),
-            ].map((focus) => ({ documentId, cutoffAt, focus }));
+            ].map((focus) => ({
+              target: { documentId, cutoffAt, focus },
+              stances: document.mentions
+                .filter((m) => m.excerpt === focus?.excerpt)
+                .map((m) => m.stance),
+            }));
           }),
         )
       ).flat();
+      // Lexical matches guide selection only. They say nothing about the
+      // subject or truth of a claim. Never pass these hints to either model.
+      if (
+        config.passages === "balanced" &&
+        config.maxReads > 1 &&
+        targets.length > 2
+      ) {
+        const first = new Set(targets[0].stances);
+        const opposite = targets.findIndex((t) =>
+          t.stances.some((s) => !first.has(s)),
+        );
+        if (opposite > 1) targets.splice(1, 0, ...targets.splice(opposite, 1));
+      }
       const claims: Claim[] = [];
-      for (const target of targets.slice(0, config.maxReads)) {
+      for (const { target } of targets.slice(0, config.maxReads)) {
         const id = digest([
           company.accountId,
           kind,

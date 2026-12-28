@@ -95,11 +95,17 @@ for (const pilot of [
           .getByRole("alert"),
       ).toContainText("distinct search");
       await no.fill(original);
+      const depth = brief.getByLabel("Passages per company");
+      await expect(depth).toHaveValue("1");
+      await depth.selectOption("3");
       await brief.getByRole("button", { name: "Preview plan" }).click();
       const eve = page.getByRole("region", { name: "Eve", exact: true });
       await expect(eve).toContainText("Apply creates three reusable graphs");
+      await expect(eve).toContainText("up to 3 matching passages");
+      await expect(eve).toContainText("$0.30");
       await eve.getByRole("button", { name: "Dismiss" }).click();
       await expect(no).toHaveValue(original);
+      await expect(depth).toHaveValue("3");
       await brief.getByRole("button", { name: "Preview plan" }).click();
       await eve.getByRole("button", { name: "Apply" }).click();
       await page.getByRole("button", { name: "Save r2", exact: true }).click();
