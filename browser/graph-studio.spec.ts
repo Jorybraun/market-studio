@@ -73,7 +73,11 @@ for (const pilot of [
         await brief.getByLabel("Search for the process").inputValue(),
       );
       await brief.getByRole("button", { name: "Preview plan" }).click();
-      await expect(page.getByRole("alert")).toContainText("distinct search");
+      await expect(
+        page
+          .getByRole("region", { name: "Eve", exact: true })
+          .getByRole("alert"),
+      ).toContainText("distinct search");
       await no.fill(original);
       await brief.getByRole("button", { name: "Preview plan" }).click();
       const eve = page.getByRole("region", { name: "Eve", exact: true });
