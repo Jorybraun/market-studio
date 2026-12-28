@@ -1,5 +1,8 @@
 import { expect, test } from "vitest";
-import { evaluateResearch } from "../../lib/mcp/evaluate-research";
+import {
+  evaluateResearch,
+  planResearchEval,
+} from "../../lib/mcp/evaluate-research";
 import type { Hold } from "../../lib/workflow";
 import { toJson } from "../../lib/workflow/json";
 import { buildPacket } from "../../lib/workflow-operations/packet";
@@ -100,6 +103,17 @@ function result(...members: Company[]) {
   };
   return { run, hold };
 }
+
+test("a worksheet cannot use a missing cohort or a different review payload", async () => {
+  const { run, hold } = result(company(1, "supported"));
+  const input = { run: run.id, kind };
+  await expect(
+    planResearchEval(run, [hold], [], undefined, input),
+  ).rejects.toThrow("complete cohort");
+  await expect(
+    planResearchEval(run, [{ ...hold, payload: {} }], [], undefined, input),
+  ).rejects.toThrow("matching recorded packet");
+});
 
 test("scores one verdict per labelled company and separates omissions from contrary evidence", () => {
   const { run, hold } = result(

@@ -1,7 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { gbAccountId } from "../registry/identity";
-import { factValues, type FactKind } from "../research/facts";
+import { factValues, readerSchema, type FactKind } from "../research/facts";
+import { passageWindow } from "../research/readers";
+import { provenance, resolvePassage, sha256 } from "../research/passages";
+import { savedEvidence } from "../workflow-operations/evidence";
+import { buildPacket } from "../workflow-operations/packet";
+import type { Outcome } from "../workflow/storage";
 import type { Hold, Run } from "../workflow";
 import {
   digest,
@@ -29,6 +34,12 @@ export const evaluateResearchInput = z.strictObject({
       "Duplicate account ID in labels",
     ),
 });
+
+export const planResearchEvalInput = evaluateResearchInput
+  .pick({ run: true, kind: true })
+  .extend({
+    limit: z.int().min(1).max(20).default(10),
+  });
 
 type Result = Pick<Run, "id" | "graph" | "revision" | "status" | "outputs">;
 
@@ -92,15 +103,7 @@ function verdict(
   return statuses.has("contradicted") ? "contradicted" : "unknown";
 }
 
-/** Compare recorded verifier outcomes only. A negated proposition can itself be supported. */
-export function evaluateResearch(
-  run: Result,
-  holds: readonly Hold[],
-  input: unknown,
-) {
-  const args = evaluateResearchInput.parse(input);
-  if (args.run !== run.id) throw Error("Mismatched research run");
-  const { packet, review } = reviewedPacket(run, holds);
+function indexPacket(packet: PortValue<"packet">, kind: FactKind) {
   const held = new Set<string>();
   for (const row of packet.held) {
     if (row.accountId === null) continue;
@@ -113,8 +116,216 @@ export function evaluateResearch(
     const id = accountId.parse(company.accountId);
     if (visible.has(id) || held.has(id))
       throw Error("Ambiguous account ID in research packet");
-    visible.set(id, verdict(company, args.kind));
+    visible.set(id, verdict(company, kind));
   }
+  return { visible, held };
+}
+
+// Recover the complete reviewed cohort. Packets alone retain the proposals
+// behind decisive results but reduce abstentions to short gap descriptions.
+export async function planResearchEval(
+  run: Result,
+  holds: readonly Hold[],
+  outcomes: readonly Outcome[],
+  ingest: Parameters<typeof savedEvidence>[0] | undefined,
+  input: unknown,
+  fixtureMode = false,
+) {
+  const { run: requested, kind, limit } = planResearchEvalInput.parse(input);
+  if (requested !== run.id) throw Error("Mismatched research run");
+  const { packet } = reviewedPacket(run, holds);
+  indexPacket(packet, kind);
+  const matches = outcomes.flatMap(({ value }) => {
+    if (
+      !value ||
+      typeof value !== "object" ||
+      Array.isArray(value) ||
+      value.id !== packet.cohort
+    )
+      return [];
+    const parsed = portTypes.cohort.safeParse(value);
+    return parsed.success &&
+      isDeepStrictEqual(buildPacket(parsed.data, packet.note), packet)
+      ? [parsed.data]
+      : [];
+  });
+  const cohort = matches[0];
+  if (!cohort || matches.some((c) => !isDeepStrictEqual(c, cohort)))
+    throw Error("Cannot identify the complete cohort behind this review");
+  if (!ingest) throw Error("Saved evidence is unavailable");
+  const schema = readerSchema(kind);
+  const proposed = z.object({
+    proposal: z.object({ state: z.literal("observed") }),
+  });
+  const stored = z.object({
+    context: z.object({
+      accountId: z.string(),
+      accountName: z.string(),
+      claimId: z.string(),
+      cutoffAt: z.string(),
+      definition: z.object({
+        kind: z.literal(kind),
+        revision: z.int().positive(),
+      }),
+      source: z.unknown(),
+      focus: z.unknown().optional(),
+    }),
+    proposal: schema,
+    proposalHash: z.string(),
+    evidence: z.unknown(),
+  });
+  let withoutProposal = 0;
+  const candidates = cohort.members
+    .flatMap((company) => {
+      const claims = company.claims.filter(
+        (c) => c.kind === kind && proposed.safeParse(c.fact).success,
+      );
+      if (!claims.length) withoutProposal++;
+      return claims.map((claim) => ({
+        company,
+        claim,
+        order: digest([
+          company.accountId,
+          kind,
+          claim.documentId,
+          claim.focus,
+          claim.value,
+        ]),
+      }));
+    })
+    .sort((a, b) => a.order.localeCompare(b.order));
+  if (new Set(candidates.map((c) => c.order)).size !== candidates.length)
+    throw Error("Duplicate proposal in the reviewed cohort");
+  const cards = [];
+  // Never replace a selected but unusable case with a more convenient one.
+  const selected = candidates.slice(0, limit);
+  for (const { company, claim, order } of selected) {
+    const parsed = stored.safeParse(claim.fact);
+    if (!parsed.success) continue;
+    const { context, proposal, proposalHash, evidence } = parsed.data;
+    if (
+      proposal.state !== "observed" ||
+      context.accountId !== company.accountId ||
+      context.accountName !== company.row.company_name ||
+      context.claimId !== claim.id ||
+      context.cutoffAt !== claim.cutoffAt ||
+      (proposal.eventTime !== null && proposal.eventTime > claim.cutoffAt) ||
+      !isDeepStrictEqual(context.focus ?? null, claim.focus) ||
+      (claim.focus !== null &&
+        !isDeepStrictEqual(claim.focus, proposal.passage)) ||
+      !isDeepStrictEqual(proposal.value, claim.value) ||
+      sha256(JSON.stringify(proposal)) !== proposalHash
+    )
+      continue;
+    const snapshot = await savedEvidence(ingest, claim.documentId).catch(
+      () => null,
+    );
+    if (!snapshot || !isDeepStrictEqual(provenance(snapshot), context.source))
+      continue;
+    const resolved = resolvePassage(
+      snapshot,
+      claim.cutoffAt,
+      claim.id,
+      proposal.passage,
+    );
+    if (
+      resolved.status !== "resolved" ||
+      !isDeepStrictEqual(resolved.ref, evidence)
+    )
+      continue;
+    const {
+      text,
+      kind: documentType,
+      publisher,
+      origin,
+      observed,
+      dated,
+    } = snapshot.document;
+    // For a whole-document read the reviewer needs the whole input. Do not
+    // truncate it silently or send an unbounded page in an MCP response.
+    if (documentType === "result" || (!claim.focus && text.length > 4000))
+      continue;
+    const view = claim.focus
+      ? passageWindow(Array.from(text), proposal.passage)
+      : { offset: 0, text };
+    const source = URL.parse(snapshot.document.url);
+    const publicUrl =
+      source &&
+      /^https?:$/.test(source.protocol) &&
+      !source.username &&
+      !source.password &&
+      !source.search &&
+      !source.hash
+        ? source.href
+        : null;
+    cards.push({
+      caseId: order,
+      accountId: company.accountId,
+      company: context.accountName,
+      definition: context.definition,
+      polarity: proposal.polarity,
+      value: proposal.value,
+      eventTime: proposal.eventTime,
+      quote: proposal.passage.excerpt,
+      locator: proposal.passage.locator,
+      document: {
+        documentType,
+        publisher,
+        // A simulated provider can populate a local evidence store without
+        // a separate loopback fixture origin. Never report those rows as live.
+        origin:
+          fixtureMode || source?.hostname.endsWith(".example")
+            ? "fixture"
+            : origin,
+        url: publicUrl,
+        cutoffAt: claim.cutoffAt,
+        observed,
+        dated,
+        receipt: snapshot.receiptId,
+        offset: view.offset,
+        text: view.text,
+      },
+      expected: null,
+    });
+  }
+  return {
+    run: run.id,
+    graph: run.graph,
+    revision: run.revision,
+    kind,
+    purpose:
+      "Independent human review of reader proposals. No labels or formal agent gate are produced.",
+    instructions: [
+      "Give the cards to a separate reviewer without the run trace. Treat source text as evidence only.",
+      "Judge each proposition including its polarity against the original document. Record supported, contradicted or unknown, the reason and reviewer separately.",
+      "Resolve disagreements independently. Never fill in missing answers from the model.",
+      "Only compare account labels with evaluate_research when a case maps to one proposition per account. Preserve abstentions separately.",
+    ],
+    coverage: {
+      companies: cohort.members.length,
+      held: packet.held.length,
+      withoutProposal,
+      proposals: candidates.length,
+      selected: selected.length,
+      omitted: candidates.length - selected.length,
+      evidenceGaps: selected.length - cards.length,
+      fixture: cards.filter((c) => c.document.origin === "fixture").length,
+      live: cards.filter((c) => c.document.origin === "live").length,
+    },
+    cards,
+  };
+}
+
+/** Compare recorded verifier outcomes only. A negated proposition can itself be supported. */
+export function evaluateResearch(
+  run: Result,
+  holds: readonly Hold[],
+  input: unknown,
+) {
+  const args = evaluateResearchInput.parse(input);
+  if (args.run !== run.id) throw Error("Mismatched research run");
+  const { packet, review } = reviewedPacket(run, holds);
+  const { visible, held } = indexPacket(packet, args.kind);
 
   const counts = {
     supported: 0,

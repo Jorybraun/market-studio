@@ -2,7 +2,12 @@ import { isDeepStrictEqual } from "node:util";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { planResearch, researchBrief } from "../agents/graph-builder/research";
-import { evaluateResearch, evaluateResearchInput } from "./evaluate-research";
+import {
+  evaluateResearch,
+  evaluateResearchInput,
+  planResearchEval,
+  planResearchEvalInput,
+} from "./evaluate-research";
 import type { Workspace } from "../../app/components/graph-studio/model";
 import { readiness } from "../ingest/collect";
 import { plan } from "../ingest/plan";
@@ -320,6 +325,29 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
           (await storage.graphs()).map((g) => g.graph),
         ),
       ),
+  );
+  mcp.registerTool(
+    "plan_research_eval",
+    {
+      description:
+        "Prepare unlabelled verifier review cards from original reader inputs and stored evidence in a completed research run. Omits model answers and reviewer notes. Does not create gold labels, score or promote agents.",
+      inputSchema: planResearchEvalInput,
+      annotations: reads,
+    },
+    async (args) => {
+      const run = await storage.run(args.run);
+      if (!run) throw Error("Unknown research run");
+      return text(
+        await planResearchEval(
+          run,
+          await storage.holds(run.id),
+          await storage.outcomes(run.id),
+          server.dependencies.ingest,
+          args,
+          testData(),
+        ),
+      );
+    },
   );
   mcp.registerTool(
     "evaluate_research",

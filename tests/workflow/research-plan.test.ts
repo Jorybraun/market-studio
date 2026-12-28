@@ -6,6 +6,8 @@ import { Ingest } from "../../lib/ingest/store";
 import { createMcpServer } from "../../lib/mcp/server";
 import { Store } from "../../lib/store";
 import { createOperationCatalog } from "../../lib/workflow-operations";
+import { researchModelKey } from "../../lib/workflow-operations/dependencies";
+import { researchModelRefs } from "../../lib/workflow-operations/models";
 import { testDependencies } from "../../lib/workflow-test-data";
 import { connect, statuses, workspace } from "./workspace";
 
@@ -146,6 +148,10 @@ test("a brief becomes pinned graphs, a reviewed packet, an offline replay and la
   await expect(call("evaluate_research", labels)).rejects.toThrow(
     "must be complete",
   );
+  const worksheet = { run: id, kind: brief.kind };
+  await expect(call("plan_research_eval", worksheet)).rejects.toThrow(
+    "must be complete",
+  );
   const visited: string[] = [];
   for (let i = 0; i < 4; i++) {
     await session.drain();
@@ -196,6 +202,29 @@ test("a brief becomes pinned graphs, a reviewed packet, an offline replay and la
     recall: { numerator: 1, denominator: 1, value: 1 },
   });
   const count = search.mock.calls.length;
+  const planForReviewer = await call("plan_research_eval", worksheet);
+  expect(planForReviewer.coverage).toMatchObject({
+    proposals: 1,
+    selected: 1,
+    evidenceGaps: 0,
+    companies: 3,
+    withoutProposal: 2,
+  });
+  expect(planForReviewer.cards).toMatchObject([
+    {
+      accountId: "GB:00000001",
+      company: "Alder Search",
+      quote: "We identify acquisition targets for corporate buyers.",
+      expected: null,
+    },
+  ]);
+  expect(JSON.stringify(planForReviewer.cards)).not.toMatch(
+    /Checked fictional evidence|verdict|supported|entailed|readerVersion|verifierVersion|probabilities/,
+  );
+  expect(await call("plan_research_eval", worksheet)).toEqual(planForReviewer);
+  await expect(
+    call("plan_research_eval", { ...worksheet, limit: 21 }),
+  ).rejects.toThrow();
   expect(count).toBeGreaterThan(0);
   expect(await workflow.replay(id)).toMatchObject({
     status: "same",
@@ -203,4 +232,73 @@ test("a brief becomes pinned graphs, a reviewed packet, an offline replay and la
     missing: [],
   });
   expect(search).toHaveBeenCalledTimes(count);
+});
+
+test("review cards include abstentions, withhold decisions and keep missing evidence visible", async () => {
+  const session = await setup();
+  const { call, storage, dependencies } = session;
+  const verifier = dependencies.researchModels!.get(
+    researchModelKey(researchModelRefs.verifier, brief.kind),
+  )!;
+  const check = vi.spyOn(verifier, "complete").mockResolvedValue(
+    JSON.stringify({
+      verdict: "unknown",
+      reason: "insufficient_context",
+      passage: null,
+      probabilities: { supported: 0.1, contradicted: 0.1, unknown: 0.8 },
+    }),
+  );
+  const plan = await call("plan_research", {
+    ...brief,
+    clues: ["identify acquisition targets", "statutory accounts"],
+  });
+  for (const definition of plan.definitions)
+    await call("save_graph", { baseRevision: 0, definition });
+  const { id } = await session.workflow.start({
+    graph: plan.root,
+    revision: 1,
+    inputs: {},
+    event: { id: "blind", type: "research.requested" },
+    grants: plan.requiredGrants.map((id: string) => ({
+      id,
+      budgetMicros: 1_000_000,
+    })),
+  });
+  for (let i = 0; i < 4; i++) {
+    await session.drain();
+    const hold = (await storage.holds(id)).find((h) => !h.decision);
+    if (!hold) break;
+    await storage.decide(hold.id, {
+      choice:
+        hold.path.at(-1) === "review" ? "needsResearch" : "linkExactNumbers",
+      note: "Confidential review",
+      by: "Reviewer",
+    });
+  }
+  expect(check).toHaveBeenCalledTimes(2);
+  const ref = { run: id, kind: brief.kind };
+  const full = await call("plan_research_eval", ref);
+  expect(full.coverage).toMatchObject({
+    companies: 3,
+    withoutProposal: 1,
+    proposals: 2,
+    fixture: 2,
+    live: 0,
+    evidenceGaps: 0,
+  });
+  expect(full.cards).toHaveLength(2);
+  expect(JSON.stringify(full.cards)).not.toMatch(
+    /insufficient_context|verdict|probabilities|Confidential review|needsResearch/,
+  );
+  const first = await call("plan_research_eval", { ...ref, limit: 1 });
+  expect(first.cards).toEqual(full.cards.slice(0, 1));
+  expect(first.coverage.omitted).toBe(1);
+  vi.spyOn(dependencies.ingest!, "detail").mockImplementation(() => {
+    throw Error("Private error");
+  });
+  const unavailable = await call("plan_research_eval", ref);
+  expect(unavailable.cards).toEqual([]);
+  expect(unavailable.coverage.evidenceGaps).toBe(2);
+  expect(JSON.stringify(unavailable)).not.toContain("Private error");
+  expect(check).toHaveBeenCalledTimes(2);
 });
