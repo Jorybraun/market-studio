@@ -20,8 +20,8 @@ const examples = {
     industry: "10520",
     question:
       "How do teams pass revised wholesale orders to the packing team before dispatch?",
-    clue: "order changes by phone",
-    against: "self-service order amendments",
+    clue: "amended orders by hand",
+    against: "automatically sync revised orders",
     supportingQuery:
       "UK ice cream manufacturer wholesale order changes phone cutoff",
     contraryQuery: "UK ice cream wholesale amend order online portal dispatch",
@@ -32,7 +32,7 @@ const examples = {
     question:
       "How does a completed visit reach the team that raises the invoice?",
     clue: "paper job sheets",
-    against: "automatic invoicing",
+    against: "automatically sync signed jobs",
     supportingQuery: "UK field service engineer paper job sheets invoicing",
     contraryQuery: "UK field service digital job sheets automatic invoicing",
   },

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { plan } from "../../ingest/plan";
+import { keywords, plan } from "../../ingest/plan";
 import { factValues, type FactKind } from "../../research";
 import {
   checkGraph,
@@ -121,7 +121,11 @@ export function planResearch(
     value.toLowerCase().replace(/\s+/g, " ").trim();
   if (fold(brief.supportingQuery) === fold(brief.contraryQuery))
     throw Error("Use a distinct search for counterevidence");
-  if (clues.some((term) => against.map(fold).includes(fold(term))))
+  // Compare the terms as the actual extractor will see them. For example,
+  // “not manual orders” and “manual orders” select the same sentences.
+  const signature = (term: string) => keywords(term).sort().join(" ");
+  const opposite = new Set(against.map(signature));
+  if (clues.some((term) => opposite.has(signature(term))))
     throw Error("A clue cannot also be counterevidence");
   const sources = template(
     "find-from-signals",
@@ -163,7 +167,7 @@ export function planResearch(
   );
   const reader = operation(research, "read");
   reader.title = "Read one " + kind.replaceAll("_", " ");
-  reader.config = { ...reader.config, kind, maxReads: 1 };
+  reader.config = { ...reader.config, kind, passages: "matching", maxReads: 1 };
   operation(research, "verify").config = { maxChecks: 1 };
   const root = template(
     "market-plan",
@@ -274,7 +278,8 @@ export function planResearch(
       "Search for “" + brief.supportingQuery + "” and up to five results.",
       "Cross-check “" + brief.contraryQuery + "” and up to five results.",
       "Read up to six pages from search results. Identity checks may request six more paths per site for up to 25 listings.",
-      "Read one linked document per company and independently check one claim. Registry-only companies may have no document. Check the claim’s relevance, site, date and staffing at review.",
+      "Read the first matching passage per company from either side and independently check one claim. Further matches go unread. No match stays unknown.",
+      "A supported claim can describe an alternative. Check site, date, staffing and relevance at review. This pilot cannot reach the 20 known companies needed for a rate.",
     ],
     evaluation: {
       kind,

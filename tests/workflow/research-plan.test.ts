@@ -65,6 +65,12 @@ test("research proposals reject ambiguous briefs and never overwrite saved graph
     call("plan_research", { ...brief, against: brief.clues }),
   ).rejects.toThrow("counterevidence");
   await expect(
+    call("plan_research", {
+      ...brief,
+      against: ["not identify acquisition targets"],
+    }),
+  ).rejects.toThrow("counterevidence");
+  await expect(
     call("plan_research", { ...brief, industries: ["nope"] }),
   ).rejects.toThrow();
   const plan = await call("plan_research", {
@@ -74,7 +80,11 @@ test("research proposals reject ambiguous briefs and never overwrite saved graph
     maxPerIndustry: 10,
   });
   expect(plan.definitions[1].nodes[0].config).toEqual({ maxPerIndustry: 10 });
-  expect(plan.definitions[2].nodes[1].config.kind).toBe("workflow_step");
+  expect(plan.definitions[2].nodes[1].config).toMatchObject({
+    kind: "workflow_step",
+    passages: "matching",
+    maxReads: 1,
+  });
   expect(plan.definitions[3].nodes[0].config.industries).toEqual(["10520"]);
   await call("save_graph", {
     definition: plan.definitions[0],
@@ -160,20 +170,29 @@ test("a brief becomes pinned graphs, a reviewed packet, an offline replay and la
   expect(run.outputs).toMatchObject({
     insufficient: {
       companies: 3,
-      known: 2,
-      unknown: 1,
-      results: { matching: 2 },
+      known: 1,
+      unknown: 2,
+      results: { matching: 1 },
     },
     approved: { companies: expect.any(Array) },
   });
   expect(await statuses(session, id)).toMatchObject({
     "research/item:GB:00000001/verify": "complete",
+    // Birch has an authentic page, but only about statutory accounting.
+    "research/item:GB:00000002/verify": "skipped",
     "research/item:GB:00000003/verify": "skipped",
   });
   expect(await call("evaluate_research", labels)).toMatchObject({
-    coverage: { labelled: 3, supported: 2, unknown: 1 },
-    wrongIds: ["GB:00000002"],
-    precision: { numerator: 1, denominator: 2, value: 0.5 },
+    coverage: { labelled: 3, supported: 1, unknown: 2 },
+    differences: [
+      {
+        accountId: "GB:00000002",
+        expected: "contradicted",
+        observed: "unknown",
+      },
+    ],
+    wrongIds: [],
+    precision: { numerator: 1, denominator: 1, value: 1 },
     recall: { numerator: 1, denominator: 1, value: 1 },
   });
   const count = search.mock.calls.length;

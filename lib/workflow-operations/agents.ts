@@ -387,15 +387,27 @@ export function agentOperations(dependencies: OperationDependencies) {
             const passages: (Passage | null)[] =
               config.passages === "document"
                 ? [null]
-                : document.mentions.flatMap(({ excerpt }) => {
-                    const index = document.text.indexOf(excerpt);
-                    if (index < 0) return [];
-                    const start = Array.from(
-                      document.text.slice(0, index),
-                    ).length;
-                    const end = start + Array.from(excerpt).length;
-                    return [{ excerpt, locator: { start, end } }];
-                  });
+                : document.mentions
+                    .flatMap(({ excerpt }) => {
+                      // Extracted mentions stop at 600 code units. A clipped
+                      // sentence may omit its only clue. A repeated quote has
+                      // no unique locator, so it cannot identify a single site.
+                      if (!excerpt || excerpt.length >= 600) return [];
+                      const index = document.text.indexOf(excerpt);
+                      if (
+                        index < 0 ||
+                        index !== document.text.lastIndexOf(excerpt)
+                      )
+                        return [];
+                      const start = Array.from(
+                        document.text.slice(0, index),
+                      ).length;
+                      const end = start + Array.from(excerpt).length;
+                      return [{ excerpt, locator: { start, end } }];
+                    })
+                    // The extractor groups clues before alternatives. Use source
+                    // order so a one-read budget does not always prefer support.
+                    .sort((a, b) => a.locator.start - b.locator.start);
             // Several phrases can match one passage. Read it once.
             return [
               ...new Map(passages.map((p) => [JSON.stringify(p), p])).values(),

@@ -30,7 +30,10 @@ const market = {
 };
 const sentence = "Our analysts prepare 40 target lists each week.";
 
-async function saved(dependencies: OperationDependencies = {}) {
+async function saved(
+  dependencies: OperationDependencies = {},
+  webText = sentence,
+) {
   const store = fixture();
   store.ingest.event(store.run, null, "Run started", {
     connectors: { registry1: 1, web: 1 },
@@ -44,7 +47,7 @@ async function saved(dependencies: OperationDependencies = {}) {
       company_status: "active",
     }),
   );
-  store.document("00000001", sentence, "web");
+  store.document("00000001", webText, "web");
   store.document(null, "No number here.", "web", undefined, {
     name: "Unnamed site",
   });
@@ -198,6 +201,63 @@ function research(
     ),
   };
 }
+async function readMatching(webText: string) {
+  const reader = research("reader", claim);
+  const { studio, company } = await saved(
+    {
+      researchModels: new Map([
+        [researchModelKey(researchModelRefs.reader, "work_volume"), reader],
+        [
+          researchModelKey(researchModelRefs.verifier, "work_volume"),
+          research("verifier", {}),
+        ],
+      ]),
+    },
+    webText,
+  );
+  const enriched = await studio.emit(
+    "enrich-company",
+    { company },
+    { sources: [sources[1]] },
+  );
+  const result = await studio.emit(
+    "read-facts",
+    { company: enriched.value },
+    {
+      kind: "work_volume",
+      passages: "matching",
+      maxReads: 1,
+    },
+  );
+  return { reader, result };
+}
+
+it("skips absent, clipped or ambiguous passage matches without a model call", async () => {
+  for (const page of [
+    sentence,
+    "payroll ".repeat(80) + "build target lists.",
+    "We build target lists. We build target lists.",
+  ]) {
+    const { reader, result } = await readMatching(page);
+    expect(reader.complete).not.toHaveBeenCalled();
+    expect(result.port).toBe("unknown");
+    expect(result.value.claims).toEqual([]);
+  }
+});
+
+it("reads alternatives in document order and rejects a neighboring citation", async () => {
+  const against = "We use automated deal sourcing.";
+  const { reader, result } = await readMatching(
+    sentence + " " + against + " We build target lists.",
+  );
+  expect(reader.complete).toHaveBeenCalledTimes(1);
+  const input = JSON.parse(reader.complete.mock.calls[0][0].input);
+  expect(input.document.focus.excerpt).toBe(against);
+  expect(result.port).toBe("unknown");
+  expect(result.value.claims[0].focus.excerpt).toBe(against);
+  expect(result.value.claims[0].status).not.toBe("proposed");
+});
+
 async function facts(verdict: "supported" | "contradicted") {
   const reader = research("reader", claim);
   const verifier = research("verifier", {
