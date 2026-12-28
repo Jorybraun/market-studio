@@ -1,4 +1,4 @@
-export const guideVersion = 5;
+export const guideVersion = 7;
 
 // What an agent must know to build a good graph without reading this repository.
 export const guide = `# Market Studio builder guide, version ${guideVersion}
@@ -24,8 +24,9 @@ Market Studio finds companies in a market, researches them with evidence, qualif
 3. Build small graphs, then join them: define, find, resolve, research, verify, qualify, review, draft.
 4. Call get_operation for the exact settings and ports of each step you use.
 5. Call check_graph until it reports no issues, then save_graph. Saving never runs anything.
-6. Ask the person to look at the graph in the app. Start a run when they want one.
-7. Change one rule at a time and compare the companies that joined or left.
+6. Call preflight_graph with the saved graph ID and revision. Check mode, missingGrants and each pinned graph's issues and missingDependencies. In fixture mode the connections and permissions are for test data only. A clean check cannot verify provider access, input values, live coverage or available spend.
+7. Ask the person to review the graph and any permission gaps in the app. Only when they want a run, pass the requiredGrants as grants to start_run. A preflight never grants permission or runs a step.
+8. Change one rule at a time and compare the companies that joined or left.
 
 ## Graph rules
 
@@ -56,6 +57,15 @@ Market Studio finds companies in a market, researches them with evidence, qualif
 - save_data defines a type as a list of fields. Use it as "data:<id>@<revision>", or "Item<data:<id>@<revision>>[]" for a list, which is also what a foreach takes.
 - Every field holds a value and its evidence: source, URL, date and exact quote. A null value means unknown. Functions can only pass on evidence they were given.
 - When later records do not fit, save a new revision and move the graph to it. Do not force values into the wrong field.
+
+## From a conversation to a reviewed market
+
+1. Name one handoff and the evidence that would change your mind. Distinguish a site's process from its parent company's claims. Treat missing dates, headcount or site identity as gaps.
+2. Use plan_research with a new prefix, a GB market name, a question, industry codes, clues, opposing terms in against and distinct supportingQuery and contraryQuery searches. Pick a fact kind such as workflow_step or service_offering. A plan reads nothing from providers.
+3. Inspect the definitions and assumptions. After the user asks to save, call save_graph on each definition in order with baseRevision 0. If interrupted, compare existing revisions to the proposal before resuming. Never overwrite a collision.
+4. Use preflight_graph on the root revision. Inspect the grants and limits with the operator before any live run. Route ambiguous identities and the final packet to a person.
+5. Use evaluate_research with the run ID, kind and independent labels. Each label gives an accountId such as GB:00000001 and an expected verifier verdict of supported, contradicted or unknown. A supported negative statement still counts as supported. Review disagreements and gaps separately.
+6. Precision compares supported predictions to decisive labels. Recall counts every supported label, even when held or absent. A zero denominator gives null. Test operational impact separately with records of actual outcomes.
 
 ## A good graph
 
