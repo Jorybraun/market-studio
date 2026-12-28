@@ -88,8 +88,41 @@ export function GraphStudio() {
 
   const load = useCallback(async () => {
     try {
-      setWorkspace(await send<Workspace>({ op: "open" }));
+      const initial = await send<Workspace>({ op: "open" });
+      const requested = new URL(location.href).searchParams.get("run");
       setNotice(null);
+      if (requested !== null) {
+        // An older run may be outside the most recent twenty. A link is
+        // only a lookup in this workspace, never an instruction to start.
+        let linked = initial.runs.find((r) => r.id === requested);
+        if (!linked && /^run-[\da-f-]{36}$/.test(requested)) {
+          try {
+            linked = await send<RunSnapshot>({
+              op: "snapshot",
+              run: requested,
+            });
+            initial.runs = [linked, ...initial.runs].sort(
+              (a, b) => a.number - b.number,
+            );
+          } catch {
+            // Leave the workspace usable even if the saved run has expired.
+          }
+        }
+        if (
+          linked &&
+          initial.revisions[graphKey(linked.graph, linked.revision)]
+        ) {
+          setRoot(linked.graph);
+          setRunId(linked.id);
+          setViewing(true);
+          setTab("trace");
+        } else {
+          setNotice({
+            text: "This run is unavailable in the current workspace.",
+          });
+        }
+      }
+      setWorkspace(initial);
     } catch (error) {
       fail(error);
     }
@@ -99,6 +132,16 @@ export function GraphStudio() {
   }, [load]);
 
   const run = workspace?.runs.find((r) => r.id === runId);
+  const opened = workspace !== null;
+  const linkedRun = viewing ? run?.id : undefined;
+  useEffect(() => {
+    if (!opened) return;
+    const url = new URL(location.href);
+    if (linkedRun) url.searchParams.set("run", linkedRun);
+    else url.searchParams.delete("run");
+    if (url.href !== location.href)
+      history.replaceState(history.state, "", url);
+  }, [opened, linkedRun]);
   const live = !!run && !terminal(run);
   useEffect(() => {
     if (!live || !runId) return;

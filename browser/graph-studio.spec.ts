@@ -157,6 +157,19 @@ for (const pilot of [
       await page.keyboard.press("Escape");
       await expect(dialog).not.toBeVisible();
       const runId = await page.getByLabel("Runs").inputValue();
+      await expect
+        .poll(() => new URL(page.url()).searchParams.get("run"))
+        .toBe(runId);
+      await page.reload();
+      await expect(page.getByLabel("Runs")).toHaveValue(runId);
+      await expect(page.getByLabel("Save state")).toContainText("Showing r2");
+      await expect(page.getByLabel("Reviewed companies")).toContainText(
+        pilot.company,
+      );
+      await page.getByRole("button", { name: "Back to editing" }).click();
+      await expect
+        .poll(() => new URL(page.url()).searchParams.has("run"))
+        .toBe(false);
       const score = JSON.parse(
         await call("evaluate_research", {
           run: runId,
@@ -202,6 +215,32 @@ for (const pilot of [
       ).toHaveCount(0);
     },
   );
+
+test("a missing run link leaves an editable workspace without starting a replacement", async ({
+  page,
+}) => {
+  const operations: string[] = [];
+  page.on("request", (request) => {
+    if (
+      new URL(request.url()).pathname === "/api/workflow" &&
+      request.method() === "POST"
+    )
+      operations.push(request.postDataJSON().op);
+  });
+  await page.goto(
+    "/graph-studio?keep=studio&run=run-00000000-0000-4000-8000-000000000000",
+  );
+  await expect(page.locator(".gs-notice")).toContainText(
+    "This run is unavailable",
+  );
+  await expect(page.getByRole("button", { name: "New graph" })).toBeEnabled();
+  await expect
+    .poll(() => new URL(page.url()).searchParams.has("run"))
+    .toBe(false);
+  expect(new URL(page.url()).searchParams.get("keep")).toBe("studio");
+  expect(operations).toContain("snapshot");
+  expect(operations).not.toContain("start");
+});
 
 test("a region with no fixture matches shows source coverage, not a confirmed empty market", async ({
   page,
