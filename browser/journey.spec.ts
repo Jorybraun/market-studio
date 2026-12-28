@@ -246,13 +246,17 @@ for (const width of [1360, 390])
       await expect(page.getByLabel("Saved workflows")).toBeEnabled();
       if (theme === "dark") await press("Toggle theme");
       await expect(page.locator("main")).toHaveAttribute("data-theme", theme);
-      await tab(page.getByLabel("Saved workflows"));
-      await page.keyboard.press("Home");
+      const saved = page.getByLabel("Saved workflows");
+      await tab(saved);
+      // macOS Chrome keeps the current option on Home. Use the native
+      // select's keyboard search to reach "New workflow" across platforms.
+      await page.keyboard.press("n");
+      await expect(saved).toHaveValue("0");
       await press("Add card");
       await tab(page.getByRole("button", { name: /Discover companies/ }));
       await page.keyboard.press("Enter");
       await tab(page.getByLabel("Workflow name"));
-      await page.keyboard.press("Control+a");
+      await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.type("Keyboard " + width + " " + theme);
       await tab(page.getByLabel("Upload CSV"));
       await page.keyboard.press("Space");
