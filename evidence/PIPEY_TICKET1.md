@@ -71,6 +71,10 @@ Data types, revision 1: `pipey-nomination`, `pipey-signal`, `draft-packet`, `out
 1. Ashby job pages extracted no body text. `html()` now keeps published schema.org JobPosting text, and falls back to the page description only when the body is empty.
 2. A private or reserved robots fetch was reported as `robots.txt unavailable`. The collector now keeps the original skip reason.
 
+## Scale discovery
+
+A later no-model discovery run is recorded in [ACCEPTANCE.md](ACCEPTANCE.md#scale-discovery-27-dec-2026). It did not reach hundreds of qualified leads. The 131-company list was an answer key only.
+
 ## Ticket 3 issues
 
 - Connect `AI_GATEWAY_API_KEY` before any real agent run.
