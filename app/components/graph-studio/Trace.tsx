@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { z } from "zod";
+import { factValues, type FactKind } from "../../../lib/research/facts";
 import type { GraphDefinition } from "../../../lib/workflow/contract";
 import { evidence } from "../../../lib/workflow/data";
 import { Status } from "./GraphCanvas";
@@ -40,6 +41,8 @@ const claims = z.array(
     id: z.string(),
     kind: z.string(),
     status: z.string(),
+    value: z.unknown().optional(),
+    fact: z.unknown().optional(),
     // A missing citation should affect just this claim, not the whole packet.
     check: z.unknown().optional(),
   }),
@@ -53,6 +56,9 @@ const checked = z.object({
     dated: z.string().nullish(),
     observedAt: z.string().nullish(),
   }),
+});
+const readerFact = z.object({
+  proposal: z.object({ polarity: z.enum(["affirmed", "negated"]) }),
 });
 const packet = z.object({
   market: z.object({ question: z.string() }),
@@ -117,6 +123,100 @@ function sourceLink(value: string | null | undefined) {
     : null;
 }
 
+const identityReview = z.object({
+  unresolved: z.array(
+    z.object({
+      id: z.string(),
+      reason: z.string(),
+      row: z.record(z.string(), z.string()),
+      candidates: z.array(
+        z.object({ accountId: z.string(), basis: z.array(z.string()) }),
+      ),
+    }),
+  ),
+});
+const observedAt = z.iso.datetime({ offset: true });
+
+function Identities({ payload }: { payload: Hold["payload"] }) {
+  const parsed = identityReview.safeParse(payload);
+  if (!parsed.success) return null;
+  return (
+    <>
+      <ul className="gs-items gs-takes" aria-label="Identities to review">
+        {parsed.data.unresolved.map(({ id, row, reason, candidates }) => {
+          const link = sourceLink(row.source_ref);
+          const observed = observedAt.safeParse(row.observed_at);
+          return (
+            <li key={id}>
+              <div>
+                <p>
+                  <strong>
+                    {row.company_name?.trim() || "Unnamed company"}
+                  </strong>{" "}
+                  · {reason}
+                </p>
+                <p>
+                  Supplied number ·{" "}
+                  {row.registration_number?.trim() || "unknown"}
+                </p>
+                <p>
+                  {link ? (
+                    <a href={link.href} target="_blank" rel="noreferrer">
+                      {link.hostname + link.pathname}
+                    </a>
+                  ) : (
+                    "Source link unavailable"
+                  )}
+                  {" · "}
+                  {observed.success
+                    ? "Observed " + observed.data.slice(0, 10)
+                    : "Observation date unknown"}
+                </p>
+                {candidates.length ? (
+                  candidates.map(({ accountId, basis }) => (
+                    <p key={accountId}>
+                      Possible match · {accountId} · {basis.join(", ")}
+                    </p>
+                  ))
+                ) : (
+                  <p>No register match found in this run.</p>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <p>
+        Your choice applies to all rows. Choose <b>Link exact numbers</b> for
+        register matches only. <b>Accept supplied numbers</b> can also add
+        companies without register confirmation. <b>Leave unresolved</b> keeps
+        these rows on hold.
+      </p>
+    </>
+  );
+}
+
+function ReaderClaim({ kind, value, fact }: z.infer<typeof claims>[number]) {
+  const parsed = Object.hasOwn(factValues, kind)
+    ? factValues[kind as FactKind].safeParse(value)
+    : null;
+  const reader = readerFact.safeParse(fact);
+  if (!parsed?.success || !reader.success) return "Reader claim unavailable.";
+  const fields = Object.entries(parsed.data)
+    .filter(([name]) => name !== "kind")
+    .map(([name, v]) => {
+      const text = Array.isArray(v) ? v.join(", ") : v;
+      return words(name) + " — " + (text ?? "unknown");
+    });
+  return (
+    <>
+      Reader claim · {reader.data.proposal.polarity}
+      <br />
+      {fields.join(" · ")}
+    </>
+  );
+}
+
 function Quotes({
   claims: list,
   verdict,
@@ -124,7 +224,8 @@ function Quotes({
   claims: z.infer<typeof claims>;
   verdict: "supported" | "contradicted";
 }) {
-  return list.map(({ id, kind, status, check }) => {
+  return list.map((claim) => {
+    const { id, kind, status, check } = claim;
     // The verifier can cite a different passage to contradict the reader.
     const parsed = checked.safeParse(check);
     const label =
@@ -147,7 +248,9 @@ function Quotes({
       <p key={id}>
         <strong>{label}</strong>
         <br />
-        <q>{excerpt}</q>
+        <ReaderClaim {...claim} />
+        <br />
+        Verifier passage <q>{excerpt}</q>
         <br />
         <small>
           {link ? (
@@ -183,6 +286,12 @@ function Packet({
   return (
     <>
       <p>{market.question}</p>
+      {companies.some((c) => c.facts.length || c.counterevidence.length) && (
+        <p>
+          Each verdict checks the reader’s claim against a source. A supported
+          claim can describe a process without proving a problem.
+        </p>
+      )}
       {!companies.length && <p>No companies in this packet.</p>}
       <ul
         className="gs-items gs-takes"
@@ -212,6 +321,16 @@ function Packet({
           </li>
         ))}
       </ul>
+      <Coverage held={held} coverage={coverage} />
+    </>
+  );
+}
+
+type ListSummary = NonNullable<RunSnapshot["incomplete"]>;
+
+function Coverage({ held, coverage }: ListSummary) {
+  return (
+    <>
       {held.length > 0 && (
         <>
           <h4>Held companies</h4>
@@ -244,6 +363,47 @@ function Packet({
   );
 }
 
+function IncompleteList({ held, coverage }: ListSummary) {
+  const noMatches =
+    !held.length &&
+    coverage.length > 0 &&
+    coverage.every((row) => row.status === "complete");
+  return (
+    <section className="gs-hold" aria-label="Incomplete company list">
+      <h4>
+        {noMatches
+          ? "No matches in the sources checked"
+          : "No companies reached packet review"}
+      </h4>
+      <p>
+        This run covers only the selected searches and cannot estimate market
+        size.
+      </p>
+      <Coverage held={held} coverage={coverage} />
+      {held.length > 0 && (
+        <p>
+          Check registration numbers and missing company details against the
+          register before linking these rows in a new run.
+        </p>
+      )}
+      {coverage.some((row) => row.status === "failed") && (
+        <p>Check access to failed sources before running again.</p>
+      )}
+      {coverage.some((row) => row.status === "limited") && (
+        <p>Review the source limits and narrow the search terms.</p>
+      )}
+      {!coverage.length && (
+        <p>Check which sources the graph uses and whether collection ran.</p>
+      )}
+      {noMatches && (
+        <p>
+          Check the SIC codes, region and exclusions before widening the search.
+        </p>
+      )}
+    </section>
+  );
+}
+
 function Decision({
   hold,
   title,
@@ -262,6 +422,7 @@ function Decision({
     <section className="gs-hold" aria-label={`Decision: ${title}`}>
       <strong>{title}</strong>
       <p>{hold.reason}</p>
+      <Identities payload={hold.payload} />
       <Packet payload={hold.payload} />
       <Message payload={hold.payload} />
       {!closed && !retry && (
@@ -385,6 +546,7 @@ export function Trace({
           decide={decide}
         />
       ))}
+      {run.incomplete && <IncompleteList {...run.incomplete} />}
       {run.reviewedPackets?.map(({ choice, payload }, i) => (
         <section
           className="gs-hold"

@@ -106,6 +106,10 @@ async function snapshot(
     seen.set(key, attempt);
     return { ...hold, attempt };
   });
+  const incomplete =
+    run.status === "complete" && run.outputs?.incomplete
+      ? portTypes.cohort.safeParse(run.outputs.incomplete).data
+      : undefined;
   return {
     id: run.id,
     number,
@@ -115,6 +119,17 @@ async function snapshot(
     grants: run.grants.map((g) => g.id),
     state: run.status === "queued" ? "running" : run.status,
     trace: await storage.trace(run.id),
+    ...(incomplete &&
+      !incomplete.members.length && {
+        incomplete: {
+          held: incomplete.held.map(({ accountId, name, reason }) => ({
+            accountId,
+            name,
+            reason,
+          })),
+          coverage: incomplete.coverage,
+        },
+      }),
     ...(run.status === "complete" && {
       reviewedPackets: holds.flatMap(({ kind, decision, payload }) =>
         kind === "wait" &&
@@ -333,18 +348,25 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
           422,
         );
       const { proposal, preview } = result;
+      const combined = [
+        ...library,
+        ...proposal.subgraphs.map((definition) => ({
+          revision: 1,
+          definition,
+        })),
+      ];
+      const drafts = { catalog: withData(proposal.data) };
       return {
         graph: c.definition.id,
         baseDigest: digest(c.definition),
         proposal,
         preview,
-        ports: check({ catalog: withData(proposal.data) }, preview, [
-          ...library,
-          ...proposal.subgraphs.map((definition) => ({
-            revision: 1,
-            definition,
-          })),
-        ]).ports,
+        ports: Object.assign(
+          {},
+          ...[...proposal.subgraphs, preview].map(
+            (g) => check(drafts, g, combined).ports,
+          ),
+        ),
       } satisfies Proposal;
     }
     case "start": {

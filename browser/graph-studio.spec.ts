@@ -63,7 +63,23 @@ for (const pilot of [
     async ({ page, baseURL }) => {
       await open(page, "market-plan");
       await page.getByRole("button", { name: "New graph" }).click();
-      await page.getByRole("button", { name: "Research plan" }).click();
+      await expect(page.getByRole("button", { name: "Add step" })).toHaveCount(
+        1,
+      );
+      await page
+        .getByRole("button", {
+          name:
+            pilot.name === "Field service"
+              ? "Field service billing"
+              : "Ice cream orders",
+        })
+        .click();
+      await page.getByRole("button", { name: "Ask Eve", exact: true }).click();
+      await expect(
+        page.getByText(/Apply creates three reusable graphs/),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "Dismiss" }).click();
+      await page.getByRole("button", { name: "Search criteria" }).click();
       const brief = page.getByRole("region", { name: "Research brief" });
       await brief.getByRole("button", { name: pilot.name }).click();
       await expect(brief.getByLabel("Market name")).toHaveValue(pilot.market);
@@ -145,11 +161,33 @@ for (const pilot of [
     },
   );
 
+test("a region with no fixture matches shows source coverage, not a confirmed empty market", async ({
+  page,
+}) => {
+  await open(page, "market-plan");
+  await page.getByRole("button", { name: "New graph" }).click();
+  await page.getByRole("button", { name: "Search criteria" }).click();
+  await page.getByLabel("Region", { exact: true }).fill("Bristol");
+  await page.getByRole("button", { name: "Preview plan" }).click();
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await page.getByRole("button", { name: "Save r2", exact: true }).click();
+  await run(page);
+  const link = page.getByRole("button", { name: "Link exact numbers" });
+  const summary = page.getByRole("region", { name: "Incomplete company list" });
+  await expect(link.or(summary)).toBeVisible({ timeout: 12000 });
+  if (await link.isVisible()) await link.click();
+  await expect(summary).toContainText("companies-house");
+  await expect(page.getByLabel("Reviewed companies")).toHaveCount(0);
+});
+
 test("the server runs the saved revision and an edited industry changes the companies", async ({
   page,
 }) => {
   await open(page, "market-plan");
   await run(page);
+  await expect(page.getByLabel("Identities to review")).toContainText(
+    "Alder Search",
+  );
   await page.getByRole("button", { name: "Link exact numbers" }).click();
   const review = page.getByLabel("Companies to review");
   await expect(review).toContainText("Alder Search");

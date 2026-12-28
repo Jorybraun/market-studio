@@ -2,7 +2,12 @@
 import { ArrowUp } from "lucide-react";
 import { useState } from "react";
 import type { Proposal } from "./model";
-import { ResearchBrief, type BriefFields } from "./ResearchBrief";
+import {
+  ResearchBrief,
+  exampleBrief,
+  sampleQuestions,
+  type BriefFields,
+} from "./ResearchBrief";
 
 function describe({ proposal, preview }: Proposal) {
   const nodes = proposal.changes.flatMap((c) =>
@@ -110,31 +115,61 @@ export function EveBar({
           ) : (
             about && <p>Changing “{about}”</p>
           )}
+          {empty && (
+            <section className="gs-starters" aria-label="Research examples">
+              <button
+                className="gs-quiet"
+                type="button"
+                disabled={busy}
+                onClick={() => setGoal(sampleQuestions.food)}
+              >
+                Ice cream orders
+              </button>
+              <button
+                className="gs-quiet"
+                type="button"
+                disabled={busy}
+                onClick={() => setGoal(sampleQuestions.service)}
+              >
+                Field service billing
+              </button>
+              <button
+                className="gs-quiet"
+                type="button"
+                disabled={busy || disabled}
+                onClick={() => setPlanning(true)}
+              >
+                Search criteria
+              </button>
+            </section>
+          )}
+          {empty && testData && (
+            <p>
+              Test data · Choose an example or set criteria. Live models are
+              off.
+            </p>
+          )}
           <form
             onSubmit={async (e) => {
               e.preventDefault();
               if (goal.trim().length < 3) return;
               setBusy(true);
-              await ask(goal);
-              setBusy(false);
+              try {
+                await ask(goal, empty ? exampleBrief(goal) : undefined);
+              } finally {
+                setBusy(false);
+              }
             }}
           >
             <span>Eve</span>
-            {empty && (
-              <button
-                type="button"
-                disabled={busy || disabled}
-                onClick={() => setPlanning(true)}
-              >
-                Research plan
-              </button>
-            )}
             <input
               aria-label="Ask Eve to change this graph"
               placeholder={
                 about
                   ? "Say what this step should do"
-                  : "Describe a market plan or a change"
+                  : empty
+                    ? "Which companies and what should I check?"
+                    : "Describe a market plan or a change"
               }
               value={goal}
               maxLength={500}

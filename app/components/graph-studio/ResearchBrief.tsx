@@ -47,6 +47,31 @@ const examples = {
   },
 };
 
+export const sampleQuestions = {
+  food: "Find UK ice cream makers and check how wholesale order changes reach the packing team.",
+  service:
+    "Find UK field service companies and check how signed job sheets reach billing.",
+};
+
+export function exampleBrief(goal: string): BriefFields | undefined {
+  const match = (
+    Object.keys(sampleQuestions) as (keyof typeof sampleQuestions)[]
+  ).find((key) => sampleQuestions[key] === goal.trim());
+  if (!match) return;
+  const s = examples[match];
+  return {
+    name: s.name,
+    industries: s.industry.split(", "),
+    region: null,
+    clues: [s.clue],
+    against: [s.against],
+    supportingQuery: s.supportingQuery,
+    contraryQuery: s.contraryQuery,
+    maxPerIndustry: 25,
+    kind: "workflow_step",
+  };
+}
+
 export function ResearchBrief({
   goal,
   fixture,
@@ -61,13 +86,19 @@ export function ResearchBrief({
   close: () => void;
 }) {
   const [example, setExample] = useState<keyof typeof examples>(
-    goal.trim() ? "custom" : "food",
+    goal.trim() === sampleQuestions.food
+      ? "food"
+      : goal.trim() === sampleQuestions.service
+        ? "service"
+        : goal.trim()
+          ? "custom"
+          : "food",
   );
   const selected = examples[example];
   return (
     <section className="gs-brief" aria-label="Research brief">
       <header>
-        <strong>Build a research plan</strong>
+        <strong>Search criteria</strong>
         <button
           type="button"
           className="gs-icon gs-quiet"

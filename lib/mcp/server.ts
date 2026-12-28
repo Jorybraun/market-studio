@@ -6,6 +6,8 @@ import { evaluateResearch, evaluateResearchInput } from "./evaluate-research";
 import type { Workspace } from "../../app/components/graph-studio/model";
 import { readiness } from "../ingest/collect";
 import { plan } from "../ingest/plan";
+import { matchesVersion } from "../research/model";
+import type { FactKind } from "../research";
 import {
   checkGraph,
   dataDefinition,
@@ -126,9 +128,11 @@ function missingFor(
   )
     missing.push("pinned decision model");
   if (operation === "read-facts")
-    for (const role of ["reader", "verifier"]) {
+    for (const role of ["reader", "verifier"] as const) {
       const key = researchModelKey(String(config[role]), String(config.kind));
-      if (!deps.researchModels?.has(key)) missing.push(`pinned ${role} model`);
+      const version = deps.researchModels?.get(key)?.version;
+      if (!version || !matchesVersion(version, role, config.kind as FactKind))
+        missing.push(`pinned ${role} model`);
     }
   if (operation === "verify-facts" && !deps.researchModels?.size)
     missing.push("research models");

@@ -181,6 +181,23 @@ test("preflight distinguishes missing live research models and registry access f
   expect(configured).toContain("Companies House connector");
 });
 
+test("preflight catches connected reader and verifier models pinned to the wrong role", async () => {
+  const { workflow, preflight } = await setup(true);
+  const graph = structuredClone(
+    starterGraphs.find((g) => g.id === "research-company")!,
+  );
+  const reader = graph.nodes.find((n) => n.id === "read");
+  if (reader?.kind !== "operation") throw Error("Reader missing");
+  const { reader: old, verifier } = reader.config;
+  reader.config = { ...reader.config, reader: verifier, verifier: old };
+  await workflow.save(graph, 0);
+  const report = await preflight(graph.id);
+  expect(report.checks[0].missingDependencies).toEqual([
+    { node: "read", missing: "pinned reader model" },
+    { node: "read", missing: "pinned verifier model" },
+  ]);
+});
+
 test("preflight uses fixture dependencies and grants without reading a provider", async () => {
   const { workflow, preflight, dependencies } = await setup(true);
   const search = vi.spyOn(dependencies, "searchRegister");

@@ -418,10 +418,25 @@
 .gs-eve > div li + li {
   margin-top: 5px;
 }
-.gs-eve > section {
+.gs-eve > section:not(.gs-starters) {
   max-height: min(72dvh, 630px);
   overflow: auto;
   padding: 4px 10px 10px;
+}
+.gs-starters {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.gs-starters button {
+  font-size: 12px;
+}
+.gs-starters button:last-child {
+  margin-left: auto;
+  color: var(--muted);
+}
+.gs-starters button:hover {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
 }
 .gs-brief header,
 .gs-examples {

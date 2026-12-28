@@ -11,7 +11,7 @@ import {
 import { requiredGrants } from "../../workflow/manifest";
 import { market } from "../../workflow-operations/values";
 import { starterGraphs } from "../../workflow-templates";
-import { graphProposal } from "./index";
+import { graphProposal } from "./proposal";
 import { applyPatch } from "./patch";
 
 // Compile the same editable cards as the canvas. No saved graph, model call,
@@ -61,6 +61,13 @@ export function researchProposal(
   const proposal = graphProposal.parse({
     summary: parsed.data.question,
     assumptions: [
+      "Search " +
+        parsed.data.name +
+        " in " +
+        (parsed.data.region ?? "GB") +
+        " under SIC " +
+        parsed.data.industries.join(", ") +
+        ".",
       ...plan.assumptions,
       "Check labels for " +
         plan.evaluation.kind.replaceAll("_", " ") +
@@ -267,7 +274,7 @@ export function planResearch(
       "Search for “" + brief.supportingQuery + "” and up to five results.",
       "Cross-check “" + brief.contraryQuery + "” and up to five results.",
       "Read up to six pages from search results. Identity checks may request six more paths per site for up to 25 listings.",
-      "Read one linked document per company and independently check one claim. Registry-only companies may have no document. Check site, date and staffing at review.",
+      "Read one linked document per company and independently check one claim. Registry-only companies may have no document. Check the claim’s relevance, site, date and staffing at review.",
     ],
     evaluation: {
       kind,

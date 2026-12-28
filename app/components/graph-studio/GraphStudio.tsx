@@ -953,7 +953,7 @@ export function GraphStudio() {
           )}
           {!viewing && (
             <EveBar
-              key={graph}
+              key={"eve-" + graph}
               empty={
                 graph === root &&
                 !definition.nodes.length &&

@@ -2,7 +2,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { Trace } from "../../app/components/graph-studio/Trace";
-import type { RunSnapshot } from "../../app/components/graph-studio/model";
+import type {
+  Hold,
+  RunSnapshot,
+} from "../../app/components/graph-studio/model";
 import { toJson } from "../../lib/workflow/json";
 import { buildPacket } from "../../lib/workflow-operations/packet";
 import {
@@ -50,6 +53,44 @@ function claim(status: "supported" | "contradicted"): Claim {
   };
 }
 
+function renderTrace(
+  result: Pick<
+    RunSnapshot,
+    "state" | "holds" | "reviewedPackets" | "incomplete"
+  >,
+) {
+  const run: RunSnapshot = {
+    id: "run",
+    number: 1,
+    graph: "plan",
+    revision: 1,
+    event: { id: "event", name: "Research" },
+    grants: [],
+    trace: [],
+    data: [],
+    ...result,
+  };
+  return renderToStaticMarkup(
+    createElement(Trace, {
+      run,
+      revisions: {},
+      prefix: [],
+      decide: async () => {},
+      onShow: () => {},
+    }),
+  );
+}
+
+function render(hold: Hold, reviewed = false) {
+  return renderTrace({
+    state: reviewed ? "complete" : "held",
+    holds: reviewed ? [] : [hold],
+    reviewedPackets: reviewed
+      ? [{ choice: "needsResearch", payload: hold.payload }]
+      : [],
+  });
+}
+
 function display(claims: Claim[], reviewed = false) {
   const cohort = sealCohort({
     input: digest("input"),
@@ -89,40 +130,103 @@ function display(claims: Claim[], reviewed = false) {
   const payload = toJson(
     portTypes.packet.parse(buildPacket(cohort, reviewed ? "Private note" : "")),
   );
-  const run: RunSnapshot = {
-    id: "run",
-    number: 1,
-    graph: "plan",
-    revision: 1,
-    event: { id: "event", name: "Research" },
-    state: reviewed ? "complete" : "held",
-    grants: [],
-    trace: [],
-    data: [],
-    holds: reviewed
-      ? []
-      : [
-          {
-            id: "hold",
-            path: ["review"],
-            attempt: 1,
-            reason: "Review",
-            choices: ["approved", "needsResearch", "rejected"],
-            payload,
-          },
-        ],
-    reviewedPackets: reviewed ? [{ choice: "needsResearch", payload }] : [],
-  };
-  return renderToStaticMarkup(
-    createElement(Trace, {
-      run,
-      revisions: {},
-      prefix: [],
-      decide: async () => {},
-      onShow: () => {},
-    }),
+  return render(
+    {
+      id: "hold",
+      path: ["review"],
+      attempt: 1,
+      reason: "Review",
+      choices: ["approved", "needsResearch", "rejected"],
+      payload,
+    },
+    reviewed,
   );
 }
+
+test("identity review shows source rows and the basis of each possible match before a bulk decision", () => {
+  const html = render({
+    id: "identity",
+    path: ["find", "check"],
+    attempt: 1,
+    reason: "2 rows have no confirmed company",
+    choices: ["linkExactNumbers", "acceptSuppliedNumbers", "leaveUnresolved"],
+    payload: {
+      unresolved: [
+        {
+          id: "row1",
+          revision: 1,
+          reason: "unverified",
+          row: {
+            company_name: "Fictional Dairy",
+            registration_number: "00000001",
+            observed_at: observedAt,
+            source_ref: source.url,
+          },
+          candidates: [
+            { accountId: "GB:00000001", basis: ["number", "name"] },
+            { accountId: "GB:00000002", basis: ["domain"] },
+          ],
+        },
+        {
+          id: "row2",
+          revision: 1,
+          reason: "missing",
+          row: { source_ref: "https://user:password@dairy.example/" },
+          candidates: [],
+        },
+      ],
+    },
+  });
+  expect(html).toContain('aria-label="Identities to review"');
+  expect(html).toContain("Fictional Dairy");
+  expect(html).toContain("Supplied number · 00000001");
+  expect(html).toContain("GB:00000001 · number, name");
+  expect(html).toContain("GB:00000002 · domain");
+  expect(html).toContain('href="https://dairy.example/orders"');
+  expect(html).toContain("Observed 2026-02-10");
+  expect(html).toContain("Supplied number · unknown");
+  expect(html).toContain("No register match found");
+  expect(html).not.toContain("password");
+  expect(html).toContain("applies to all rows");
+  expect(html).toContain("link exact numbers");
+});
+
+test("a verifier verdict refers to the reader's typed claim and preserves negation", () => {
+  const manual = {
+    ...claim("contradicted"),
+    value: {
+      kind: "workflow_step",
+      actor: "Dispatch",
+      action: "take orders through the portal",
+      mode: "manual",
+      input: null,
+      tool: null,
+      output: null,
+    },
+    fact: { proposal: { polarity: "affirmed" } },
+  };
+  const negative = {
+    ...claim("supported"),
+    value: {
+      kind: "workflow_step",
+      actor: "Dispatch",
+      action: "take orders after noon",
+      mode: "unspecified",
+      input: null,
+      tool: null,
+      output: null,
+    },
+    fact: { proposal: { polarity: "negated" } },
+  };
+  const html = display([manual, negative], true);
+  expect(html).toContain("Reader claim · affirmed");
+  expect(html).toContain("take orders through the portal");
+  expect(html).toContain("Reader claim · negated");
+  expect(html).toContain("take orders after noon");
+  expect(html).toContain("Verifier passage");
+  expect(html).toContain("<q>The online portal is closed.</q>");
+  expect(html).not.toContain("<q>take orders through the portal</q>");
+});
 
 test("a packet shows the verifier's contrary passage with company IDs and separate source and observation dates", () => {
   const html = display([claim("supported"), claim("contradicted")]);
@@ -152,8 +256,59 @@ test("a reviewed packet keeps the decision and evidence visible without actions 
   expect(html).toContain("Reviewed companies");
   expect(html).toContain("The online portal is closed.");
   expect(html).not.toContain("Private note");
+  expect(html).not.toContain("Incomplete company list");
   expect(html).not.toMatch(/<button|<input/);
   expect(display([], true)).toContain("No checked evidence for this company");
+});
+
+test("an incomplete list separates held companies and source gaps from a completed search with no matches", () => {
+  const search = {
+    source: "Companies House",
+    query: "10520",
+    status: "complete",
+    total: 0,
+    returned: 0,
+    issue: null,
+  };
+  const show = (incomplete: NonNullable<RunSnapshot["incomplete"]>) =>
+    renderTrace({ state: "complete", holds: [], incomplete });
+  const partial = show({
+    held: [
+      {
+        accountId: null,
+        name: "Fictional Dairy",
+        reason: "Unresolved identity",
+      },
+    ],
+    coverage: [
+      {
+        ...search,
+        status: "failed",
+        total: null,
+        issue: "Register unavailable",
+      },
+      { ...search, source: "Web", status: "limited", returned: 2, total: 9 },
+    ],
+  });
+  expect(partial).toContain('aria-label="Incomplete company list"');
+  expect(partial).toContain("cannot estimate market size");
+  expect(partial).toContain("Fictional Dairy");
+  expect(partial).toContain("Unresolved identity");
+  expect(partial).toContain("Check registration numbers");
+  expect(partial).toContain("Register unavailable");
+  expect(partial).toContain("limited, 2 of 9 returned");
+  expect(partial).toContain("Check access");
+  expect(partial).not.toContain("No matches");
+  expect(partial).not.toMatch(/<button|<input|Reviewed research packet/);
+
+  const empty = show({ held: [], coverage: [search] });
+  expect(empty).toContain("No matches");
+  expect(empty).toContain("SIC codes");
+  expect(empty).not.toContain("Check access");
+
+  const unknown = show({ held: [], coverage: [] });
+  expect(unknown).toContain("No source coverage recorded");
+  expect(unknown).not.toContain("No matches");
 });
 
 test("unsafe citations stay unlinked and missing dates stay unknown", () => {

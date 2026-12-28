@@ -66,7 +66,13 @@ export function RunPanel({
   const [payload, setPayload] = useState<Typed>({});
   const [values, setValues] = useState<Record<string, Typed>>({});
   const [event, setEvent] = useState(
-    config ? String(config.event) : "Campaign requested",
+    config
+      ? String(config.event)
+      : saved.definition.nodes.some(
+            (n) => n.kind === "operation" && n.operation === "review-packet",
+          )
+        ? "Research requested"
+        : "Campaign requested",
   );
   const [allowed, setAllowed] = useState(
     () => new Set(needed.filter((g) => g.ready).map((g) => g.id)),

@@ -63,6 +63,17 @@ export type RunSnapshot = {
   trace: TraceEvent[];
   holds: Hold[];
   reviewedPackets?: { choice: string; payload: Json }[];
+  incomplete?: {
+    held: { name: string; reason: string; accountId: string | null }[];
+    coverage: {
+      source: string;
+      query: string;
+      status: string;
+      total: number | null;
+      returned: number;
+      issue: string | null;
+    }[];
+  };
   data: { path: readonly string[]; port: string; value: Json }[];
 };
 export type Workspace = {
