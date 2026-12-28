@@ -21,6 +21,8 @@ import {
 import { sha256 } from "../../lib/research/passages";
 import { fixture } from "../registry/fixture";
 import { harness } from "./harness";
+import { buildManifest } from "../../lib/workflow/manifest";
+import { starterGraphs } from "../../lib/workflow-templates";
 
 const market = {
   name: "Advisers",
@@ -33,6 +35,7 @@ const sentence = "Our analysts prepare 40 target lists each week.";
 async function saved(
   dependencies: OperationDependencies = {},
   webText = sentence,
+  anotherPage?: string,
 ) {
   const store = fixture();
   store.ingest.event(store.run, null, "Run started", {
@@ -48,6 +51,7 @@ async function saved(
     }),
   );
   store.document("00000001", webText, "web");
+  if (anotherPage) store.document("00000001", anotherPage, "web");
   store.document(null, "No number here.", "web", undefined, {
     name: "Unnamed site",
   });
@@ -204,6 +208,8 @@ function research(
 async function readMatching(
   webText: string,
   config: Record<string, unknown> = {},
+  revision = 2,
+  anotherPage?: string,
 ) {
   const reader = research("reader", claim);
   const { studio, company } = await saved(
@@ -217,6 +223,7 @@ async function readMatching(
       ]),
     },
     webText,
+    anotherPage,
   );
   const enriched = await studio.emit(
     "enrich-company",
@@ -232,9 +239,102 @@ async function readMatching(
       maxReads: 1,
       ...config,
     },
+    { revision },
   );
   return { reader, result };
 }
+
+it("preserves the original research manifest and phrase order on pinned revision one", async () => {
+  const definition = starterGraphs.find((g) => g.id === "research-company")!;
+  const { operations } = buildManifest(
+    [{ definition, revision: 1 }],
+    createOperationCatalog(),
+    {},
+  );
+  // Captured from the repository base cb66182 with the same dependency lock.
+  expect(operations["research-company@1/read"]).toBe(
+    "048fc9f53e225af74ce5779cfadfed4838a5a2b0cbd16d1e2adde41b6d594242",
+  );
+  expect(operations["research-company@1/verify"]).toBe(
+    "68aeb74958c45aa9de4a2b5cdf9ef026a235c2c5e554a37b194daedb9d937538",
+  );
+  const page = "We use automated deal sourcing. We build target lists.";
+  const { result } = await readMatching(page, {}, 1);
+  expect(result.value.claims[0].focus.excerpt).toBe("We build target lists.");
+  await expect(readMatching(page, { passages: "balanced" }, 1)).rejects.toThrow(
+    /passages/,
+  );
+});
+
+it("keeps both source records but reads identical boilerplate only once in balanced mode", async () => {
+  const repeated = "We build target lists.";
+  const { reader, result } = await readMatching(
+    repeated,
+    { passages: "balanced", maxReads: 3 },
+    2,
+    repeated + " Our analysts do the research.",
+  );
+  expect(result.value.observations).toHaveLength(2);
+  expect(reader.complete).toHaveBeenCalledTimes(2);
+  expect(
+    result.value.claims.map(
+      (c: { focus: { excerpt: string } }) => c.focus.excerpt,
+    ),
+  ).toEqual([repeated, "Our analysts do the research."]);
+});
+
+it("withholds a contradictory quote that the verifier could not see in its input window", async () => {
+  const quote = "We build target lists.";
+  const remote = "We have stopped producing lists.";
+  const page = quote + " " + "aside ".repeat(70) + remote;
+  const reader = research("reader", {
+    ...claim,
+    passage: { excerpt: quote, locator: { start: 0, end: quote.length } },
+  });
+  const verifier = research("verifier", {
+    verdict: "contradicted",
+    reason: "negation",
+    passage: {
+      excerpt: remote,
+      locator: { start: page.indexOf(remote), end: page.length },
+    },
+    probabilities: { supported: 0, contradicted: 1, unknown: 0 },
+  });
+  const { studio, company } = await saved(
+    {
+      researchModels: new Map([
+        [researchModelKey(researchModelRefs.reader, "work_volume"), reader],
+        [researchModelKey(researchModelRefs.verifier, "work_volume"), verifier],
+      ]),
+    },
+    page,
+  );
+  const enriched = await studio.emit(
+    "enrich-company",
+    { company },
+    { sources: [sources[1]] },
+  );
+  const read = await studio.emit(
+    "read-facts",
+    { company: enriched.value },
+    { kind: "work_volume", passages: "matching" },
+    { revision: 2 },
+  );
+  const result = await studio.emit(
+    "verify-facts",
+    { company: read.value },
+    {},
+    { revision: 2 },
+  );
+  expect(verifier.complete).toHaveBeenCalledTimes(1);
+  expect(verifier.complete.mock.calls[0][0].input).not.toContain(remote);
+  expect(result.port).toBe("unknown");
+  expect(result.value.claims[0].check).toMatchObject({
+    reason: "outside_input",
+    passage: null,
+    proposalHash: null,
+  });
+});
 
 it("balances the next distinct clue across both sides without changing existing multi-read graphs", async () => {
   const first = "We identify acquisition targets and build target lists.";

@@ -168,6 +168,7 @@ export function planResearch(
     name + " · check one company",
   );
   const reader = operation(research, "read");
+  reader.revision = 2;
   const deep = passagesPerCompany > 1;
   reader.title = deep
     ? "Read up to " + passagesPerCompany + " passages"
@@ -178,7 +179,9 @@ export function planResearch(
     passages: deep ? "balanced" : "matching",
     maxReads: passagesPerCompany,
   };
-  operation(research, "verify").config = { maxChecks: passagesPerCompany };
+  const verifier = operation(research, "verify");
+  verifier.revision = 2;
+  verifier.config = { maxChecks: passagesPerCompany };
   const root = template(
     "market-plan",
     prefix,

@@ -12,6 +12,7 @@ import {
   type ResearchModel,
 } from "../research";
 import { researchModelRefs } from "./models";
+import { passageWindow } from "../research/readers";
 import { defineOperation, toJson } from "./define";
 import {
   need,
@@ -341,64 +342,79 @@ export function agentOperations(dependencies: OperationDependencies) {
     },
   });
 
-  const read = defineOperation({
-    id: "read-facts",
-    title: "Read facts from evidence",
-    description:
-      "A specialist reader extracts one kind of fact with its exact passage. Every fact is only proposed.",
-    config: z
-      .strictObject({
-        kind: z.enum(Object.keys(factValues) as [FactKind, ...FactKind[]]),
-        reader: z.string().min(1).max(300),
-        verifier: z.string().min(1).max(300),
-        // "balanced" also reserves the second read for an unseen search stance.
-        passages: z
-          .enum(["document", "matching", "balanced"])
-          .default("document"),
-        maxReads: z.int().min(1).max(50).default(10),
-      })
-      .refine((c) => c.reader !== c.verifier, "Use two different models"),
-    defaultConfig: {
-      kind: "service_offering",
-      ...researchModelRefs,
-    },
-    inputs: { company: { type: "company" } },
-    outputs: { read: "company", unknown: "company" },
-    effect: "model",
-    grants: ["model.call"],
-    policy: {
-      ...modelPolicy,
-      budget: "At most maxReads calls, up to $0.05 each.",
-      trace: "Passages read and facts proposed.",
-      requires: ["researchModels", "ingest"],
-    },
-    async run({ context, config, inputs: { company } }) {
-      const { kind, reader, verifier } = config;
-      const model = researchModel(reader, kind);
-      const ingest = need(dependencies.ingest, "saved evidence");
-      const documents = [
-        ...new Set(company.observations.map((o) => o.documentId)),
-      ];
-      const targets = (
-        await Promise.all(
-          documents.map(async (documentId) => {
-            const { document } = await savedEvidence(ingest, documentId);
-            const cutoffAt = new Date(
-              Math.max(Date.parse(context.asOf), Date.parse(document.observed)),
-            ).toISOString();
-            const passages: (Passage | null)[] =
-              config.passages === "document"
-                ? [null]
-                : document.mentions
-                    .flatMap(({ excerpt }) => {
+  // A pinned v1 run relies on its original schema digest, mention order and
+  // effect keys. Only new research plans opt in to v2 selection and checks.
+  const read = (revision: 1 | 2) =>
+    defineOperation({
+      id: "read-facts",
+      revision,
+      title:
+        revision === 1
+          ? "Read facts from evidence"
+          : "Read distinct evidence passages",
+      description:
+        "A specialist reader extracts one kind of fact with its exact passage. Every fact is only proposed.",
+      config: z
+        .strictObject({
+          kind: z.enum(Object.keys(factValues) as [FactKind, ...FactKind[]]),
+          reader: z.string().min(1).max(300),
+          verifier: z.string().min(1).max(300),
+          // "balanced" also reserves the second read for an unseen search stance.
+          passages: z
+            .enum(
+              revision === 1
+                ? ["document", "matching"]
+                : ["document", "matching", "balanced"],
+            )
+            .default("document"),
+          maxReads: z.int().min(1).max(50).default(10),
+        })
+        .refine((c) => c.reader !== c.verifier, "Use two different models"),
+      defaultConfig: {
+        kind: "service_offering",
+        ...researchModelRefs,
+      },
+      inputs: { company: { type: "company" } },
+      outputs: { read: "company", unknown: "company" },
+      effect: "model",
+      grants: ["model.call"],
+      policy: {
+        ...modelPolicy,
+        budget: "At most maxReads calls, up to $0.05 each.",
+        trace: "Passages read and facts proposed.",
+        requires: ["researchModels", "ingest"],
+      },
+      async run({ context, config, inputs: { company } }) {
+        const { kind, reader, verifier } = config;
+        const model = researchModel(reader, kind);
+        const ingest = need(dependencies.ingest, "saved evidence");
+        const documents = [
+          ...new Set(company.observations.map((o) => o.documentId)),
+        ];
+        const collected = (
+          await Promise.all(
+            documents.map(async (documentId) => {
+              const { document } = await savedEvidence(ingest, documentId);
+              const cutoffAt = new Date(
+                Math.max(
+                  Date.parse(context.asOf),
+                  Date.parse(document.observed),
+                ),
+              ).toISOString();
+              const passages: (Passage | null)[] =
+                config.passages === "document"
+                  ? [null]
+                  : document.mentions.flatMap(({ excerpt }) => {
                       // Extracted mentions stop at 600 code units. A clipped
                       // sentence may omit its only clue. A repeated quote has
                       // no unique locator, so it cannot identify a single site.
-                      if (!excerpt || excerpt.length >= 600) return [];
+                      if (revision === 2 && (!excerpt || excerpt.length >= 600))
+                        return [];
                       const index = document.text.indexOf(excerpt);
                       if (
                         index < 0 ||
-                        index !== document.text.lastIndexOf(excerpt)
+                        (revision === 2 &&
+                          index !== document.text.lastIndexOf(excerpt))
                       )
                         return [];
                       const start = Array.from(
@@ -406,136 +422,191 @@ export function agentOperations(dependencies: OperationDependencies) {
                       ).length;
                       const end = start + Array.from(excerpt).length;
                       return [{ excerpt, locator: { start, end } }];
-                    })
-                    // The extractor groups clues before alternatives. Use source
-                    // order so a one-read budget does not always prefer support.
-                    .sort((a, b) => a.locator.start - b.locator.start);
-            // Several phrases can match one passage. Read it once.
-            return [
-              ...new Map(passages.map((p) => [JSON.stringify(p), p])).values(),
-            ].map((focus) => ({
-              target: { documentId, cutoffAt, focus },
-              stances: document.mentions
-                .filter((m) => m.excerpt === focus?.excerpt)
-                .map((m) => m.stance),
-            }));
-          }),
-        )
-      ).flat();
-      // Lexical matches guide selection only. They say nothing about the
-      // subject or truth of a claim. Never pass these hints to either model.
-      if (
-        config.passages === "balanced" &&
-        config.maxReads > 1 &&
-        targets.length > 2
-      ) {
-        const first = new Set(targets[0].stances);
-        const opposite = targets.findIndex((t) =>
-          t.stances.some((s) => !first.has(s)),
-        );
-        if (opposite > 1) targets.splice(1, 0, ...targets.splice(opposite, 1));
-      }
-      const claims: Claim[] = [];
-      for (const { target } of targets.slice(0, config.maxReads)) {
-        const id = digest([
-          company.accountId,
-          kind,
-          target.documentId,
-          target.focus,
-          reader,
-        ]);
-        const claim = { ...target, id, kind, reader, verifier };
-        const call = journaled(context, "read:" + id, model);
-        const fact = {
-          ...(await readFact(await researchInput(company, claim), call.model)),
-          // The run's fixed time, so a replay gives the same result.
-          createdAt: context.asOf,
-        };
-        call.check();
-        claims.push({
-          ...claim,
-          status: claimStates[fact.proposal.state] ?? "unknown",
-          value: toJson(fact.proposal.value),
-          fact: toJson(fact),
-          check: null,
-        });
-      }
-      const ids = new Set(claims.map((c) => c.id));
-      const proposed = claims.filter((c) => c.status === "proposed").length;
-      return {
-        port: proposed ? "read" : "unknown",
-        value: {
-          ...company,
-          claims: [...company.claims.filter((c) => !ids.has(c.id)), ...claims],
-        },
-        summary:
-          `${company.row.company_name}: ${proposed} proposed from ${claims.length} passages` +
-          (targets.length > claims.length
-            ? `, ${targets.length - claims.length} not read`
-            : ""),
-      };
-    },
-  });
-
-  const verify = defineOperation({
-    id: "verify-facts",
-    title: "Check facts independently",
-    description:
-      "A different model checks each proposed fact against its cited passage. It cannot change the fact.",
-    config: z.strictObject({ maxChecks: z.int().min(1).max(50).default(10) }),
-    defaultConfig: {},
-    inputs: { company: { type: "company" } },
-    outputs: {
-      supported: "company",
-      contradicted: "company",
-      unknown: "company",
-    },
-    effect: "model",
-    grants: ["model.call"],
-    policy: {
-      ...modelPolicy,
-      budget: "At most maxChecks calls, up to $0.05 each.",
-      trace: "Facts supported, contradicted and unknown.",
-      requires: ["researchModels", "ingest"],
-    },
-    async run({ context, config, inputs: { company } }) {
-      const claims: Claim[] = [];
-      let checks = 0;
-      for (const claim of company.claims) {
-        if (claim.status !== "proposed" || checks >= config.maxChecks) {
-          claims.push(claim);
-          continue;
+                    });
+              // V1 used the extractor order, which groups clues before alternatives.
+              if (revision === 2)
+                passages.sort(
+                  (a, b) => (a?.locator.start ?? 0) - (b?.locator.start ?? 0),
+                );
+              // Several phrases can match one passage. Read it once.
+              return [
+                ...new Map(
+                  passages.map((p) => [JSON.stringify(p), p]),
+                ).values(),
+              ].map((focus) => ({
+                target: { documentId, cutoffAt, focus },
+                stances: document.mentions
+                  .filter((m) => m.excerpt === focus?.excerpt)
+                  .map((m) => m.stance),
+              }));
+            }),
+          )
+        ).flat();
+        // Repeated boilerplate may be about different sites. Keep the original
+        // observation links. Spend at most one balanced read on that exact text.
+        const seen = new Set<string>();
+        const targets =
+          config.passages === "balanced"
+            ? collected.filter(({ target }) => {
+                const quote = target.focus?.excerpt;
+                if (!quote || seen.has(quote)) return false;
+                seen.add(quote);
+                return true;
+              })
+            : collected;
+        // Lexical matches guide selection only. They say nothing about the
+        // subject or truth of a claim. Never pass these hints to either model.
+        if (
+          config.passages === "balanced" &&
+          config.maxReads > 1 &&
+          targets.length > 2
+        ) {
+          const first = new Set(targets[0].stances);
+          const opposite = targets.findIndex((t) =>
+            t.stances.some((s) => !first.has(s)),
+          );
+          if (opposite > 1)
+            targets.splice(1, 0, ...targets.splice(opposite, 1));
         }
-        checks++;
-        const call = journaled(
-          context,
-          "verify:" + claim.id,
-          researchModel(claim.verifier, claim.kind),
-        );
-        const check = {
-          ...(await verifyFact(
-            await researchInput(company, claim),
-            claim.fact as unknown as FactObservation,
-            call.model,
-          )),
-          checkedAt: context.asOf,
+        const claims: Claim[] = [];
+        for (const { target } of targets.slice(0, config.maxReads)) {
+          const id = digest([
+            company.accountId,
+            kind,
+            target.documentId,
+            target.focus,
+            reader,
+          ]);
+          const claim = { ...target, id, kind, reader, verifier };
+          const call = journaled(context, "read:" + id, model);
+          const fact = {
+            ...(await readFact(
+              await researchInput(company, claim),
+              call.model,
+            )),
+            // The run's fixed time, so a replay gives the same result.
+            createdAt: context.asOf,
+          };
+          call.check();
+          claims.push({
+            ...claim,
+            status: claimStates[fact.proposal.state] ?? "unknown",
+            value: toJson(fact.proposal.value),
+            fact: toJson(fact),
+            check: null,
+          });
+        }
+        const ids = new Set(claims.map((c) => c.id));
+        const proposed = claims.filter((c) => c.status === "proposed").length;
+        return {
+          port: proposed ? "read" : "unknown",
+          value: {
+            ...company,
+            claims: [
+              ...company.claims.filter((c) => !ids.has(c.id)),
+              ...claims,
+            ],
+          },
+          summary:
+            `${company.row.company_name}: ${proposed} proposed from ${claims.length} passages` +
+            (collected.length > claims.length
+              ? `, ${collected.length - claims.length} not read`
+              : ""),
         };
-        call.check();
-        claims.push({ ...claim, status: check.verdict, check: toJson(check) });
-      }
-      const count = (status: Claim["status"]) =>
-        claims.filter((c) => c.status === status).length;
-      return {
-        // Contrary evidence is never hidden behind a supported fact.
-        port: count("contradicted")
-          ? "contradicted"
-          : count("supported")
-            ? "supported"
-            : "unknown",
-        value: { ...company, claims },
-        summary: `${company.row.company_name}: ${count("supported")} supported, ${count("contradicted")} contradicted, ${count("unknown") + count("proposed")} unknown`,
-      };
-    },
-  });
-  return [decide, read, verify];
+      },
+    });
+
+  const verify = (revision: 1 | 2) =>
+    defineOperation({
+      id: "verify-facts",
+      revision,
+      title:
+        revision === 1
+          ? "Check facts independently"
+          : "Check facts in the supplied context",
+      description:
+        "A different model checks each proposed fact against its cited passage. It cannot change the fact.",
+      config: z.strictObject({ maxChecks: z.int().min(1).max(50).default(10) }),
+      defaultConfig: {},
+      inputs: { company: { type: "company" } },
+      outputs: {
+        supported: "company",
+        contradicted: "company",
+        unknown: "company",
+      },
+      effect: "model",
+      grants: ["model.call"],
+      policy: {
+        ...modelPolicy,
+        budget: "At most maxChecks calls, up to $0.05 each.",
+        trace: "Facts supported, contradicted and unknown.",
+        requires: ["researchModels", "ingest"],
+      },
+      async run({ context, config, inputs: { company } }) {
+        const claims: Claim[] = [];
+        let checks = 0;
+        for (const claim of company.claims) {
+          if (claim.status !== "proposed" || checks >= config.maxChecks) {
+            claims.push(claim);
+            continue;
+          }
+          checks++;
+          const call = journaled(
+            context,
+            "verify:" + claim.id,
+            researchModel(claim.verifier, claim.kind),
+          );
+          const input = await researchInput(company, claim);
+          const check = {
+            ...(await verifyFact(
+              input,
+              claim.fact as unknown as FactObservation,
+              call.model,
+            )),
+            checkedAt: context.asOf,
+          };
+          call.check();
+          if (revision === 2 && input.focus && check.passage) {
+            const { offset, text } = passageWindow(
+              Array.from(input.snapshot.document.text),
+              input.focus,
+            );
+            const { start, end } = check.passage.locator;
+            if (start < offset || end > offset + Array.from(text).length) {
+              claims.push({
+                ...claim,
+                status: "unknown",
+                check: toJson({
+                  ...check,
+                  proposalHash: null,
+                  verdict: "unknown",
+                  reason: "outside_input",
+                  passage: null,
+                  probabilities: null,
+                }),
+              });
+              continue;
+            }
+          }
+          claims.push({
+            ...claim,
+            status: check.verdict,
+            check: toJson(check),
+          });
+        }
+        const count = (status: Claim["status"]) =>
+          claims.filter((c) => c.status === status).length;
+        return {
+          // Contrary evidence is never hidden behind a supported fact.
+          port: count("contradicted")
+            ? "contradicted"
+            : count("supported")
+              ? "supported"
+              : "unknown",
+          value: { ...company, claims },
+          summary: `${company.row.company_name}: ${count("supported")} supported, ${count("contradicted")} contradicted, ${count("unknown") + count("proposed")} unknown`,
+        };
+      },
+    });
+  return [decide, read(1), verify(1), read(2), verify(2)];
 }

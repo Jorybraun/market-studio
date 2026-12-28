@@ -47,6 +47,7 @@ export type OperationSpec<
   O extends Outputs,
 > = {
   id: string;
+  revision?: number;
   title: string;
   description: string;
   config: C;
@@ -107,7 +108,7 @@ export function defineOperation<
   });
   return {
     id,
-    revision: 1,
+    revision: spec.revision ?? 1,
     title,
     description,
     config,

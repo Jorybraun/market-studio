@@ -251,12 +251,15 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
   mcp.registerTool(
     "get_operation",
     {
-      description: "Read one step's settings, default ports and permissions.",
-      inputSchema: { operation: id },
+      description:
+        "Read one step's settings, default ports and permissions. Request its pinned revision. Omission keeps revision 1.",
+      inputSchema: { operation: id, revision: z.int().positive().default(1) },
       annotations: reads,
     },
-    async ({ operation }) => {
-      const entry = (await open()).catalog.find((c) => c.id === operation);
+    async ({ operation, revision }) => {
+      const entry = (await open()).catalog.find(
+        (c) => c.id === operation && c.revision === revision,
+      );
       if (!entry) throw Error("Unknown operation: " + operation);
       const { ports } = server.catalog.get(`${entry.id}@${entry.revision}`)!;
       return text({ ...entry, ports: ports(entry.defaultConfig) });

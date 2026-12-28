@@ -58,6 +58,16 @@ async function setup() {
 
 test("research proposals reject ambiguous briefs and never overwrite saved graphs", async () => {
   const { call, storage } = await setup();
+  const operation = "read-facts";
+  const legacy = await call("get_operation", { operation });
+  expect(legacy.revision).toBe(1);
+  expect(JSON.stringify(legacy.config)).not.toContain("balanced");
+  const current = await call("get_operation", { operation, revision: 2 });
+  expect(current.revision).toBe(2);
+  expect(JSON.stringify(current.config)).toContain("balanced");
+  await expect(
+    call("get_operation", { operation, revision: 3 }),
+  ).rejects.toThrow("Unknown operation");
   await expect(
     call("plan_research", {
       ...brief,
@@ -83,6 +93,8 @@ test("research proposals reject ambiguous briefs and never overwrite saved graph
     maxPerIndustry: 10,
   });
   expect(plan.definitions[1].nodes[0].config).toEqual({ maxPerIndustry: 10 });
+  expect(plan.definitions[2].nodes[1].revision).toBe(2);
+  expect(plan.definitions[2].nodes[2].revision).toBe(2);
   expect(plan.definitions[2].nodes[1].config).toMatchObject({
     kind: "workflow_step",
     passages: "matching",

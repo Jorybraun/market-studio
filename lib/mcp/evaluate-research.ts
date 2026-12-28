@@ -317,6 +317,12 @@ async function prepareWorksheet(
       });
       if (!checked.success) return "unchecked";
       if (checked.data.passage) {
+        const { start, end } = checked.data.passage.locator;
+        if (
+          start < view.offset ||
+          end > view.offset + Array.from(view.text).length
+        )
+          return "unchecked";
         const match = resolvePassage(
           snapshot,
           claim.cutoffAt,
