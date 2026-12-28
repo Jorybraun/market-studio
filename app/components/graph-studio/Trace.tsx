@@ -5,6 +5,7 @@ import { factValues, type FactKind } from "../../../lib/research/facts";
 import type { GraphDefinition } from "../../../lib/workflow/contract";
 import { evidence } from "../../../lib/workflow/data";
 import { Status } from "./GraphCanvas";
+import { ResearchList } from "./ResearchList";
 import {
   graphKey,
   runsUnder,
@@ -504,6 +505,7 @@ function Data({ value }: { value: unknown }) {
 
 export function Trace({
   run,
+  testData = false,
   revisions,
   prefix,
   node,
@@ -511,6 +513,7 @@ export function Trace({
   onShow,
 }: {
   run: RunSnapshot;
+  testData?: boolean;
   revisions: Revisions;
   prefix: string[];
   node?: string;
@@ -554,6 +557,14 @@ export function Trace({
           key={i}
         >
           <h4>Reviewed research packet · {words(choice)}</h4>
+          {choice === "approved" && (
+            <ResearchList
+              run={run}
+              testData={testData}
+              payload={payload}
+              question={packet.safeParse(payload).data?.market.question ?? ""}
+            />
+          )}
           <Packet payload={payload} reviewed />
         </section>
       ))}

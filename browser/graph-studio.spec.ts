@@ -125,6 +125,37 @@ for (const pilot of [
       await expect(page.getByLabel("Reviewed companies")).toContainText(
         pilot.contrary,
       );
+      await page.getByRole("button", { name: "Open company list" }).click();
+      const dialog = page.getByRole("dialog", { name: "Company evidence" });
+      const results = dialog.getByRole("list", { name: "Matching companies" });
+      await expect(dialog).toContainText("Fictional test data");
+      await expect(results.getByRole("button")).toHaveCount(3);
+      await dialog.getByRole("button", { name: "Contradicted 1" }).click();
+      await expect(results.getByRole("button")).toHaveCount(1);
+      await expect(dialog.getByLabel("Selected evidence")).toContainText(
+        pilot.contrary,
+      );
+      const search = dialog.getByRole("searchbox");
+      await search.fill("no matching row");
+      await expect(
+        dialog.getByRole("button", { name: "Download CSV (0)" }),
+      ).toBeDisabled();
+      await search.clear();
+      const downloading = page.waitForEvent("download");
+      await dialog.getByRole("button", { name: "Download CSV (1)" }).click();
+      const download = await downloading;
+      expect(download.suggestedFilename()).toContain(id + "-r2");
+      expect(download.suggestedFilename()).toMatch(/^fictional-/);
+      const stream = await download.createReadStream();
+      const chunks: Buffer[] = [];
+      for await (const chunk of stream) chunks.push(chunk);
+      const csv = Buffer.concat(chunks).toString("utf8");
+      expect(csv).toContain(pilot.contrary);
+      expect(csv).toContain("Fictional test data");
+      expect(csv).not.toContain(pilot.company);
+      expect(csv).not.toContain(pilot.gap);
+      await page.keyboard.press("Escape");
+      await expect(dialog).not.toBeVisible();
       const runId = await page.getByLabel("Runs").inputValue();
       const score = JSON.parse(
         await call("evaluate_research", {
@@ -155,6 +186,17 @@ for (const pilot of [
       await expect(page.getByLabel("Reviewed companies")).toContainText(
         pilot.company,
       );
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.getByRole("button", { name: "Open company list" }).click();
+      await expect(dialog).toBeVisible();
+      expect(
+        await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      ).toBe(true);
+      await dialog.getByRole("button", { name: "Unknown 1" }).click();
+      await expect(dialog.getByLabel("Selected evidence")).toContainText(
+        pilot.gap,
+      );
+      await dialog.getByRole("button", { name: "Close company list" }).click();
       await expect(
         page.getByRole("button", { name: /^approved$/i }),
       ).toHaveCount(0);

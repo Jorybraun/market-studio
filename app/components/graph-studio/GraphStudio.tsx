@@ -1053,6 +1053,7 @@ export function GraphStudio() {
               viewing ? (
                 <Trace
                   run={run}
+                  testData={workspace.testData}
                   revisions={workspace.revisions}
                   prefix={path}
                   node={
