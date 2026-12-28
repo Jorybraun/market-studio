@@ -40,6 +40,60 @@ async function agent(baseURL: string | undefined) {
   };
 }
 
+test("Eve keeps the graph and review actions visible on small and large screens", async ({
+  page,
+}) => {
+  await open(page, "market-plan");
+  await page.getByRole("button", { name: "New graph" }).click();
+  const eve = page.getByRole("region", { name: "Eve", exact: true });
+  await expect(
+    eve.getByRole("heading", { name: "What should Eve build?" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Research brief" }),
+  ).toHaveCount(0);
+  await expect(page.getByLabel("Needs setup")).toHaveCount(0);
+  await eve.getByRole("button", { name: "Ice cream orders" }).click();
+  await eve.getByRole("textbox").press("Enter");
+  const apply = eve.getByRole("button", { name: "Apply", exact: true });
+  for (const [width, height] of [
+    [1280, 720],
+    [390, 844],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(apply).toBeInViewport({ ratio: 1 });
+    await expect(eve.getByRole("button", { name: "Dismiss" })).toBeInViewport({
+      ratio: 1,
+    });
+    await expect(page.getByLabel("Step details")).toHaveCount(0);
+    await expect(
+      page.locator(".react-flow__node", { hasText: "Research each company" }),
+    ).toBeInViewport({ ratio: 0.999 });
+    await expect
+      .poll(async () => {
+        const graph = await page.getByRole("application").boundingBox();
+        const proposal = await eve.boundingBox();
+        return (
+          graph &&
+          proposal &&
+          graph.width > 240 &&
+          graph.height > 180 &&
+          (width > 820
+            ? graph.x + graph.width <= proposal.x + 1
+            : graph.y + graph.height <= proposal.y + 1)
+        );
+      })
+      .toBe(true);
+    await eve
+      .getByRole("region", { name: "Proposed changes" })
+      .evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await expect(apply).toBeInViewport({ ratio: 1 });
+  }
+  await eve.getByRole("button", { name: "Dismiss" }).click();
+  await expect(eve.getByRole("textbox")).toHaveValue(/ice cream makers/);
+  await expect(page.getByLabel("Step details")).toBeVisible();
+});
+
 for (const pilot of [
   {
     name: "Food manufacturing",

@@ -316,6 +316,21 @@ export function GraphStudio() {
   }, [viewing, run, scope]);
 
   const previewing = proposal?.graph === scope?.graph ? proposal : null;
+  useEffect(() => {
+    if (!previewing) return;
+    let frame = 0;
+    const refit = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        void flow.current?.fitView({ padding: 0.12, maxZoom: 1 });
+      });
+    };
+    window.addEventListener("resize", refit);
+    return () => {
+      window.removeEventListener("resize", refit);
+      cancelAnimationFrame(frame);
+    };
+  }, [previewing]);
   const preview = useMemo(() => {
     if (!previewing || !scope) return null;
     const { changes: list } = previewing.proposal;
@@ -756,6 +771,12 @@ export function GraphStudio() {
   };
 
   const runs = workspace.runs.filter((r) => r.graph === root);
+  const empty =
+    graph === root &&
+    !definition.nodes.length &&
+    !definition.edges.length &&
+    !Object.keys(definition.inputs).length &&
+    !Object.keys(definition.outputs).length;
   const node = selected?.type === "node" ? selected.id : undefined;
   const heading = node
     ? (definition.nodes.find((n) => n.id === node)?.title ??
@@ -864,7 +885,7 @@ export function GraphStudio() {
         )}
       </header>
       <div className="gs-work">
-        <div className="gs-canvas">
+        <div className="gs-canvas" data-preview={!!previewing}>
           <GraphCanvas
             key={[
               viewing ? run?.id : "edit",
@@ -997,13 +1018,7 @@ export function GraphStudio() {
           {!viewing && (
             <EveBar
               key={"eve-" + graph}
-              empty={
-                graph === root &&
-                !definition.nodes.length &&
-                !definition.edges.length &&
-                !Object.keys(definition.inputs).length &&
-                !Object.keys(definition.outputs).length
-              }
+              empty={empty}
               testData={workspace.testData}
               proposal={previewing}
               reply={reply}
@@ -1041,7 +1056,7 @@ export function GraphStudio() {
             />
           )}
         </div>
-        {drawer && (
+        {drawer && !previewing && (
           <aside className="gs-drawer" aria-label="Step details">
             <div className="gs-line gs-heading">
               <h2>{heading}</h2>
@@ -1074,7 +1089,15 @@ export function GraphStudio() {
                 definition={definition}
                 context={workspace}
                 selected={selected}
-                issues={viewing ? [] : found}
+                issues={
+                  viewing
+                    ? []
+                    : empty
+                      ? found.filter(
+                          (i) => i.message !== "Graph: add at least one node",
+                        )
+                      : found
+                }
                 locked={
                   viewing
                     ? "This is the version the run used."
