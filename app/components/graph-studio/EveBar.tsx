@@ -18,6 +18,18 @@ function describe({ proposal, preview }: Proposal) {
     proposal.changes.filter((c) => c.type === type).length;
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
   return [
+    ...proposal.changes.flatMap((c) =>
+      c.type === "setDashboard"
+        ? [
+            "Dashboard · " +
+              c.view.title +
+              " · " +
+              c.view.metric +
+              " · " +
+              c.view.population,
+          ]
+        : [],
+    ),
     nodes.length ? "Adds " + nodes.join(", ") : "",
     ...proposal.changes.flatMap((c) =>
       c.type === "replaceNode" ? ["Changes " + c.node.title] : [],

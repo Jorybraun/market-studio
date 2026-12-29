@@ -1,4 +1,4 @@
-export const guideVersion = 12;
+export const guideVersion = 13;
 
 // What an agent must know to build a good graph without reading this repository.
 export const guide = `# Market Studio builder guide, version ${guideVersion}
@@ -49,6 +49,10 @@ Market Studio finds companies in a market, researches them with evidence, qualif
 - Limit an agent to the sites it needs. Give it one job.
 
 Use replay_run on a completed run to check its pinned graph against the journal offline. Report changed paths and missing receipts. An incomplete replay needs investigation before reuse.
+
+## Reviewed dashboards
+
+Use ask_eve to propose a dashboard on a graph. Choose coverage, contradictions, gaps or recency for the graph or workspace. The operator can filter by evidence type and UTC observation dates, inspect the contributing companies and pin the selected runs when saving a revision in Studio. Held identities remain separate and unknowns remain in the denominator. A dashboard does not run research or approve a list.
 
 ## Events
 

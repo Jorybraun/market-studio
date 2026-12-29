@@ -1356,6 +1356,106 @@ test("a scripted Eve specialist handoff is editable, reviewed and replayed on a 
   );
   const replay = JSON.parse(await call("replay_run", { run: completed.run }));
   expect(replay).toMatchObject({ status: "same", changes: [], missing: [] });
+  await open(page, root.id);
+  const dashboard = page.getByRole("button", {
+    name: "Dashboard",
+    exact: true,
+  });
+  const loading = Promise.withResolvers<void>();
+  await page.route("**/api/workflow", async (route) => {
+    if (route.request().postDataJSON()?.op === "accounts")
+      await loading.promise;
+    await route.continue();
+  });
+  await dashboard.click();
+  const board = page.getByRole("dialog", { name: "Evidence by company" });
+  try {
+    await expect(board).toContainText("Opening reviewed lists");
+    await expect(
+      board.getByRole("button", { name: "Refresh lists" }),
+    ).toBeDisabled();
+  } finally {
+    loading.resolve();
+  }
+  await expect(board).toContainText("3 distinct companies");
+  await board.getByRole("button", { name: /Unknown/ }).click();
+  await expect(
+    board.getByRole("region", { name: "Contributing companies" }),
+  ).toContainText("Summit Scoops");
+  await board.getByText(/Summit Scoops · Unknown/).click();
+  const contributing = board.getByRole("region", {
+    name: "Contributing companies",
+  });
+  await expect(contributing).toContainText(
+    /Fictional dispatch check · Run [0-9]+ · r1/,
+  );
+  await expect(contributing).toContainText(
+    "What changes between order intake and packing?",
+  );
+  await expect(contributing).toContainText(
+    "No checked evidence in this selection.",
+  );
+  await board.getByRole("button", { name: /Contradicted/ }).click();
+  await board.getByText(/Glacier Kitchen · Contradicted/).click();
+  await expect(contributing).toContainText("Claim under review");
+  await expect(contributing).toContainText(
+    /Fictional dispatch check · Run [0-9]+ · r1/,
+  );
+  await expect(contributing).toContainText("automatically sync revised orders");
+  if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1") {
+    await page.screenshot({
+      path: test.info().outputPath("synthetic-dashboard.png"),
+      animations: "disabled",
+    });
+  }
+  await board.getByRole("button", { name: "Pin to graph" }).click();
+  await page.getByRole("button", { name: "Save r2", exact: true }).click();
+  await expect(page.getByLabel("Save state")).toContainText("Saved r2");
+  await open(page, root.id);
+  await dashboard.click();
+  await expect(board).toContainText("Pinned selection");
+  await expect(board).toContainText("3 distinct companies");
+  await board.getByRole("button", { name: "Refresh lists" }).click();
+  await expect(board).toContainText("Reviewed lists");
+  await board.getByRole("button", { name: "Close dashboard" }).click();
+  const pinned = JSON.parse(
+    await call("get_graph", { graph: root.id, revision: 2 }),
+  );
+  expect(pinned.definition.dashboard.snapshot).toEqual({
+    mode: "test",
+    runs: [completed.run],
+    reviews: [expect.stringMatching(/^[a-f0-9]{64}$/)],
+  });
+  // Neither r2 nor r3 has a run. The saved graph library is the source of truth.
+  await call("save_graph", {
+    definition: {
+      ...pinned.definition,
+      dashboard: { ...pinned.definition.dashboard, title: "New dispatch view" },
+    },
+    baseRevision: 2,
+  });
+  await open(page, root.id);
+  await dashboard.click();
+  const latest = page.getByRole("dialog", { name: "New dispatch view" });
+  await expect(latest).toContainText("3 distinct companies");
+  const selector = page.getByLabel("Dashboard revision");
+  await selector.selectOption(root.id + "@2");
+  await expect(board).toContainText("Viewing saved r2 read only");
+  await expect(board).toContainText("3 distinct companies");
+  await expect(
+    board.getByRole("button", { name: "Refresh lists" }),
+  ).toBeDisabled();
+  await expect(board.getByRole("button", { name: "Pin to graph" })).toHaveCount(
+    0,
+  );
+  await board.getByText(/View settings/).click();
+  await expect(board.getByLabel("Dashboard title")).toBeDisabled();
+  await selector.selectOption("");
+  await expect(latest.getByLabel("Dashboard title")).toHaveValue(
+    "New dispatch view",
+  );
+  await latest.getByRole("button", { name: "Close dashboard" }).click();
+  await expect(page.getByLabel("Save state")).toContainText("Saved r3");
 });
 
 test("the canvas distinguishes a pinned specialist from the latest editable draft by keyboard", async ({

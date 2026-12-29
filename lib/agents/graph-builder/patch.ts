@@ -1,3 +1,4 @@
+import { dashboardProposal } from "../../workflow/dashboard";
 import { z } from "zod";
 import {
   edge,
@@ -8,6 +9,7 @@ import {
 } from "../../workflow/contract";
 
 export const graphChange = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("setDashboard"), view: dashboardProposal }),
   z.strictObject({
     type: z.literal("rename"),
     name: graphDefinition.shape.name,
@@ -40,6 +42,13 @@ export function applyPatch(
   };
   for (const change of changes) {
     switch (change.type) {
+      case "setDashboard":
+        next.dashboard = {
+          ...change.view,
+          ...(next.dashboard?.population === change.view.population &&
+            next.dashboard.snapshot && { snapshot: next.dashboard.snapshot }),
+        };
+        break;
       case "rename":
         next.name = change.name;
         break;
