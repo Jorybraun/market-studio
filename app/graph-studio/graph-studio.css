@@ -787,7 +787,8 @@
 .gs-proposal-actions .primary {
   flex: 1;
 }
-.gs-proposal-body .gs-assignment {
+.gs-proposal-body .gs-assignment,
+.gs-versions .gs-assignment {
   margin-top: 8px;
   padding: 10px 12px;
   border: 1px solid var(--line);
@@ -809,6 +810,47 @@
 .gs-compare div:first-of-type {
   color: var(--muted);
 }
+.gs-versions {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.gs-versions p,
+.gs-versions li {
+  color: var(--muted);
+  font-size: 12px;
+}
+.gs-versions .gs-assignment {
+  margin: 0;
+}
+.gs-versions .gs-compare {
+  grid-template-columns: minmax(0, 1fr);
+}
+.gs-versions .gs-compare div:last-child p {
+  color: var(--ink);
+}
+.gs-version-action {
+  position: sticky;
+  bottom: -12px;
+  background: var(--card);
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--line);
+}
+.gs-version-action button {
+  width: 100%;
+}
+.gs-versions summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.gs-listener-warning {
+  background: var(--tint);
+  padding: 10px 12px;
+  border-inline-start: 2px solid var(--ink);
+}
+.gs-listener-warning p + p {
+  margin-top: 5px;
+}
+.gs-versions .gs-assignment summary,
 .gs-proposal-body .gs-assignment summary {
   margin-bottom: 0;
 }

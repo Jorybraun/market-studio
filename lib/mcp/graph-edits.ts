@@ -7,7 +7,14 @@ import {
   operationKey,
   type GraphDefinition,
 } from "../workflow/contract";
-import { checkGraph, loadLibrary, nodePorts } from "../workflow/graph";
+import {
+  checkGraph,
+  loadLibrary,
+  nodePorts,
+  type Library,
+} from "../workflow/graph";
+import { typeSchema } from "../workflow-operations/types";
+import { compareDefinitions } from "../workflow/revision-comparison";
 import type { Server } from "../workflow-api";
 
 const edit = z.strictObject({ draft: z.uuid(), version: z.int().positive() });
@@ -50,22 +57,52 @@ const result = (value: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(value) }],
 });
 
-export function registerGraphEdits(mcp: McpServer, server: Server) {
+// An unconnected boundary may never be inspected by an operation. Resolve
+// it just as start() resolves supplied values, including nested list types.
+export function checkMcpDefinition(
+  server: Server,
+  definition: GraphDefinition,
+  library: Library,
+) {
+  const issues = checkGraph(definition, library, server.catalog);
+  for (const side of ["inputs", "outputs"] as const) {
+    for (const [name, { type }] of Object.entries(definition[side])) {
+      try {
+        typeSchema(type, (id, revision) => server.storage.data(id, revision));
+      } catch {
+        issues.push(`Graph: unresolved type "${type}" at ${side}.${name}`);
+      }
+    }
+  }
+  return issues;
+}
+
+export async function mcpGraphProblems(
+  server: Server,
+  definition: GraphDefinition,
+) {
+  const library = await loadLibrary(definition, (ref) =>
+    server.storage.graph(ref),
+  );
+  const validate = (body: GraphDefinition) =>
+    checkMcpDefinition(server, body, library);
+  return [
+    ...validate(definition),
+    ...library.flatMap(({ definition: body, revision }) =>
+      validate(body).map((issue) => body.id + "@" + revision + ": " + issue),
+    ),
+  ];
+}
+
+export function registerGraphEdits(
+  mcp: McpServer,
+  server: Server,
+  preflight: (definition: GraphDefinition) => Promise<unknown>,
+) {
   const { storage, catalog } = server;
   const { drafts } = storage;
-  const problems = async (definition: GraphDefinition) => {
-    const library = await loadLibrary(definition, (ref) => storage.graph(ref));
-    const validate = (body: GraphDefinition) =>
-      checkGraph(body, library, catalog);
-    return [
-      ...validate(definition),
-      ...library.flatMap(({ definition: body, revision }) =>
-        validate(body).map((issue) => body.id + "@" + revision + ": " + issue),
-      ),
-    ];
-  };
   const check = async (definition: GraphDefinition) => {
-    const issues = await problems(definition);
+    const issues = await mcpGraphProblems(server, definition);
     return {
       graph: definition.id,
       issueCount: issues.length,
@@ -76,20 +113,31 @@ export function registerGraphEdits(mcp: McpServer, server: Server) {
     "begin_graph_edit",
     {
       description:
-        "Open an isolated working draft. Give graph and baseRevision, or 0 and name for a blank canvas. Each edit extends its 24-hour lifetime. Nothing runs or appears in saved graphs until save_graph_edit.",
+        "Open an isolated draft against the latest baseRevision. Give 0 and name to start blank. Optionally copy an older definition of this graph with restoreRevision. Existing runs and revisions stay intact. Changes expire after 24 hours without an edit. No save or execution.",
       inputSchema: z.strictObject({
         graph: id,
         baseRevision: z.int().nonnegative(),
+        restoreRevision: z.int().positive().optional(),
         name: graphDefinition.shape.name.optional(),
       }),
     },
-    async ({ graph, baseRevision, name }) => {
+    async ({ graph, baseRevision, name, restoreRevision }) => {
       const latest =
         (await storage.graphs()).find((g) => g.graph === graph)?.revision ?? 0;
       if (latest !== baseRevision)
         throw Error("Choose the latest saved revision before editing.");
+      if (
+        restoreRevision &&
+        (restoreRevision >= baseRevision || name !== undefined)
+      )
+        throw Error(
+          "Restore an earlier revision of this saved graph without a new name.",
+        );
       const definition = baseRevision
-        ? await storage.graph({ graph, revision: baseRevision })
+        ? await storage.graph({
+            graph,
+            revision: restoreRevision ?? baseRevision,
+          })
         : graphDefinition.parse({
             schemaVersion: 1,
             id: graph,
@@ -103,6 +151,7 @@ export function registerGraphEdits(mcp: McpServer, server: Server) {
       return result({
         ...(await check(definition)),
         baseRevision,
+        ...(restoreRevision && { restoreRevision }),
         ...(await drafts.begin(definition, baseRevision)),
       });
     },
@@ -202,6 +251,44 @@ export function registerGraphEdits(mcp: McpServer, server: Server) {
     },
   );
   mcp.registerTool(
+    "compare_graph_edit",
+    {
+      description:
+        "Compare an exact draft version against its saved base before saving. Review changed cards, ports, edges, child pins, permissions, event listeners and draft preflight. No model, connector, save or run. A stale draft must be reopened.",
+      annotations: { readOnlyHint: true },
+      inputSchema: edit,
+    },
+    async ({ draft, version }) => {
+      const { definition, baseRevision } = await drafts.read(draft, version);
+      const graph = definition.id;
+      const base = baseRevision
+        ? await storage.graph({ graph, revision: baseRevision })
+        : undefined;
+      if (baseRevision && !base)
+        throw Error("Draft base revision unavailable.");
+      const children = (root: GraphDefinition) =>
+        loadLibrary(root, (ref) => storage.graph(ref));
+      const changes = compareDefinitions(
+        base,
+        definition,
+        base ? await children(base) : [],
+        await children(definition),
+        catalog,
+      );
+      const checks = await preflight(definition);
+      const latest = (await storage.revisions(graph))[0]?.revision ?? 0;
+      return result({
+        graph,
+        version,
+        baseRevision,
+        latestRevision: latest,
+        stale: latest !== baseRevision,
+        changes,
+        preflight: checks,
+      });
+    },
+  );
+  mcp.registerTool(
     "save_graph_edit",
     {
       description:
@@ -210,7 +297,7 @@ export function registerGraphEdits(mcp: McpServer, server: Server) {
     },
     async ({ draft, version }) => {
       const { definition, baseRevision } = await drafts.read(draft, version);
-      const issues = await problems(definition);
+      const issues = await mcpGraphProblems(server, definition);
       if (issues.length) throw Error(issues.slice(0, 20).join("\n"));
       const prior = baseRevision
         ? await storage.layout({ graph: definition.id, revision: baseRevision })

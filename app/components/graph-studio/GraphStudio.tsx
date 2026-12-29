@@ -17,7 +17,9 @@ import { Config } from "./Config";
 import { ReviewDashboard } from "./ReviewDashboard";
 import { BusinessBrief } from "./BusinessBrief";
 import { agentGraphProblems } from "../../../lib/agents/graph-builder/agent-routes";
-import { graphEdits, EveBar, RunReview } from "./EveBar";
+import { EveBar, RunReview } from "./EveBar";
+import { graphEdits } from "./GraphChanges";
+import { RevisionHistory, eventSources } from "./RevisionHistory";
 import type { BriefFields } from "./ResearchBrief";
 import { GraphCanvas, Status, type Flow, type Selection } from "./GraphCanvas";
 import {
@@ -47,7 +49,11 @@ import { pathTitles, Trace } from "./Trace";
 
 type History = { now: Draft; past: Draft[]; merge?: string };
 type Review = Pick<RunSnapshot, "id" | "revision" | "number">;
-type Notice = { text: string; action?: { label: string; run: () => void } };
+type Notice = {
+  text: string;
+  restoredGraph?: string;
+  action?: { label: string; run: () => void };
+};
 
 const noMarks = {
   nodes: new Set<string>(),
@@ -66,7 +72,9 @@ export function GraphStudio() {
   const [root, setRoot] = useState("");
   const [trail, setTrail] = useState<Crumb[]>([]);
   const [selected, setSelected] = useState<Selection>(null);
-  const [tab, setTab] = useState<"config" | "agents" | "trace">("config");
+  const [tab, setTab] = useState<"config" | "agents" | "trace" | "versions">(
+    "config",
+  );
   const [drawer, setDrawer] = useState(true);
   const [runId, setRunId] = useState<string | null>(null);
   const [viewing, setViewing] = useState(false);
@@ -390,7 +398,6 @@ export function GraphStudio() {
         .filter(
           (edge) =>
             edits.removedWires.has(edge.id) &&
-            !edits.addedWires.has(edge.id) &&
             kept.has(edge.from.node) &&
             kept.has(edge.to.node),
         )
@@ -410,7 +417,7 @@ export function GraphStudio() {
       marks: {
         nodes: new Set(edits.added.map((n) => n.id)),
         edited: new Set(edits.edited.keys()),
-        added: edits.addedWires,
+        added: new Set([...edits.addedWires, ...edits.changedWires]),
         removed,
       },
     };
@@ -583,6 +590,39 @@ export function GraphStudio() {
     setSaving(false);
   };
 
+  const loadBlocked = locked
+    ? "Return to editing before loading a draft."
+    : saving || starting
+      ? "Finish saving or close the run form first."
+      : change.program.length || change.moved
+        ? "Save or undo this graph’s changes before loading a revision."
+        : undefined;
+  const loadRevision = (revision: number) => {
+    const prior = workspace.revisions[graphKey(graph, revision)];
+    if (
+      loadBlocked ||
+      !prior ||
+      prior.id !== graph ||
+      revision >= saved.revision ||
+      digest(prior) === digest(saved.definition)
+    )
+      return;
+    planningTurn.current++;
+    setSelected(null);
+    setReply("");
+    setTab("config");
+    // Only the editable definition changes. Save still compares against the
+    // latest revision and the parent keeps its current child reference.
+    edit(structuredClone(prior));
+    const listener =
+      eventSources(prior).length || eventSources(saved.definition).length;
+    setNotice({
+      restoredGraph: graph,
+      text:
+        `Loaded r${revision} as a draft. Saving creates r${saved.revision + 1}.` +
+        (listener ? " Check event listeners before saving." : ""),
+    });
+  };
   const undo = () => {
     const h = histories[graph];
     if (!h?.past.length) return;
@@ -592,6 +632,7 @@ export function GraphStudio() {
       [graph]: { now, past: h.past.slice(0, -1) },
     });
     setSelected(null);
+    if (notice?.restoredGraph === graph) setNotice(null);
     void verify(now.definition);
   };
 
@@ -1130,6 +1171,7 @@ export function GraphStudio() {
             }}
             onSelect={(s) => {
               setSelected(s);
+              if (s && tab === "versions") setTab("config");
               if (s) setDrawer(true);
             }}
             onMove={(moves: GraphLayout, first) =>
@@ -1272,23 +1314,25 @@ export function GraphStudio() {
               }}
             />
           )}
-          {notice && (
-            <div className="gs-notice" role="alert">
-              {notice.text}
-              {notice.action && (
-                <button onClick={notice.action.run}>
-                  {notice.action.label}
+          {notice &&
+            (!notice.restoredGraph ||
+              (notice.restoredGraph === graph && !viewing && !previewing)) && (
+              <div className="gs-notice" role="alert">
+                {notice.text}
+                {notice.action && (
+                  <button onClick={notice.action.run}>
+                    {notice.action.label}
+                  </button>
+                )}
+                <button
+                  className="gs-icon"
+                  aria-label="Dismiss message"
+                  onClick={() => setNotice(null)}
+                >
+                  <X size={13} />
                 </button>
-              )}
-              <button
-                className="gs-icon"
-                aria-label="Dismiss message"
-                onClick={() => setNotice(null)}
-              >
-                <X size={13} />
-              </button>
-            </div>
-          )}
+              </div>
+            )}
           {starting && rootSaved && (
             <RunPanel
               key={rootSaved.revision}
@@ -1336,8 +1380,26 @@ export function GraphStudio() {
               >
                 Live trace
               </button>
+              <button
+                role="tab"
+                aria-selected={tab === "versions"}
+                onClick={() => {
+                  setSelected(null);
+                  setTab("versions");
+                }}
+              >
+                Versions
+              </button>
             </div>
-            {tab === "agents" ? (
+            {tab === "versions" ? (
+              <RevisionHistory
+                key={graph + "@" + saved.revision}
+                saved={saved}
+                context={workspace}
+                blocked={loadBlocked}
+                load={loadRevision}
+              />
+            ) : tab === "agents" ? (
               <AgentRoster
                 run={viewing ? run : undefined}
                 companyKey={scope.companyKey}

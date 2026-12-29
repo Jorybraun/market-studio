@@ -1,4 +1,4 @@
-export const guideVersion = 18;
+export const guideVersion = 19;
 
 // What an agent must know to build a good graph without reading this repository.
 export const guide = `# Market Studio builder guide, version ${guideVersion}
@@ -78,7 +78,9 @@ Use ask_eve to propose a dashboard on a graph. Choose coverage, contradictions, 
 2. Use get_operation for agent revision 4 or company-specialist revision 2. Use save_data for new typed records. Call edit_graph with draft, version and changes. Add one card with {type:"addNode",node:{id,title,kind:"operation",operation:"agent",revision:4,config}}. Use configureNode with id and config to change only selected settings. Use replaceNode to repin a subgraph.
 3. Give each agent meaningful output routes. Connect them using {type:"connect",edge:{id:"handoff",from:{node:"scout",port:"found"},to:{node:"reviewer",port:"finding"}}}. Set graph boundaries with setPorts and wire unanswered or unknown as well. Use disconnect with an edge id to rewire. A card emits on one named output. Its recipients can run only when their required inputs arrive.
 4. Use the returned version after every edit. Call inspect_agent_graph with draft or graph plus revision. Add node for one card and its wires. Inspect nested bodies using their exact pins. Missing wires can remain in the draft. A failed edit does not advance the version.
-5. When ready call save_graph_edit with draft and version. Reopen if another writer saved a revision. Preflight separately before running. Saving a nested body does not move parent pins.
+5. Call compare_graph_edit with draft and version. Check the card, edge, permission, listener and dependency changes and the draft preflight. Its root revision is null. An event listener can receive future events once its revision becomes latest. No comparison runs a connector or confirms provider availability.
+6. When ready call save_graph_edit with draft and version. Reopen if another writer saved a revision. Preflight separately before running. Saving a nested body does not move parent pins.
+7. To roll back a definition, use begin_graph_edit with the current baseRevision and an earlier restoreRevision on the same graph. Compare and save separately. The restore keeps the latest layout for matching cards and creates a new revision when the definition differs. It never changes old runs or reverses effects.
 
 ## Ask Eve to compose or revise a workflow
 

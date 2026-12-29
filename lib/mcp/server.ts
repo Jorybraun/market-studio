@@ -4,7 +4,11 @@ import {
   lookupIndustries,
 } from "../agents/graph-builder/market-catalogue";
 import { previousPreview } from "../agents/graph-builder/proposal";
-import { registerGraphEdits } from "./graph-edits";
+import {
+  checkMcpDefinition,
+  mcpGraphProblems,
+  registerGraphEdits,
+} from "./graph-edits";
 import { inspectionContext } from "../workflow/run-inspection";
 import { skillCatalogue } from "../agents/eve-skills";
 import { randomUUID } from "node:crypto";
@@ -160,9 +164,13 @@ function missingFor(
   return missing;
 }
 
-async function preflight(server: Server, ref: GraphRef) {
+async function preflight(
+  server: Server,
+  ref: GraphRef,
+  draft?: z.infer<typeof graphDefinition>,
+) {
   const { storage, catalog } = server;
-  const root = await storage.graph(ref);
+  const root = draft ?? (await storage.graph(ref));
   if (!root) throw Error("Unknown graph or revision");
   const library = [
     { definition: root, revision: ref.revision },
@@ -173,8 +181,8 @@ async function preflight(server: Server, ref: GraphRef) {
   const allowed = allowedGrants();
   const checks = library.map(({ definition, revision }) => ({
     graph: definition.id,
-    revision,
-    issues: checkGraph(definition, library, catalog).map((issue) =>
+    revision: draft && definition === root ? null : revision,
+    issues: checkMcpDefinition(server, definition, library).map((issue) =>
       issue.replace(
         /^(Node "[^"]+": )the model .+ is not connected$/s,
         "$1agent model is not connected",
@@ -206,7 +214,9 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
         "Design, inspect and run versioned Studio workflows. Ask Eve for a proposal or edit individual agents, sources, tools and typed handoffs. Call read_guide first.",
     },
   );
-  registerGraphEdits(mcp, server);
+  registerGraphEdits(mcp, server, (definition) =>
+    preflight(server, { graph: definition.id, revision: 0 }, definition),
+  );
   const open = async () =>
     (await handle(server, { op: "open" } as never, signal)) as Workspace;
 
@@ -536,7 +546,7 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
     },
     async ({ definition, baseRevision, layout }) => {
       // A person can save unfinished work in the app. An agent must finish it.
-      const issues = await server.workflow.check(definition);
+      const issues = await mcpGraphProblems(server, definition);
       if (issues.length) throw Error(issues.join("\n"));
       return text(await server.workflow.save(definition, baseRevision, layout));
     },
