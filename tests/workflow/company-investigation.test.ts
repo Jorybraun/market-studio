@@ -45,8 +45,14 @@ test("each question has its own exact page list, pinned review and named success
     expect(node("scout")).toMatchObject({
       kind: "operation",
       operation: "agent",
-      revision: 2,
+      revision: 3,
       config: {
+        goal: question,
+        stopConditions: expect.arrayContaining([
+          expect.stringMatching(/approved pages/),
+        ]),
+        maxSteps: pages.length + 2,
+        spendingLimitCents: 10,
         tools: ["read-page"],
         sites: [new URL(pages[0]).hostname],
         allowedPages: pages,

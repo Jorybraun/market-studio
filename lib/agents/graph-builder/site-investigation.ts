@@ -147,11 +147,19 @@ export function siteInvestigation(
         id: "scout",
         kind: "operation",
         operation: "agent",
-        revision: 2,
+        revision: 3,
         title: "Choose an evidence page",
         brief:
           "Read only approved pages. Seek competing evidence and leave unsupported claims unanswered.",
         config: {
+          goal: question,
+          assumptions: [
+            "An approved page may describe another company or operating site.",
+          ],
+          stopConditions: [
+            "Stop after finding one page that explicitly identifies the company and supports all three required fields.",
+            "Use unanswered if the approved pages are exhausted or the operating site is ambiguous.",
+          ],
           model: researchModelRefs.reader,
           inputs: [],
           outputs: [{ name: "record", type: observation }],
