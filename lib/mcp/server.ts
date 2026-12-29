@@ -4,6 +4,7 @@ import {
   lookupIndustries,
 } from "../agents/graph-builder/market-catalogue";
 import { previousPreview } from "../agents/graph-builder/proposal";
+import { registerGraphEdits } from "./graph-edits";
 import { skillCatalogue } from "../agents/eve-skills";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -204,6 +205,7 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
         "Build and run go-to-market research graphs, and collect approved email drafts to send from your own account. Call read_guide first.",
     },
   );
+  registerGraphEdits(mcp, server);
   const open = async () =>
     (await handle(server, { op: "open" } as never, signal)) as Workspace;
 

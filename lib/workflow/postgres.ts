@@ -12,6 +12,12 @@ import type { GraphRef } from "./graph";
 import { digest } from "./json";
 import type { Queryable } from "../db/sql";
 import {
+  graphDrafts,
+  consumeDraft,
+  staleDraft,
+  type DraftSave,
+} from "./graph-drafts";
+import {
   BudgetExceeded,
   LeaseLost,
   type Decision,
@@ -137,12 +143,15 @@ const toHold = (row: HoldRow): Hold => ({
 });
 
 export class PostgresWorkflowStorage implements WorkflowStorage {
+  readonly drafts;
   private dataCache: SavedData[] | undefined;
 
   constructor(
     private readonly db: Queryable,
     private readonly now: () => number = Date.now,
-  ) {}
+  ) {
+    this.drafts = graphDrafts(db, now);
+  }
 
   private at() {
     return new Date(this.now()).toISOString();
@@ -173,10 +182,25 @@ export class PostgresWorkflowStorage implements WorkflowStorage {
     });
   }
 
-  async saveGraph(definition: GraphDefinition, expected: number) {
+  async saveGraph(
+    definition: GraphDefinition,
+    expected: number,
+    edit?: DraftSave,
+  ) {
     const parsed = graphDefinition.parse(definition);
     const hash = digest(parsed);
     return this.db.tx(async () => {
+      if (
+        edit &&
+        !(await this.db.run(
+          consumeDraft,
+          edit.draft,
+          edit.version,
+          expected,
+          this.at(),
+        ))
+      )
+        throw Error(staleDraft);
       const last = await this.db.one<{ revision: number; digest: string }>(
         "select revision,digest from workflow_graphs where graph=? order by revision desc limit 1",
         parsed.id,
@@ -193,7 +217,9 @@ export class PostgresWorkflowStorage implements WorkflowStorage {
         json(parsed),
         this.at(),
       );
-      return { graph: parsed.id, revision: current + 1 };
+      const ref = { graph: parsed.id, revision: current + 1 };
+      if (edit) await this.saveLayout(ref, edit.layout);
+      return ref;
     });
   }
 

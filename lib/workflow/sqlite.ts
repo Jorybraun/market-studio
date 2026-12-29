@@ -1,5 +1,12 @@
 import type { SQLInputValue } from "node:sqlite";
 import type { Store } from "../store";
+import { sqliteQueryable } from "../db/sqlite";
+import {
+  graphDrafts,
+  consumeDraft,
+  staleDraft,
+  type DraftSave,
+} from "./graph-drafts";
 import {
   graphDefinition,
   graphLayout,
@@ -139,12 +146,14 @@ const toHold = (row: HoldRow): Hold => ({
 });
 
 export class SqliteWorkflowStorage implements WorkflowStorage {
+  readonly drafts;
   private readonly store: Store;
   private readonly now: () => number;
 
   constructor(store: Store, now: () => number = Date.now) {
     this.store = store;
     this.now = now;
+    this.drafts = graphDrafts(sqliteQueryable(store), now);
     migrate(store);
   }
 
@@ -171,10 +180,21 @@ export class SqliteWorkflowStorage implements WorkflowStorage {
     });
   }
 
-  async saveGraph(definition: GraphDefinition, expected: number) {
+  async saveGraph(
+    definition: GraphDefinition,
+    expected: number,
+    edit?: DraftSave,
+  ) {
     const parsed = graphDefinition.parse(definition);
     const hash = digest(parsed);
     return this.store.tx(() => {
+      if (
+        edit &&
+        !this.store.db
+          .prepare(consumeDraft)
+          .run(edit.draft, edit.version, expected, this.at()).changes
+      )
+        throw Error(staleDraft);
       const last = this.store.one<{ revision: number; digest: string }>(
         "select revision,digest from workflow_graphs where graph=? order by revision desc limit 1",
         parsed.id,
@@ -191,7 +211,9 @@ export class SqliteWorkflowStorage implements WorkflowStorage {
         json(parsed),
         this.at(),
       );
-      return { graph: parsed.id, revision: current + 1 };
+      const ref = { graph: parsed.id, revision: current + 1 };
+      if (edit) this.writeLayout(ref, edit.layout);
+      return ref;
     });
   }
 
@@ -267,7 +289,11 @@ export class SqliteWorkflowStorage implements WorkflowStorage {
       }));
   }
 
-  async saveLayout({ graph, revision }: GraphRef, layout: GraphLayout) {
+  async saveLayout(ref: GraphRef, layout: GraphLayout) {
+    this.writeLayout(ref, layout);
+  }
+
+  private writeLayout({ graph, revision }: GraphRef, layout: GraphLayout) {
     this.store.write(
       "insert into workflow_layouts values(?,?,?) on conflict(graph,revision) do update set layout=excluded.layout",
       graph,

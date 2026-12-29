@@ -1,4 +1,4 @@
-export const guideVersion = 15;
+export const guideVersion = 16;
 
 // What an agent must know to build a good graph without reading this repository.
 export const guide = `# Market Studio builder guide, version ${guideVersion}
@@ -66,6 +66,14 @@ Use ask_eve to propose a dashboard on a graph. Choose coverage, contradictions, 
 - save_data defines a type as a list of fields. Use it as "data:<id>@<revision>", or "Item<data:<id>@<revision>>[]" for a list, which is also what a foreach takes.
 - Every field holds a value and its evidence: source, URL, date and exact quote. A null value means unknown. Functions can only pass on evidence they were given.
 - When later records do not fit, save a new revision and move the graph to it. Do not force values into the wrong field.
+
+## Build a graph one card or edge at a time
+
+1. Call begin_graph_edit with graph and baseRevision. Use 0 for a new graph. Keep the draft ID and version. Drafts are separate from runnable revisions and expire after 24 hours without an edit.
+2. Use get_operation for agent revision 3 or company-specialist revision 2. Use save_data for new typed records. Call edit_graph with draft, version and changes. Add one card with {type:"addNode",node:{id,title,kind:"operation",operation:"agent",revision:3,config}}. Use configureNode with id and config to change only selected settings. Use replaceNode to repin a subgraph.
+3. Give each agent meaningful output routes. Connect them using {type:"connect",edge:{id:"handoff",from:{node:"scout",port:"found"},to:{node:"reviewer",port:"finding"}}}. Set graph boundaries with setPorts and wire unanswered or unknown as well. Use disconnect with an edge id to rewire. A card emits on one named output. Its recipients can run only when their required inputs arrive.
+4. Use the returned version after every edit. Call inspect_agent_graph with draft or graph plus revision. Add node for one card and its wires. Inspect nested bodies using their exact pins. Missing wires can remain in the draft. A failed edit does not advance the version.
+5. When ready call save_graph_edit with draft and version. Reopen if another writer saved a revision. Preflight separately before running. Saving a nested body does not move parent pins.
 
 ## Ask Eve to compose or revise a workflow
 
