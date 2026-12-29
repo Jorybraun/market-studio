@@ -27,7 +27,14 @@ const pageReceipt = z.object({
   documents: z.literal(1),
   problem: z.null(),
 });
-const modelReceipt = z.object({ model: z.string(), id: z.string().min(1) });
+const modelReceipt = z.object({
+  model: z.string().trim().min(1),
+  id: z
+    .string()
+    .trim()
+    .min(1)
+    .refine((id) => !/^(not reported|unknown)$/i.test(id)),
+});
 
 const answer = z.object({
   action: z.literal("answer"),
