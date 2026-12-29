@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { followUpRequest } from "../../../lib/workflow/follow-up";
 import {
   graphDefinition,
   graphLayout,
@@ -111,6 +112,7 @@ export type Workspace = {
   grants: { id: string; title: string; ready: boolean }[];
   runs: RunSnapshot[];
   testData: boolean;
+  localFollowUps?: boolean;
   simulatedPlanner?: boolean;
 };
 
@@ -145,6 +147,19 @@ const workspace = z.uuid();
 const draft = { definition: graphDefinition, layout: graphLayout };
 export const command = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("accounts"), workspace }),
+  z.strictObject({
+    op: z.literal("followUps"),
+    workspace,
+    graph: id,
+    mode: z.enum(["test", "live"]),
+  }),
+  z.strictObject({
+    op: z.literal("queueFollowUp"),
+    mode: z.enum(["test", "live"]),
+    workspace,
+    graph: id,
+    request: followUpRequest,
+  }),
   z.strictObject({ op: z.literal("open"), workspace }),
   z.strictObject({
     op: z.literal("check"),

@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { researchRows } from "../app/components/graph-studio/research-list";
+import { hosted } from "./hosted";
+import { approvedLists } from "./workflow/reviewed-lists";
 import { agentHandoffs } from "../app/components/graph-studio/agent-handoffs";
-import type { ReviewedList } from "../app/components/graph-studio/review-dashboard";
-import { digest as reviewDigest } from "./workflow/json";
+import { followUps, queueFollowUp } from "./workflow/follow-up-queue";
 import { buildGraph } from "./agents/graph-builder";
 import { researchProposal } from "./agents/graph-builder/research";
 import {
@@ -295,42 +295,37 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
         types: Object.keys(portTypes),
         models: [...(server.dependencies.agentModels?.keys() ?? [])],
         testData: testData(),
+        localFollowUps: !hosted(),
         simulatedPlanner: testData() && !!models.graphBuilderModel,
       } satisfies Workspace;
     }
-    case "accounts": {
-      const entries: ReviewedList[] = [];
-      for (const { run, number } of (await numberedRuns(server)).reverse()) {
-        if (run.status !== "complete") continue;
-        for (const hold of await storage.holds(run.id)) {
-          if (hold.kind !== "wait" || hold.decision?.choice !== "approved")
-            continue;
-          const packet = portTypes.packet.safeParse(hold.payload).data;
-          if (!packet) continue;
-          // A run can approve several packets, including the same packet at
-          // different holds. Bind the pin to one approval and its visible rows.
-          const rows = researchRows(packet);
-          entries.push({
-            review: reviewDigest({
-              run: run.id,
-              hold: hold.id,
-              packet: packet.id,
-              list: packet.market.name,
-              question: packet.market.question,
-              rows,
-            }),
-            run: run.id,
-            number,
-            graph: run.graph,
-            revision: run.revision,
-            dataMode: runDataMode(run.manifest?.dependencies?.data),
-            listName: packet.market.name,
-            question: packet.market.question,
-            rows,
-          });
-        }
-      }
-      return entries;
+    case "accounts":
+    case "followUps":
+    case "queueFollowUp": {
+      if (c.op !== "accounts" && hosted())
+        throw new Refused(
+          "Follow-ups are available in local Studio only.",
+          403,
+        );
+      const lists = await approvedLists(
+        storage,
+        (await numberedRuns(server)).reverse(),
+      );
+      if (c.op === "accounts") return lists.map(({ entry }) => entry);
+      const mode = testData() ? "test" : "live";
+      if (c.mode !== mode)
+        throw new Refused(
+          "The dashboard and workspace data modes differ. Reopen Studio.",
+        );
+      if (c.op === "followUps")
+        return followUps(lists, c.graph, mode).map(({ choice }) => choice);
+      const run = await queueFollowUp(server, lists, c.graph, mode, c.request);
+      return {
+        run: run.id,
+        graph: run.graph,
+        revision: run.revision,
+        status: run.status,
+      };
     }
     case "check":
       return check(server, c.definition, await loadAll(server));

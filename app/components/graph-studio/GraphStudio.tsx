@@ -879,6 +879,7 @@ export function GraphStudio() {
           key={graph + "-" + (viewing ? run?.id : "edit")}
           graph={graph}
           revisions={workspace.revisions}
+          localFollowUps={workspace.localFollowUps}
           mode={mode}
           initial={(preview?.definition ?? definition).dashboard}
           apply={

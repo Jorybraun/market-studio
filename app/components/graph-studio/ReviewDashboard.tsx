@@ -16,10 +16,12 @@ import {
   type ReviewedList,
 } from "./review-dashboard";
 import styles from "./review-dashboard.module.css";
+import { FollowUpQueue } from "./FollowUpQueue";
 
 type Props = {
   graph: string;
   revisions: Revisions;
+  localFollowUps?: boolean;
   initial?: Dashboard;
   mode: RunDataMode;
   apply?: (spec: Dashboard) => void;
@@ -47,6 +49,7 @@ const description = {
 function Board({
   graph,
   revisions,
+  localFollowUps,
   initial,
   mode,
   apply,
@@ -365,6 +368,17 @@ function Board({
               ))}
             </section>
           </div>
+          {localFollowUps &&
+            apply &&
+            !historical &&
+            mode !== "unknown" &&
+            spec.population === "graph" && (
+              <FollowUpQueue
+                key={graph + "-" + mode}
+                graph={graph}
+                mode={mode}
+              />
+            )}
           <div className={styles.foot}>
             {apply && !historical ? (
               <>

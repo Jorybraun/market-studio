@@ -1518,3 +1518,108 @@ test("the canvas distinguishes a pinned specialist from the latest editable draf
     page.locator(".gs-card").filter({ hasText: "Shift investigator" }),
   ).toHaveCount(0);
 });
+
+test("two approvals with changed coverage queue one reviewable Eve follow-up and replay it offline", async ({
+  page,
+  baseURL,
+}) => {
+  const call = await agent(baseURL);
+  const { definitions } = JSON.parse(
+    await call("plan_research", {
+      prefix: "follow-" + crypto.randomUUID().slice(0, 8),
+      name: "Fictional change in order handling",
+      question: "What changes between order intake and packing?",
+      industries: ["10520"],
+      region: null,
+      kind: "workflow_step",
+      clues: ["amended orders by hand"],
+      against: ["automatically sync revised orders"],
+      supportingQuery:
+        "UK ice cream manufacturer wholesale order changes phone cutoff",
+      contraryQuery:
+        "UK ice cream wholesale amend order online portal dispatch",
+    }),
+  );
+  const [sources, discovery, body, root] = definitions;
+  // Baseline records the companies before document reading is enabled.
+  const baseline = {
+    ...body,
+    nodes: [body.nodes[0]],
+    edges: body.edges
+      .slice(0, 3)
+      .map((edge: { from: { node: string } }) =>
+        edge.from.node === "input"
+          ? edge
+          : { ...edge, to: { node: "output", port: "result" } },
+      ),
+  };
+  for (const definition of [sources, discovery, baseline, root])
+    await call("save_graph", { definition, baseRevision: 0 });
+  async function approve() {
+    await open(page, root.id);
+    await run(page);
+    const link = page.getByRole("button", { name: "Link exact numbers" });
+    const packet = page.getByLabel("Companies to review");
+    await expect(link.or(packet)).toBeVisible({ timeout: 15000 });
+    if (await link.isVisible()) await link.click();
+    await expect(packet).toContainText("Drift Ice Cream", { timeout: 18000 });
+    await page.getByRole("button", { name: /^approved$/i }).click();
+    await expect(page.getByLabel("Reviewed companies")).toBeVisible();
+    await open(page, root.id);
+    await page.getByRole("button", { name: "Dashboard", exact: true }).click();
+    await page
+      .getByText("Follow up on changed evidence", { exact: true })
+      .click();
+    await page.getByRole("button", { name: "Check for changes" }).click();
+  }
+  await approve();
+  await expect(page.getByText(/No eligible change/)).toBeVisible();
+  await call("save_graph", { definition: body, baseRevision: 1 });
+  root.nodes.find((n: { kind: string }) => n.kind === "foreach").body.revision =
+    2;
+  await call("save_graph", { definition: root, baseRevision: 1 });
+  await approve();
+  const board = page.getByRole("dialog", { name: "Evidence by company" });
+  await expect(board).toContainText("workflow step 0/0/0/3 → 1/1/0/1");
+  const goal = "Check where operators need a manual correction.";
+  await board.getByLabel("Research goal").fill(goal);
+  const budget = board.getByLabel("Budget in US cents");
+  await budget.fill("101");
+  const queue = board.getByRole("button", { name: "Queue for review" });
+  await expect(queue).toBeDisabled();
+  await budget.fill("45");
+  await queue.click();
+  const link = board.getByRole("link", { name: "Open task in Studio" });
+  await expect(link).toBeVisible();
+  const href = await link.getAttribute("href");
+  await board.getByRole("button", { name: "Check for changes" }).click();
+  await queue.click();
+  await expect(link).toHaveAttribute("href", href!);
+  // Use the link in this window to keep the browser run to a single tab.
+  await page.goto(new URL(href!, page.url()).href);
+  const decision = page.getByLabel("Decision: Review changed coverage");
+  await expect(decision).toContainText(goal);
+  await page.reload();
+  await expect(decision).toContainText("45 US cents");
+  await expect(decision).toContainText("Fictional change in order handling");
+  await expect(decision).toContainText("Model cap $0.45");
+  await expect(
+    decision.getByRole("link", { name: /Run [0-9]+ · r/ }),
+  ).toHaveCount(2);
+  await decision.getByRole("button", { name: /^plan$/i }).click();
+  const result = page.getByLabel("Enrichment experiments");
+  await expect(result).toContainText("2 reviewed", { timeout: 10000 });
+  await expect(result).toContainText("3 companies");
+  await expect(result).toContainText(/shortlist/i);
+  const task = new URL(page.url()).searchParams.get("run");
+  expect(JSON.parse(await call("replay_run", { run: task }))).toMatchObject({
+    status: "same",
+    changes: [],
+    missing: [],
+  });
+  if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1")
+    await page.screenshot({
+      path: test.info().outputPath("synthetic-follow-up.png"),
+      animations: "disabled",
+    });
+});
