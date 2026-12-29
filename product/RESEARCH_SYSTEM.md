@@ -140,6 +140,16 @@ Record integration issues in the project’s coordination channel. Run one heavy
 
 **Acceptance.** Preserve market-wide discovery for a market brief. Also test a workflow with no market, no registry and no fixed set of specialists. Require observable tool use, an evidence-dependent route, abstention and replay. Demonstrate that changing a source or assignment does not require writing another scenario-specific function. A synthetic model establishes conformance only. Live judgment, continuous supervision, hosted deployment and rollback each require their own evidence.
 
+### 29 December · Reviewing recorded work
+
+**PLATFORM-03 and PLATFORM-04 · Integration and evaluation.** A company relationship, its evidence and the path through the workflow answer different questions. Keep the three views distinct. The operator should be able to start from a result, identify the exact graph revision and card that emitted it, and inspect its citations. Matching an output to a card says nothing by itself about the accuracy of the cited claim. Leave ambiguous output origins unresolved.
+
+**Decisions and calls.** Separate approvals, recovery choices, attempted calls and external reports. Count an offered draft only once across claim and report. A completed workflow can include a failed send. Even a sender's success report leaves delivery unverified. Give Eve only the structural inspection data for an authorized review. Keep receipt contents, notes, external identifiers and record values out of that report.
+
+**Comparison.** Use completed runs of the same graph with the same known data mode. Compare the saved cards, connections, recorded operation and dependency versions, grouped paths and counts. A missing group in a shortened trace cannot establish that a path disappeared. A change in the route, cost or result cannot establish a quality improvement. Assess that separately against independent labels, including contrary evidence and expected abstentions.
+
+**Open questions.** Source corrections across reimport, entity merges and per-field derivation need their own evidence. These distinctions do not choose a database architecture or grant new access.
+
 ### Keeping the record current
 
 Append dated decisions when a new instruction changes the intended behaviour or acceptance test. Link the work order and mark superseded decisions. Keep proposals, implementation status and measured results distinct. Record the decision without storing private transcripts, credentials or source exports in the repository.

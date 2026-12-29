@@ -196,6 +196,19 @@ export async function inspectionContext(
   const mode = data === "test" || data === "live" ? data : "unknown";
   return {
     ...pins,
+    // Keep this internal. Only the comparison boolean can leave Studio.
+    // Ignore renumbering the root revision when its operations are identical.
+    runtimeFingerprint: digest({
+      dependencies: manifest.dependencies,
+      operations: Object.fromEntries(
+        Object.entries(manifest.operations).map(([key, value]) => [
+          key.startsWith(graph + "@" + revision + "/")
+            ? key.slice(key.indexOf("/"))
+            : key,
+          value,
+        ]),
+      ),
+    }),
     recent,
     report: {
       graph,

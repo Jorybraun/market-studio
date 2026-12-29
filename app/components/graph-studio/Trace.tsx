@@ -598,6 +598,7 @@ function Data({ value }: { value: unknown }) {
 
 export function Trace({
   run,
+  runs = [],
   revisions,
   prefix,
   node,
@@ -605,6 +606,7 @@ export function Trace({
   onShow,
 }: {
   run: RunSnapshot;
+  runs?: RunSnapshot[];
   revisions: Revisions;
   prefix: string[];
   node?: string;
@@ -639,8 +641,23 @@ export function Trace({
             run.trace.at(-1)?.sequence,
             run.holds.map((h) => h.id),
           ])}
-          id={run.id}
-          title={(path) => pathTitles(path, root, revisions).join(" / ")}
+          run={run}
+          runs={runs.filter((r) => revisions[graphKey(r.graph, r.revision)])}
+          title={(path, revision = run.revision) =>
+            pathTitles(
+              path,
+              revisions[graphKey(run.graph, revision)],
+              revisions,
+            )
+              .map((part, i) =>
+                path[i] === "item:*"
+                  ? "Each item"
+                  : path[i] === "pass:*"
+                    ? "All passes"
+                    : part,
+              )
+              .join(" / ")
+          }
           onShow={onShow}
         />
       )}
