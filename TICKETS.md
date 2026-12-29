@@ -53,7 +53,7 @@ It uses real public data and real model calls. Fixtures exist only for determini
 
 | Work order | Responsible role | Scope and acceptance |
 | --- | --- | --- |
-| RS-01 · Plan a market | Eve planner · G4, G8 | A conversation and MCP can produce editable, validated, pinned graphs. Compare genuinely different assignments for two unseen markets. No implicit save, run or grant. |
+| RS-01 · Plan a market | Eve planner · G4, G8 | In Studio and MCP start with a goal alone. Eve chooses and explains available sources, exposes gaps and proposes an editable, validated graph. Keep source and mode selection optional. Compare the actual choices on two unfamiliar briefs, test a disconnected planner and verify no implicit save, run or grant. |
 | RS-02 · Account for every lead | Identity specialist · 03 | Resolve, exclude or hold every discovered candidate. Report source coverage separately from the intended TAM. A wrong-site fixture cannot merge accounts. |
 | RS-03 · Investigate each company | Industry researcher · G6, 04 | Choose tools and bounded subtasks for customers, sites, teams, systems and operational handoffs. Different evidence changes the next action. A register-only lead retains an explicit gap. |
 | RS-04 · Challenge findings | Evidence verifier · 06 | Recheck dated citations, counterevidence and source independence. Reject a wrong entity or an unsupported personal inference. Keep proposals separate from facts. |

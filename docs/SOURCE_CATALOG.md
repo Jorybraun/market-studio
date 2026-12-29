@@ -49,6 +49,12 @@ Only [`read-page` and `search-companies-house`](../lib/workflow-operations/tools
 
 ## Priority for implementation
 
-Start with the two FSA release formats, company-number history and regional operator files. They exercise revisions, schema drift, ambiguous keys, site matching and partition completeness. Add a public procurement feed to test whether the same contracts generalize. Then add approved hiring boards and first-party operational records where an unresolved question warrants them. Keep the graph generic and let an operator choose sources.
+Start connector testing with the two FSA release formats, company-number history and regional operator files. They exercise revisions, schema drift, ambiguous keys, site matching and partition completeness. Add a public procurement feed to test whether the same contracts generalize. Then add approved hiring boards and first-party operational records where an unresolved question warrants them.
+
+## How Eve chooses sources
+
+The operator describes the decision or outcome. Eve should identify the evidence needed, inspect installed capabilities, select relevant sources and propose the searches, sites or datasets to use. Include what each source would establish, how to check a competing explanation and where the available data falls short. Cite an unavailable connector as a gap. Do not imply access just because a source appears in this catalogue.
+
+Use as many independent sources as the question warrants within the available grants and budget. Treat copies of one release as a single evidence family. Expose the proposed scope and limits before collection. The operator can review the whole plan or edit a detail. Naming a source or selecting individual connectors is optional. The research goal alone never confers execution authority.
 
 For every registered source expose the eligible scope, last complete observation, next due time, byte and request counts, skipped rows, costs and reason for any missing evidence. Compare with and without each source family before paying for another one.

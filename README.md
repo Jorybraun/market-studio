@@ -121,7 +121,7 @@ Marketplace and project setup:
 3. Enable Vercel Workflow on the project.
 4. Set the environment variables below. Names only; never commit values.
 5. Run `npm run migrate` against the production database, or let the first hosted request apply pending migrations. Hosted SQL is embedded in the function bundle, so migrate does not need a `migrations` directory at runtime. A failed startup migration is logged and does not take down every request.
-6. After deploy, run `STUDIO_SMOKE_URL=https://your-deployment STUDIO_ACCESS_TOKEN=... npm run smoke`. If Deployment Protection returns 302, also set `VERCEL_AUTOMATION_BYPASS_SECRET` to the project's Protection Bypass for Automation secret. The smoke client then sends `x-vercel-protection-bypass` and `x-vercel-set-bypass-cookie: true` on every request.
+6. With the access token in the environment, run `STUDIO_SMOKE_URL=https://your-deployment npm run smoke`. For protected previews supply the project’s automation secret as `VERCEL_AUTOMATION_BYPASS_SECRET`. The client checks the Graph Studio page and opens the workspace using its read API. It accepts empty workspaces, rejects redirects and never starts a saved graph. Set `STUDIO_SMOKE_REQUIRE_PLANNING=1` to fail if the workspace reports missing planning configuration. This verifies configuration only. Live agent behaviour needs separate Gateway receipts.
 
 Required hosted environment variables:
 
@@ -139,6 +139,6 @@ Optional:
 - `STUDIO_AGENT_MODEL`, `STUDIO_AGENT_INPUT_USD_PER_MILLION`, `STUDIO_AGENT_OUTPUT_USD_PER_MILLION`
 - `STUDIO_MCP_GRANTS`
 - `COMPANIES_HOUSE_KEY`, `CONTEXT_DEV_API_KEY`, `STUDIO_CONTEXT_DEV_CALLS`, `MONID_API_KEY`
-- `VERCEL_AUTOMATION_BYPASS_SECRET` (optional; `npm run smoke` sends this as `x-vercel-protection-bypass` with `x-vercel-set-bypass-cookie: true` so Deployment Protection does not return 302)
+- `VERCEL_AUTOMATION_BYPASS_SECRET` (optional for the smoke client, sent only as the deployment protection header)
 
 PIPEY remains a worked example of Event → Signal → State → Owner → Channel, not a hard-coded policy. Market Studio never sends email and never stores email credentials.

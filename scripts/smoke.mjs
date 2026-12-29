@@ -1,84 +1,94 @@
 #!/usr/bin/env node
-const base = (process.env.STUDIO_SMOKE_URL || "").replace(/\/+$/, "");
+import { randomUUID } from "node:crypto";
+
 const token = process.env.STUDIO_ACCESS_TOKEN || "";
-if (!base || token.length < 32) {
-  console.error("Set STUDIO_SMOKE_URL and STUDIO_ACCESS_TOKEN.");
-  process.exit(1);
-}
-
+const url = process.env.STUDIO_SMOKE_URL || "";
 const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET || "";
-const protection = bypass
-  ? {
-      "x-vercel-protection-bypass": bypass,
-      "x-vercel-set-bypass-cookie": "true",
-    }
-  : {};
 
-const headers = {
-  authorization: "Bearer " + token,
-  "content-type": "application/json",
-  origin: base,
-  "sec-fetch-site": "same-origin",
-  ...protection,
-};
-
-async function call(op, body = {}) {
-  const payload = JSON.stringify({ op, workspace: "smoke", ...body });
-  const response = await fetch(base + "/api/workflow", {
-    method: "POST",
-    headers: {
-      ...headers,
-      "content-length": String(Buffer.byteLength(payload)),
-    },
-    body: payload,
-  });
-  const json = await response.json().catch(() => null);
-  if (!response.ok)
-    throw Error(json?.error || "HTTP " + response.status + " for " + op);
-  return json;
-}
-
-const page = await fetch(base + "/graph-studio", {
-  headers: { authorization: "Bearer " + token, ...protection },
-  redirect: "manual",
-});
-if (page.status === 401 || page.status === 307 || page.status === 302)
-  throw Error("UI is not reachable with STUDIO_ACCESS_TOKEN");
-
-const workspace = await call("open");
-const graph = workspace.graphs?.[0];
-if (!graph) throw Error("No saved graph on the deployment");
-
-const started = await call("start", {
-  requestId: crypto.randomUUID(),
-  graph: graph.definition.id,
-  revision: graph.revision,
-  event: "manual",
-  inputs: {},
-  grants: [],
-});
-
-let snapshot = started;
-for (let i = 0; i < 40; i++) {
-  snapshot = await call("snapshot", { run: started.id });
+async function check() {
+  if (!url || token.length < 32)
+    throw Error("Set STUDIO_SMOKE_URL and STUDIO_ACCESS_TOKEN.");
+  const base = new URL(url);
+  const local = ["127.0.0.1", "localhost"].includes(base.hostname);
   if (
-    ["complete", "failed", "held", "blocked", "cancelled"].includes(
-      snapshot.state,
+    base.username ||
+    base.password ||
+    base.pathname !== "/" ||
+    base.search ||
+    base.hash ||
+    (base.protocol !== "https:" && !(local && base.protocol === "http:"))
+  )
+    throw Error("Expected the HTTPS deployment origin or local loopback.");
+
+  // Never follow login or cross-origin redirects with credentials.
+  const request = async (path, data) => {
+    const response = await fetch(new URL(path, base), {
+      redirect: "manual",
+      signal: AbortSignal.timeout(30000),
+      headers: {
+        authorization: "Bearer " + token,
+        ...(local && { origin: base.origin }),
+        ...(bypass && { "x-vercel-protection-bypass": bypass }),
+        ...(data && { "content-type": "application/json" }),
+      },
+      ...(data && { method: "POST", body: JSON.stringify(data) }),
+    });
+    if (!response.ok) throw Error(path + " returned HTTP " + response.status);
+    return response;
+  };
+  const page = await request("/graph-studio");
+  if (
+    !page.headers.get("content-type")?.includes("text/html") ||
+    !(await page.text()).includes("Market Studio")
+  )
+    throw Error("Graph Studio page was not served.");
+
+  // 'open' is a read. Never start an arbitrary operator graph as a smoke test.
+  const response = await request("/api/workflow", {
+    op: "open",
+    workspace: randomUUID(),
+  });
+  if (!response.headers.get("content-type")?.includes("application/json"))
+    throw Error("Expected the Studio API.");
+  const state = await response.json();
+  if (
+    !Array.isArray(state?.graphs) ||
+    !Array.isArray(state.runs) ||
+    !Array.isArray(state.catalog) ||
+    !state.catalog.some(
+      (entry) => entry?.id === "agent" && entry.revision === 4,
     )
   )
-    break;
-  await new Promise((resolve) => setTimeout(resolve, 500));
+    throw Error("Expected a Studio workspace with editable Eve cards.");
+
+  const ready =
+    state.planningUnavailable === null &&
+    Array.isArray(state.models) &&
+    state.models.length > 0 &&
+    Array.isArray(state.grants) &&
+    state.grants.some(
+      (grant) => grant?.id === "model.call" && grant.ready === true,
+    );
+  console.log(
+    JSON.stringify({
+      studio: "open",
+      planning: ready ? "configured" : "unavailable",
+      modelCalls: 0,
+      startedRuns: 0,
+    }),
+  );
+  if (process.env.STUDIO_SMOKE_REQUIRE_PLANNING === "1" && !ready)
+    throw Error(
+      "Eve planning is unavailable. Check Gateway, pricing and spend limits.",
+    );
 }
 
-console.log(
-  JSON.stringify(
-    {
-      graph: graph.definition.id,
-      run: snapshot.id,
-      state: snapshot.state,
-    },
-    null,
-    2,
-  ),
-);
-if (snapshot.state === "failed") process.exit(1);
+check().catch((error) => {
+  // Do not include payloads, response bodies, URLs or credentials in CI logs.
+  console.error(
+    error instanceof TypeError || error instanceof SyntaxError
+      ? "Could not read the Studio deployment."
+      : error.message,
+  );
+  process.exitCode = 1;
+});
