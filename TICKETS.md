@@ -105,7 +105,9 @@ The later December 29 operator decision selects Vercel Eve for agent decisions a
 
 - [x] Establish a reviewed base from the existing local research work, primary and secondary surfaces, and corrected project instructions. Preserve existing history.
 - [x] Verify the original removal against saved pilots. The later decision supersedes that runtime choice.
-- [x] Exercise Vercel Eve peers on a compiled LangGraph through Studio and HTTP MCP with a scripted model. Confirm changed routes and offline replay. Live judgment and deployment remain open.
+- [x] Schedule visible cards through LangGraph and retain typed handoffs, skipped routes, joins and journal recovery. The original scripted checks are retired.
+- [x] Open Studio or call MCP `ask_eve` with a goal alone. A disconnected planner preserves the typed brief in Studio and refuses planning without dispatch.
+- [ ] Verify source choices on unfamiliar goals and changed evidence with real Vercel Eve and Gateway receipts. Check abstention, recovery and offline replay on the same saved revision.
 - [x] Route Studio and MCP through the official Eve framework, then integrate visible specialists and graph editing.
 - [ ] Integrate account memory, prospect history and evidence-linked analytics in Studio.
 - [ ] Exercise the whole system on unfamiliar cases and controlled evidence changes. Record current-head checks, review decisions, CI links, release gaps and rollback.
@@ -128,14 +130,45 @@ The merge owner updates the checklist and records actual PR links as heads becom
 | [Nested agents, handoffs and company selection](https://github.com/Jorybraun/market-studio/pull/83) | [647cbc5](https://github.com/Jorybraun/market-studio/actions/runs/52498203622) | `66d3a0c` |
 | [Dashboard revisions and evidence](https://github.com/Jorybraun/market-studio/pull/84) | [efd5e13](https://github.com/Jorybraun/market-studio/actions/runs/52499546010) | `565338f` |
 | [Native Eve page selection](https://github.com/Jorybraun/market-studio/pull/85) | [23920d9](https://github.com/Jorybraun/market-studio/actions/runs/52499830251) | `047b29b` |
+| [Review changes from the dashboard](https://github.com/Jorybraun/market-studio/pull/86) | [f30d631](https://github.com/Jorybraun/market-studio/actions/runs/52500719999) | `5b6bc6c` |
+| [Postgres delivery and approval recovery](https://github.com/Jorybraun/market-studio/pull/87) | [5277b6c](https://github.com/Jorybraun/market-studio/actions/runs/52500805073) | `d2ca29c` |
+| [Follow-up history](https://github.com/Jorybraun/market-studio/pull/88) | [e190629](https://github.com/Jorybraun/market-studio/actions/runs/52501593780) | `9a9f706` |
+| [Market scope across pinned graphs](https://github.com/Jorybraun/market-studio/pull/89) | [56b03bb](https://github.com/Jorybraun/market-studio/actions/runs/52503584368) | `7d10853` |
+| [Independent evidence checks](https://github.com/Jorybraun/market-studio/pull/90) | [0b3fe72](https://github.com/Jorybraun/market-studio/actions/runs/52504355391) | `a83ca54` |
+| [Connected cards and typed handoffs](https://github.com/Jorybraun/market-studio/pull/91) | [9bdf359](https://github.com/Jorybraun/market-studio/actions/runs/52507373112) | `7230c4e` |
+| [Reader scope and MCP editing](https://github.com/Jorybraun/market-studio/pull/92) | [4e0c337](https://github.com/Jorybraun/market-studio/actions/runs/52510219157) | `a2fe8d7` |
+| [Scoped lookups and general workflows](https://github.com/Jorybraun/market-studio/pull/93) | [9fe0d66](https://github.com/Jorybraun/market-studio/actions/runs/52511611353) | `c15e4b4` |
+| [Inspect a pinned run](https://github.com/Jorybraun/market-studio/pull/94) | [6b87b4c](https://github.com/Jorybraun/market-studio/actions/runs/52511994792) | `75caaab` |
+| [Compare and restore revisions](https://github.com/Jorybraun/market-studio/pull/95) | [f401a12](https://github.com/Jorybraun/market-studio/actions/runs/52570173170) | `0878cfd` |
+| [Cited inputs and visible handoffs](https://github.com/Jorybraun/market-studio/pull/96) | [41b3361](https://github.com/Jorybraun/market-studio/actions/runs/52572954849) | `0dbecd6` |
+| [Review a card edit](https://github.com/Jorybraun/market-studio/pull/97) | [5c70671](https://github.com/Jorybraun/market-studio/actions/runs/52573001706) | `2029a55` |
+| [Limit run review to one card](https://github.com/Jorybraun/market-studio/pull/98) | [f683d2f](https://github.com/Jorybraun/market-studio/actions/runs/52573821084) | `17c6cff` |
+| [Connect cards from outputs](https://github.com/Jorybraun/market-studio/pull/99) | [cd93cc6](https://github.com/Jorybraun/market-studio/actions/runs/52576777824) | `4a3cf8f` |
+| [Trace final outputs](https://github.com/Jorybraun/market-studio/pull/100) | [dc8db3a](https://github.com/Jorybraun/market-studio/actions/runs/52578074531) | `1e0591a` |
+| [Compare runs](https://github.com/Jorybraun/market-studio/pull/101) | [fea26c7](https://github.com/Jorybraun/market-studio/actions/runs/52579639809) | `80a3071` |
+| [Evaluate recorded routes](https://github.com/Jorybraun/market-studio/pull/102) | [9c81114](https://github.com/Jorybraun/market-studio/actions/runs/52583004559) | `9cee9e3` |
+| [Inspect costs per card](https://github.com/Jorybraun/market-studio/pull/103) | [15a0427](https://github.com/Jorybraun/market-studio/actions/runs/52585565674) | `ace1ef4` |
+| [Compose teams from pinned schemas](https://github.com/Jorybraun/market-studio/pull/104) | [a156e72](https://github.com/Jorybraun/market-studio/actions/runs/52587265833) | `c3df2c2` |
+| [LangGraph scheduling and journal recovery](https://github.com/Jorybraun/market-studio/pull/105) | [e399c67](https://github.com/Jorybraun/market-studio/actions/runs/52599609381) | `46f5aff` |
+| [Trace incoming routes](https://github.com/Jorybraun/market-studio/pull/106) | [365a4d0](https://github.com/Jorybraun/market-studio/actions/runs/52600350641) | `212b2cc` |
+| [Recover across dispatch boundaries](https://github.com/Jorybraun/market-studio/pull/107) | [57a43d3](https://github.com/Jorybraun/market-studio/actions/runs/52602053086) | `64d491a` |
+| [Require Eve and remove scripted flows](https://github.com/Jorybraun/market-studio/pull/108) | [fc85f70](https://github.com/Jorybraun/market-studio/actions/runs/52617281419) | `0821e4e` |
+| [Replay saved Gateway runs offline](https://github.com/Jorybraun/market-studio/pull/109) | [8ac1a13](https://github.com/Jorybraun/market-studio/actions/runs/52617765509) | `bc646a6` |
+| [Review saved evidence and grants](https://github.com/Jorybraun/market-studio/pull/110) | [e548cf3](https://github.com/Jorybraun/market-studio/actions/runs/52618719542) | `7626eea` |
+| [Separate manual source collection](https://github.com/Jorybraun/market-studio/pull/111) | [71d7020](https://github.com/Jorybraun/market-studio/actions/runs/52621310530) | `9a9377e` |
+| [Read-only workspace check](https://github.com/Jorybraun/market-studio/pull/112) | [7d0c51f](https://github.com/Jorybraun/market-studio/actions/runs/52624640902) | `0068e4e` |
+| [Goal-only planning and source review](https://github.com/Jorybraun/market-studio/pull/113) | [9e9ca12](https://github.com/Jorybraun/market-studio/actions/runs/52624945291) | `9751395` |
+| [Continuous isolated Postgres checks](https://github.com/Jorybraun/market-studio/pull/114) | [4971aa2](https://github.com/Jorybraun/market-studio/actions/runs/52625959143) | `6e6ea9d` |
+
+**RS-15 · 29 December.** For PRs 86 through 114, the integration owner compared each merged Git tree with its reviewed head and verified the parent chain and successful checks. [Quality on merged main](https://github.com/Jorybraun/market-studio/actions/runs/52626812521) passed 551 standard checks, 55 browser journeys and five separate database checks. The live source planner and live Context.dev browser case remain outside those results. A passing build does not establish deployed behaviour.
 
 **Local checks.** In a disposable PostgreSQL cluster, a restricted application role saw only the active tenant's business brief. Migration races, corrected reviews, revocation, competing decisions and repeated deliveries have separate regression cases. The Quality workflow runs the isolated Postgres checks after the production build. See the [release checks](README.md#release-checks) to reproduce them. Live migrations and production tenant isolation require separate verification.
 
-**Operator check.** Run `npx playwright test browser/graph-studio.spec.ts --workers=1 -g "two approvals with changed coverage"` in fixture mode. Follow a changed market from its dashboard to a task. Verify the two links, model cap, dismissal, return to history and offline replay. The designer and critic use scripted model replies. A passing test shows that the handoff works. It leaves the quality of model judgment open.
+**Operator check.** Open a new graph or visit `/ingest?new`. Give Eve the outcome without selecting sources. In a disconnected workspace the brief must remain visible and Studio must explain why planning is unavailable. See `a research goal opens the same agent graph without selecting sources or sending the brief` and `goal-only MCP planning checks access and refuses disconnected Eve before saving or running`. The manual collection path remains at `/ingest?new&manual`.
 
-The offline operator check at `8621547` covered two newly assembled market investigations and two existing pilots. Eight fictional evaluations matched their expected labels. Both new specialist investigations replayed without additional calls. The `STUDIO_TEST_DATA` path now identifies its own synthetic documents even when no fixture server is set.
+**Provider acceptance.** Use authorized Gateway calls within a verified budget. Compare two unfamiliar briefs without naming sources. Inspect each proposed card’s scope, reason, alternatives and gaps. Check a third brief that needs only supplied records. Test how one changed passage affects the next decision on the same saved graph. Require an evidence-based reason to continue or abstain. Keep all live judgments separate from route evaluation and replay. Earlier scripted sessions supply no model acceptance evidence.
 
-The paired evaluation in `tests/workflow/evaluate-planning.test.ts` exercises both the earlier planner and the native Eve study cards. A single negated passage changes the next investigation from a staffing role to an existing solution. The evaluator withholds adaptation credit when the earlier choice is still defensible or when the new priority is wrong. These development fixtures test the scoring rules. Live model quality and independent held-out labels remain open.
+**PLATFORM-02 and PLATFORM-05 · Source revision integrity.** The acquisition owner must verify that `collect-sources` dispatches the reviewed plan even if a newer plan shares its name. Reject a mismatched plan or retry before collection. Verify both stores and preserve completed journal replay. This check remains open at `6e6ea9d`.
 
 The merge owner checked the two parents and compared each merged tree with the reviewed head. Each comparison was identical. In a separate local upgrade test a worker at `1683820` wrote a nested hold and checkpoint rows to a synthetic SQLite workspace. A second process at `f8ba837` resumed the same workspace, retained those rows, finished and replayed with zero repeat calls. Keep the pre-upgrade workspace and code revision together for rollback. Hosted data recovery, independent model quality and deployment remain unverified.
 
