@@ -22,6 +22,7 @@ import {
 } from "./validation";
 
 export type StudioDraft = {
+  inspectedRun?: boolean;
   inspectedPrior?: boolean;
   seenCodes?: Set<string>;
   valid?: {
@@ -36,6 +37,7 @@ export type StudioDraft = {
 // successful results that actually reached a subsequent model request.
 export function observeInspections(request: BuildRequest, draft: StudioDraft) {
   const prior = request.previous && digest(request.previous);
+  const run = request.runInspection && digest(request.runInspection);
   return defineHarness({
     async request(ctx, below) {
       const outgoing = await below();
@@ -44,6 +46,12 @@ export function observeInspections(request: BuildRequest, draft: StudioDraft) {
           if (message.role !== "tool") continue;
           for (const part of message.content) {
             if (part.type !== "tool-result" || part.isError) continue;
+            if (
+              part.toolName === "inspect_run" &&
+              run &&
+              digest(part.output) === run
+            )
+              draft.inspectedRun = true;
             if (
               part.toolName === "inspect_workflow" &&
               prior &&
@@ -82,6 +90,17 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
     revision: z.int().positive(),
   });
   return {
+    ...(request.runInspection && {
+      inspect_run: defineTool({
+        description:
+          "Read the operator-selected run's status, grouped routes and recorded effect counts. Item keys, source data, outputs, errors and reasons are withheld. An active run can change. No other run is available.",
+        inputSchema: z.strictObject({}),
+        execute() {
+          signal.throwIfAborted();
+          return structuredClone(request.runInspection!);
+        },
+      }),
+    }),
     lookup_industries: defineTool({
       description: industryDescription,
       inputSchema: industryQuery,
@@ -208,6 +227,12 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
       execute(proposal) {
         signal.throwIfAborted();
         draft.valid = undefined;
+        if (request.runInspection && !draft.inspectedRun) {
+          draft.problems = [
+            "Read inspect_run and consider the recorded routes before proposing an edit.",
+          ];
+          return { valid: false, problems: draft.problems };
+        }
         if (request.previous && !draft.inspectedPrior) {
           draft.problems = [
             "Read the prior draft with inspect_workflow and previous true before revising.",

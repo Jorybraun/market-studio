@@ -49,7 +49,7 @@ import {
   type Ports,
 } from "./model";
 
-export type Mark = "added" | "removed";
+export type Mark = "added" | "edited";
 export type Selection = { type: "node" | "edge"; id: string } | null;
 type CardData = {
   title: string;
@@ -166,6 +166,7 @@ function CardView({ data, selected }: NodeProps<Card>) {
         className="gs-step"
         data-icon={data.icon}
         data-team={data.agents ? "yes" : undefined}
+        data-mark={data.mark}
         data-status={data.status}
         aria-label={data.title}
       >
@@ -179,6 +180,7 @@ function CardView({ data, selected }: NodeProps<Card>) {
         <div>
           <small>
             {data.kind}
+            {data.mark === "edited" && " · Edited"}
             {data.status && <> · {statusLabel[data.status]}</>}
           </small>
           <h3>{data.title}</h3>
@@ -214,7 +216,9 @@ function CardView({ data, selected }: NodeProps<Card>) {
           {data.kind}
         </span>
         {data.mark ? (
-          <span className="gs-kind">New</span>
+          <span className="gs-kind">
+            {data.mark === "edited" ? "Edited" : "New"}
+          </span>
         ) : data.status ? (
           <Status value={data.status} />
         ) : (
@@ -265,7 +269,9 @@ function CardView({ data, selected }: NodeProps<Card>) {
               />
               {words(name)}
               {!port.required && <em> optional</em>}
-              {data.types && <small>{data.types[port.type]}</small>}
+              {data.types && data.types[port.type] !== words(name) && (
+                <small>{data.types[port.type]}</small>
+              )}
             </span>
           ))}
         </div>
@@ -273,7 +279,9 @@ function CardView({ data, selected }: NodeProps<Card>) {
           {Object.entries(outputs).map(([name, port]) => (
             <span key={name} title={`${name}: ${port.type}`}>
               {words(name)}
-              {data.types && <small>{data.types[port.type]}</small>}
+              {data.types && data.types[port.type] !== words(name) && (
+                <small>{data.types[port.type]}</small>
+              )}
               <Handle
                 type="source"
                 position={Position.Right}
@@ -424,7 +432,12 @@ type Props = {
   issues: Record<string, string>;
   // Latest server event per node. Undefined while editing.
   events?: Record<string, TraceEvent | undefined>;
-  marks: { nodes: Set<string>; added: Set<string>; removed: Set<string> };
+  marks: {
+    nodes: Set<string>;
+    edited: Set<string>;
+    added: Set<string>;
+    removed: Set<string>;
+  };
   selected: Selection;
   locked: boolean;
   previewing: boolean;
@@ -545,7 +558,11 @@ export function GraphCanvas(props: Props) {
                 : "planned"
             : undefined,
           issue: issues[id],
-          mark: marks.nodes.has(id) ? "added" : undefined,
+          mark: marks.nodes.has(id)
+            ? "added"
+            : marks.edited.has(id)
+              ? "edited"
+              : undefined,
           boundary: !node,
           open:
             node && node.kind !== "operation" && !previewing
@@ -729,6 +746,11 @@ export function GraphCanvas(props: Props) {
           props.onMove(moves, !dragging);
           setDragging(!done);
         } else if (done) setDragging(false);
+      }}
+      onEdgesChange={(list) => {
+        for (const change of list)
+          if (change.type === "select" && change.selected)
+            props.onSelect({ type: "edge", id: change.id });
       }}
       onEdgeClick={(_, e) => props.onSelect({ type: "edge", id: e.id })}
       onPaneClick={() => props.onSelect(null)}

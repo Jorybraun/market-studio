@@ -17,7 +17,7 @@ import { Config } from "./Config";
 import { ReviewDashboard } from "./ReviewDashboard";
 import { BusinessBrief } from "./BusinessBrief";
 import { agentGraphProblems } from "../../../lib/agents/graph-builder/agent-routes";
-import { EveBar } from "./EveBar";
+import { graphEdits, EveBar, RunReview } from "./EveBar";
 import type { BriefFields } from "./ResearchBrief";
 import { GraphCanvas, Status, type Flow, type Selection } from "./GraphCanvas";
 import {
@@ -46,10 +46,12 @@ import { changePart, companyPart, recordedPart, type Crumb } from "./run-trail";
 import { pathTitles, Trace } from "./Trace";
 
 type History = { now: Draft; past: Draft[]; merge?: string };
+type Review = Pick<RunSnapshot, "id" | "revision" | "number">;
 type Notice = { text: string; action?: { label: string; run: () => void } };
 
 const noMarks = {
   nodes: new Set<string>(),
+  edited: new Set<string>(),
   added: new Set<string>(),
   removed: new Set<string>(),
 };
@@ -69,8 +71,14 @@ export function GraphStudio() {
   const [runId, setRunId] = useState<string | null>(null);
   const [viewing, setViewing] = useState(false);
   const [starting, setStarting] = useState(false);
-  const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [proposal, setProposal] = useState<
+    (Proposal & { review?: Review }) | null
+  >(null);
   const planningTurn = useRef(0);
+  // A pending reply belongs to the exact run and graph on screen.
+  useEffect(() => {
+    planningTurn.current++;
+  }, [root, runId, viewing, trail]);
   const [reply, setReply] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
   const [saving, setSaving] = useState(false);
@@ -372,11 +380,24 @@ export function GraphStudio() {
   }, [previewing]);
   const preview = useMemo(() => {
     if (!previewing || !scope) return null;
-    const { changes: list } = previewing.proposal;
+    const { preview: next } = previewing;
+    const edits = graphEdits(scope.definition, next);
+    // A wire can be removed implicitly with its card, or rewired
+    // with the same ID. Only draw ghosts with both endpoints intact.
+    const kept = new Set(["input", "output", ...next.nodes.map((n) => n.id)]);
     const removed = new Set(
-      list.flatMap((c) => (c.type === "disconnect" ? [c.id] : [])),
+      scope.definition.edges
+        .filter(
+          (edge) =>
+            edits.removedWires.has(edge.id) &&
+            !edits.addedWires.has(edge.id) &&
+            kept.has(edge.from.node) &&
+            kept.has(edge.to.node),
+        )
+        .map((e) => e.id),
     );
     return {
+      edits,
       // Removed connections stay visible until the patch is applied.
       definition: {
         ...previewing.preview,
@@ -387,12 +408,9 @@ export function GraphStudio() {
       },
       layout: place(previewing.preview, scope.layout),
       marks: {
-        nodes: new Set(
-          list.flatMap((c) => (c.type === "addNode" ? [c.node.id] : [])),
-        ),
-        added: new Set(
-          list.flatMap((c) => (c.type === "connect" ? [c.edge.id] : [])),
-        ),
+        nodes: new Set(edits.added.map((n) => n.id)),
+        edited: new Set(edits.edited.keys()),
+        added: edits.addedWires,
         removed,
       },
     };
@@ -422,6 +440,21 @@ export function GraphStudio() {
     digest(rootSaved.definition) !== digest(rootDraft.definition);
   const rootReady =
     !!rootSaved?.revision && !rootChanged && !(issues[root] ?? []).length;
+  const reviewBlocked =
+    !run ||
+    !rootSaved ||
+    run.graph !== root ||
+    run.revision !== rootSaved.revision ||
+    graph !== root ||
+    digest(definition) !== digest(rootSaved.definition)
+      ? "This run uses a different revision. Choose a run of the latest saved graph."
+      : saving
+        ? "Wait for the current save to finish."
+        : rootChanged || (rootDraft && changes(rootSaved, rootDraft).moved)
+          ? "Return to editing and save or undo the outstanding changes first."
+          : proposal
+            ? "Apply or dismiss the outstanding preview before asking Eve about a run."
+            : undefined;
   const rootName = workspace.graphs.find(
     (g) => g.definition.id === (viewing && run ? run.graph : root),
   )?.definition.name;
@@ -442,6 +475,7 @@ export function GraphStudio() {
     setRunId(workspace.runs.findLast((r) => r.graph === id)?.id ?? null);
   };
   const leaveRun = () => {
+    planningTurn.current++;
     if (run && run.graph !== root) setRoot(run.graph);
     setTrail((t) => t.map(({ node }) => ({ node })));
     setViewing(false);
@@ -770,6 +804,7 @@ export function GraphStudio() {
     research?: BriefFields,
     prior?: Proposal,
     agents = false,
+    review?: Review,
   ) => {
     const turn = ++planningTurn.current;
     setReply("");
@@ -778,12 +813,15 @@ export function GraphStudio() {
         op: "propose",
         goal: agents ? goal + "\nBuild a connected agent graph." : goal,
         ...(research && { research }),
+        ...(review && !prior && !research && { reviewRun: review.id }),
         ...(prior && {
           previous: { baseDigest: prior.baseDigest, proposal: prior.proposal },
         }),
         definition,
         layout,
-        ...(selected?.type === "node" ? { selected: selected.id } : {}),
+        ...(!review && selected?.type === "node"
+          ? { selected: selected.id }
+          : {}),
       });
       if (planningTurn.current !== turn) return;
       if (agents) {
@@ -791,10 +829,17 @@ export function GraphStudio() {
         if (problem) throw Error(problem);
       }
       setWorkspace((w) => w && { ...w, ports: { ...w.ports, ...next.ports } });
-      setProposal(next);
+      setProposal({ ...next, review });
+      if (review && viewing) {
+        setViewing(false);
+        setDrawer(true);
+        setTab("config");
+      }
       setSelected(null);
     } catch (error) {
-      if (planningTurn.current === turn) setReply(errorText(error));
+      if (planningTurn.current !== turn) return;
+      if (review && viewing) throw error;
+      setReply(errorText(error));
     }
   };
   const apply = async () => {
@@ -920,6 +965,7 @@ export function GraphStudio() {
         {!drawer && !previewing && (
           <button
             onClick={() => {
+              setSelected(null);
               setTab("config");
               setDrawer(true);
             }}
@@ -990,6 +1036,7 @@ export function GraphStudio() {
             aria-label="Runs"
             value={viewing ? (runId ?? "") : ""}
             onChange={(e) => {
+              planningTurn.current++;
               setRunId(e.target.value);
               setViewing(true);
               setTrail([]);
@@ -1185,6 +1232,25 @@ export function GraphStudio() {
               createGraph={createGraph}
             />
           )}
+          {viewing && run && !trail.length && (
+            <RunReview
+              key={run.id}
+              number={run.number}
+              revision={run.revision}
+              simulated={workspace.simulatedPlanner}
+              testData={workspace.testData}
+              reason={reviewBlocked}
+              ask={async (question) => {
+                if (reviewBlocked) return;
+                const { number, id, revision } = run;
+                await ask(question, undefined, undefined, false, {
+                  number,
+                  id,
+                  revision,
+                });
+              }}
+            />
+          )}
           {!viewing && (
             <EveBar
               key={"eve-" + graph}
@@ -1192,6 +1258,8 @@ export function GraphStudio() {
               testData={workspace.testData}
               simulated={workspace.simulatedPlanner}
               proposal={previewing}
+              edits={preview?.edits}
+              reviewed={previewing?.review}
               reply={reply}
               disabled={locked}
               about={definition.nodes.find((n) => n.id === node)?.title}
@@ -1238,7 +1306,10 @@ export function GraphStudio() {
               <button
                 className="gs-icon"
                 aria-label="Close details"
-                onClick={() => setDrawer(false)}
+                onClick={() => {
+                  setSelected(null);
+                  setDrawer(false);
+                }}
               >
                 <X size={14} />
               </button>

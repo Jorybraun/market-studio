@@ -54,9 +54,22 @@ export function studioAgent(
   return createAgent({
     ...definition,
     name: "Market Studio",
-    instructions,
+    instructions: request.runInspection
+      ? instructions +
+        `
+
+Review the selected run with inspect_run and compare it with inspect_workflow. Summarize the observed path and the smallest useful edit. Distinguish skipped work from a failure. A held action requires a person. A missing route, unpriced call or withheld error does not establish a cause. State what would test your hypothesis. If there is no justified edit, abstain with the observed result and the next check. Use one replaceNode on an observed card. Change only its title, brief or an agent's goal, assumptions, prompt and stop conditions. Keep sources, tools, budgets and human gates unchanged.`
+      : instructions,
     tools: {
-      ...tools,
+      ...(request.runInspection
+        ? {
+            inspect_run: tools.inspect_run!,
+            inspect_workflow: tools.inspect_workflow,
+            validate_workflow: tools.validate_workflow,
+            propose_workflow: tools.propose_workflow,
+            abstain: tools.abstain,
+          }
+        : tools),
       ...(blank && {
         compose_agent_graph: defineTool({
           description:
