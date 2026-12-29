@@ -1,6 +1,10 @@
 "use client";
 import { useState } from "react";
-import type { FollowUpChoice } from "../../../lib/workflow/follow-up";
+import type {
+  FollowUpBoard,
+  FollowUpChoice,
+  FollowUpTask,
+} from "../../../lib/workflow/follow-up";
 import { send, errorText } from "./client";
 import styles from "./follow-up.module.css";
 
@@ -13,6 +17,7 @@ export function FollowUpQueue({
   mode: "test" | "live";
 }) {
   const [choices, setChoices] = useState<FollowUpChoice[]>();
+  const [history, setHistory] = useState<FollowUpTask[]>([]);
   const [selected, setSelected] = useState(0);
   const [goal, setGoal] = useState("");
   const [budget, setBudget] = useState("50");
@@ -26,10 +31,11 @@ export function FollowUpQueue({
     setError("");
     setTask(undefined);
     setChoices(undefined);
+    setHistory([]);
     try {
-      setChoices(
-        await send<FollowUpChoice[]>({ op: "followUps", graph, mode }),
-      );
+      const board = await send<FollowUpBoard>({ op: "followUps", graph, mode });
+      setChoices(board.choices);
+      setHistory(board.tasks);
       setSelected(0);
     } catch (e) {
       setError(errorText(e));
@@ -74,6 +80,30 @@ export function FollowUpQueue({
         {busy ? "Working…" : "Check for changes"}
       </button>
       {error && <p role="alert">{error}</p>}
+      {history.length > 0 && (
+        <section className={styles.tasks} aria-label="Follow-up history">
+          <h3>Follow-up history</h3>
+          {history.map((item) => (
+            <article key={item.run}>
+              <a
+                href={"?run=" + encodeURIComponent(item.run)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {item.goal}
+              </a>
+              <small>
+                {item.market} · Run {item.from} → Run {item.to} · r
+                {item.revision} · Cap ${(item.budgetCents / 100).toFixed(2)}
+              </small>
+              <strong>
+                {item.status === "held" ? "On hold" : item.status}
+                {item.result && " · " + item.result}
+              </strong>
+            </article>
+          ))}
+        </section>
+      )}
       {choices?.length === 0 && (
         <p role="status">
           No eligible change. This needs two unambiguous approvals of the same

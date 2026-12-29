@@ -120,6 +120,12 @@ Record integration issues in the project’s coordination channel. Run one heavy
 
 **Account authority review, RS-14.** Studio currently authenticates access to a server-configured business in hosted mode. A browser workspace name, saved seller profile, company domain or MCP session ID cannot select a business. The next implementation should resolve access server-side and make approved context opt-in. Include only the current reviewed revision and authorized references. Check corrections after a restart, stale writes, a revoked attachment and a prospect with the seller's name. A local open session must not inherit private seller memory. A single configured business does not establish isolation between multiple customers in one process.
 
+### 29 December · Evidence changes and follow-up tasks
+
+**RS-09 and RS-11.** Compare the latest two unambiguous approvals for a market by decision time. Require the same graph, data mode and resolved companies. Different membership, ties, repeated approvals within one run and unchanged coverage leave the queue idle. A change measures what Studio could verify. It cannot establish that a company changed its operating process.
+
+**RS-05 and RS-08.** In local Studio the operator checks for changes, chooses a goal and cap, and reviews both source runs before planning. Use the saved run grant to display the cap. Keep the approval references out of the model input. Repeated delivery must find the original task after a restart, cancellation or subsequent approval. The designer and critic can recommend a test. They cannot run it. Hosted activation requires a separate check for durable dispatch, recovery after a lost acknowledgement, and cancellation of a waiting workflow.
+
 ### Keeping the record current
 
 Append dated decisions when a new instruction changes the intended behaviour or acceptance test. Link the work order and mark superseded decisions. Keep proposals, implementation status and measured results distinct. Record the decision without storing private transcripts, credentials or source exports in the repository.

@@ -1611,6 +1611,12 @@ test("two approvals with changed coverage queue one reviewable Eve follow-up and
   await expect(result).toContainText("2 reviewed", { timeout: 10000 });
   await expect(result).toContainText("3 companies");
   await expect(result).toContainText(/shortlist/i);
+  const sourcesAfterDecision = page.getByRole("region", {
+    name: "Follow-up decision",
+  });
+  await expect(sourcesAfterDecision).toContainText("Planning approved");
+  await expect(sourcesAfterDecision.getByRole("link")).toHaveCount(2);
+  await expect(sourcesAfterDecision).toContainText("Model cap $0.45");
   const task = new URL(page.url()).searchParams.get("run");
   expect(JSON.parse(await call("replay_run", { run: task }))).toMatchObject({
     status: "same",
@@ -1622,4 +1628,30 @@ test("two approvals with changed coverage queue one reviewable Eve follow-up and
       path: test.info().outputPath("synthetic-follow-up.png"),
       animations: "disabled",
     });
+  await open(page, root.id);
+  await page.getByRole("button", { name: "Dashboard", exact: true }).click();
+  await page
+    .getByText("Follow up on changed evidence", { exact: true })
+    .click();
+  await page.getByRole("button", { name: "Check for changes" }).click();
+  const history = board.getByRole("region", { name: "Follow-up history" });
+  await expect(history.getByRole("link", { name: goal })).toHaveAttribute(
+    "href",
+    href!,
+  );
+  await expect(history).toContainText("complete · finished");
+  await expect(history).toContainText("Cap $0.45");
+  await expect(history.getByRole("link")).toHaveCount(1);
+  await board
+    .getByLabel("Research goal")
+    .fill("Consider a separate check for returned orders.");
+  await queue.click();
+  const other = await link.getAttribute("href");
+  expect(other).not.toBe(href);
+  await page.goto(new URL(other!, page.url()).href);
+  await decision.getByRole("button", { name: /^dismiss$/i }).click();
+  await expect(result).toContainText("0 reviewed");
+  await page.reload();
+  await expect(sourcesAfterDecision).toContainText("Dismissed before planning");
+  await expect(sourcesAfterDecision.getByRole("link")).toHaveCount(2);
 });

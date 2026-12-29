@@ -7,7 +7,11 @@ import { createOperationCatalog } from "../../lib/workflow-operations";
 import { researchModelRefs } from "../../lib/workflow-operations/models";
 import { testDependencies } from "../../lib/workflow-test-data";
 import { approvedLists } from "../../lib/workflow/reviewed-lists";
-import { followUps, queueFollowUp } from "../../lib/workflow/follow-up-queue";
+import {
+  followUps,
+  followUpTasks,
+  queueFollowUp,
+} from "../../lib/workflow/follow-up-queue";
 import { LeaseLost } from "../../lib/workflow/storage";
 import { graph, op, port } from "./fixture";
 import { connect, save, workspace } from "./workspace";
@@ -528,4 +532,33 @@ it("a manual run cannot present a lower approval cap than its immutable model gr
   });
   expect(await session.storage.holds(run.id)).toEqual([]);
   expect(await session.storage.effects(run.id)).toEqual([]);
+});
+
+it("the originating dashboard keeps a cancelled task after new approvals without exposing it to another market or mode", async () => {
+  const { session, change, review } = await setup();
+  const { queue } = await change();
+  const run = await queue();
+  await session.storage.cancel(run.id);
+  await review("supported");
+  const runs = await session.storage.runs();
+  const tasks = followUpTasks(runs, name, "test");
+  expect(tasks).toMatchObject([
+    {
+      run: run.id,
+      goal,
+      status: "cancelled",
+      market: "Fictional kilns",
+      budgetCents: 50,
+    },
+  ]);
+  expect(JSON.stringify(tasks)).not.toContain("SENTINEL");
+  expect(followUpTasks(runs, name, "live")).toEqual([]);
+  expect(followUpTasks(runs, "other", "test")).toEqual([]);
+  expect(
+    followUpTasks(
+      [{ ...run, event: { ...run.event, id: "unrelated" } }],
+      name,
+      "test",
+    ),
+  ).toEqual([]);
 });

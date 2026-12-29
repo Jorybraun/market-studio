@@ -35,3 +35,20 @@ export const followUpReview = z.strictObject({
   mode: z.enum(["test", "live"]),
   budgetCents: followUpRequest.shape.budgetCents,
 });
+
+export type FollowUpReview = z.infer<typeof followUpReview>;
+export type FollowUpTask = {
+  run: string;
+  revision: number;
+  status: import("./storage").RunStatus;
+  goal: string;
+  market: string;
+  from: number;
+  to: number;
+  budgetCents: number;
+  result: string | null;
+};
+export type FollowUpBoard = {
+  choices: FollowUpChoice[];
+  tasks: FollowUpTask[];
+};

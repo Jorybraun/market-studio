@@ -73,6 +73,10 @@ export type RunSnapshot = {
   state: RunState;
   trace: TraceEvent[];
   holds: Hold[];
+  reviewedChange?: {
+    choice: "plan" | "dismiss";
+    review: import("../../../lib/workflow/follow-up").FollowUpReview;
+  };
   reviewedPackets?: { choice: string; payload: Json }[];
   specialistHandoffs?: ReturnType<
     typeof import("./agent-handoffs").agentHandoffs
