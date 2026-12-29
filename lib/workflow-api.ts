@@ -579,7 +579,7 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
     case "compareRuns":
       return compareRuns(storage, c.before, c.after);
     case "inspectRun": {
-      const history = await runHistory(storage, c.run);
+      const history = await runHistory(storage, c.run, c.activityPath);
       if (!history)
         throw new Refused("Cannot verify the run's saved graph revisions.");
       return history;

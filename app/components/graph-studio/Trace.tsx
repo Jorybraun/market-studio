@@ -615,6 +615,18 @@ export function Trace({
 }) {
   const root = revisions[graphKey(run.graph, run.revision)];
   const at = node ? [...prefix, node] : prefix;
+  // Activity covers all invocations of a card. Never submit a concrete item key.
+  const activityPath = at.length
+    ? at
+        .slice(0, 32)
+        .map((part) =>
+          part.startsWith("item:")
+            ? "item:*"
+            : part.startsWith("pass:")
+              ? "pass:*"
+              : part,
+        )
+    : undefined;
   const items = node ? runsUnder(run.trace, at) : [];
   const events = run.trace.filter(
     (t) => startsWith(t.path, at) && (t.summary || t.status !== "running"),
@@ -635,8 +647,10 @@ export function Trace({
       </small>
       {root && (
         <HistoryPanel
+          activityPath={activityPath}
           key={JSON.stringify([
             run.id,
+            activityPath,
             run.state,
             run.trace.at(-1)?.sequence,
             run.holds.map((h) => h.id),

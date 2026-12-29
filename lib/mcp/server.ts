@@ -13,6 +13,7 @@ import {
   inspectionContext,
   evaluateRunRoutes,
 } from "../workflow/run-inspection";
+import { activityPath } from "../workflow/run-activity";
 import { routeEvaluationInput } from "../workflow/run-evaluation";
 import { compareRuns } from "../workflow/run-comparison";
 import { recordedOutputs } from "../workflow/run-history";
@@ -714,15 +715,20 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
     "inspect_run",
     {
       description:
-        "Read structural status for a pinned run. Give node to prioritize one root card and its nested routes before truncation. Totals cover the whole run. Handoffs are sender reports, never delivery confirmations. No payloads or model calls. Active runs can change between reads.",
-      inputSchema: { run: z.string().min(1).max(80), node: id.optional() },
+        "Read structural status and recorded attempts per operation card. effects covers the entire run. Give node to prioritize a root card or activityPath to prioritize nested activity using item:* or pass:*. Omitted cards and unattributed attempts are separate. Active runs can change. Handoffs are sender reports. No delivery or accuracy verification, payloads or execution.",
+      inputSchema: z.strictObject({
+        run: z.string().min(1).max(80),
+        node: id.optional(),
+        activityPath: activityPath.optional(),
+      }),
       annotations: reads,
     },
-    async ({ run, node }) => {
-      const report = (await inspectionContext(storage, run, undefined, node))
-        ?.report;
+    async ({ run, node, activityPath }) => {
+      const report = (
+        await inspectionContext(storage, run, undefined, node, activityPath)
+      )?.report;
       if (!report) throw Error("Unknown run or invalid pinned revision");
-      return text(report);
+      return text(JSON.stringify(report));
     },
   );
   mcp.registerTool(

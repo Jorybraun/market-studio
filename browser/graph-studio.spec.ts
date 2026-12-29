@@ -1707,6 +1707,72 @@ test("a scripted Eve specialist handoff is editable, reviewed and replayed on a 
   const completed = JSON.parse(await call("list_runs")).find(
     (r: { graph: string }) => r.graph === root.id,
   );
+  const activityResponse = page.waitForResponse(
+    (r) =>
+      new URL(r.url()).pathname === "/api/workflow" &&
+      r.request().method() === "POST" &&
+      r.request().postDataJSON().op === "inspectRun",
+  );
+  await page.getByRole("tab", { name: "Live trace" }).click();
+  await page.getByRole("button", { name: "Inspect run history" }).click();
+  const activityRead = await activityResponse;
+  expect(activityRead.request().postData()).not.toContain("GB:");
+  const recorded = (await activityRead.json()).activity;
+  const area = page.getByRole("region", { name: "Recorded activity" });
+  await area.getByText(/^Activity by card/).click();
+  const specialistRows = area.locator("details.gs-activity-row");
+  const reviewer = specialistRows.filter({ hasText: "Exception reviewer" });
+  const triage = specialistRows.filter({ hasText: "Process triage" });
+  const branch = root.nodes.find(
+    (node: { kind: string }) => node.kind === "foreach",
+  ).id;
+  const viewed = JSON.parse(
+    await call("inspect_run", {
+      run: completed.run,
+      activityPath: [branch, "item:*", "reviewer"],
+    }),
+  );
+  expect(viewed.activity.cards[0]).toMatchObject({
+    path: [branch, "item:*", "reviewer"],
+    graph: body.id,
+    revision: 2,
+    operation: "company-specialist",
+    invocations: 3,
+    skipped: 2,
+  });
+  expect(viewed.activity.omittedCards).toBe(0);
+  expect(JSON.stringify(viewed.activity)).not.toMatch(
+    /GB:|Drift Ice|Summit Scoops|receipt|\.example/,
+  );
+  const callsByCard = recorded.cards.filter(
+    (card: { operation: string }) => card.operation === "company-specialist",
+  );
+  expect(callsByCard).toHaveLength(2);
+  await area.getByLabel("Filter card activity").selectOption("calls");
+  for (const [name, row] of [
+    ["triage", triage],
+    ["reviewer", reviewer],
+  ] as const) {
+    const card = callsByCard.find(
+      (card: { path: string[] }) => card.path.at(-1) === name,
+    );
+    expect(card.effects.modelCalls).toBeGreaterThan(0);
+    expect(viewed.activity.cards).toContainEqual(card);
+    await expect(row).toContainText(card.effects.modelCalls + " model");
+    await expect(row).toContainText("Each item");
+    await expect(row).toContainText("3 steps · " + card.skipped + " skipped");
+  }
+  await expect(area).not.toContainText("GB:");
+  if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1") {
+    await reviewer.scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: test.info().outputPath("nested-card-activity.png"),
+      animations: "disabled",
+    });
+  }
+  await area.getByLabel("Filter card activity").selectOption("skipped");
+  await expect(reviewer).toBeVisible();
+  await expect(triage).toHaveCount(0);
   const replay = JSON.parse(await call("replay_run", { run: completed.run }));
   expect(replay).toMatchObject({ status: "same", changes: [], missing: [] });
   await open(page, root.id);
@@ -2564,6 +2630,59 @@ test("Studio and HTTP MCP check expected exits, show a counterexample and leave 
   expect(JSON.parse(await call("replay_run", { run: second })).status).toBe(
     "same",
   );
+  const activity = history.getByRole("region", { name: "Recorded activity" });
+  await activity.getByText(/^Activity by card/).click();
+  const skipped = activity
+    .locator("details.gs-activity-row")
+    .filter({ hasText: "Extra check" });
+  await skipped.locator("summary").click();
+  await expect(skipped).toContainText("Never started");
+  await expect(skipped).not.toContainText("Highest card attempt");
+  await expect(skipped).toContainText("1 skipped");
+  await history.getByRole("button", { name: "Close history" }).click();
+  // UI-only fixture for separate unresolved states after the real checks above.
+  await page.route(
+    "**/api/workflow",
+    async (route) => {
+      const json = await (await route.fetch()).json();
+      const [first, second] = json.activity.cards.filter(
+        (c: { skipped: number }) => !c.skipped,
+      );
+      Object.assign(first.effects, {
+        done: 0,
+        started: 1,
+        unknown: 0,
+        modelCalls: 1,
+        unpriced: 1,
+      });
+      Object.assign(second.effects, {
+        done: 0,
+        started: 0,
+        unknown: 1,
+        modelCalls: 1,
+        unpriced: 1,
+      });
+      Object.assign(json.effects, {
+        done: 0,
+        started: 1,
+        unknown: 1,
+        modelCalls: 2,
+        unpriced: 2,
+      });
+      await route.fulfill({ json });
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Inspect run history" }).click();
+  await activity.getByText(/^Activity by card/).click();
+  await activity
+    .getByLabel("Filter card activity")
+    .selectOption({ label: "With unresolved attempts" });
+  const unresolved = activity.locator("details.gs-activity-row");
+  await expect(unresolved).toHaveCount(2);
+  await expect(unresolved.first()).toContainText("1 started · 0 unknown");
+  await expect(unresolved.last()).toContainText("0 started · 1 unknown");
+  await expect(skipped).toHaveCount(0);
 });
 
 test("operators compare two completed runs without editing the graph or accepting a stale or truncated route history", async ({
@@ -3323,6 +3442,57 @@ test("a blank canvas becomes an editable connected agent graph with typed handof
   expect(JSON.parse(await call("replay_run", { run: runId }))).toMatchObject({
     status: "same",
   });
+  const beforeActivity = JSON.parse(await call("inspect_run", { run: runId }));
+  expect(beforeActivity.effects).toMatchObject({
+    modelCalls: 4,
+    sourceReads: 2,
+    done: 6,
+  });
+  const inspect = page.waitForResponse(
+    (r) =>
+      new URL(r.url()).pathname === "/api/workflow" &&
+      r.request().method() === "POST" &&
+      r.request().postDataJSON().op === "inspectRun",
+  );
+  await page.getByRole("button", { name: "Inspect run history" }).click();
+  const result = await (await inspect).json();
+  expect(result.activity).toEqual(beforeActivity.activity);
+  const activity = page.getByRole("region", { name: "Recorded activity" });
+  await expect(activity).toContainText("Whole run · recorded attempts");
+  await expect(activity).toContainText("4 model · 2 source");
+  await activity.getByText(/^Activity by card/).click();
+  const readers = activity.locator("details.gs-activity-row");
+  await expect(readers).toHaveCount(2);
+  for (const name of ["Dispatch reader", "Comparison reader"]) {
+    const row = readers.filter({ hasText: name });
+    await expect(row).toContainText("2 model · 1 source");
+    await row.locator("summary").click();
+    await expect(row).toContainText("0 unpriced");
+    await expect(row).toContainText("Highest card attempt 1 · 0 call retries");
+  }
+  await expect(activity).not.toContainText("linen.example");
+  if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1") {
+    await activity.scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: test.info().outputPath("agent-activity.png"),
+      animations: "disabled",
+    });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await activity.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  ).toBe(true);
+  await page.setViewportSize({ width: 1360, height: 864 });
+  await readers
+    .filter({ hasText: "Dispatch reader" })
+    .getByRole("button", { name: "Open recorded card" })
+    .click();
+  await expect(
+    page.getByRole("region", { name: "Data: observed" }),
+  ).toBeVisible();
+  expect(JSON.parse(await call("inspect_run", { run: runId }))).toEqual(
+    beforeActivity,
+  );
   await open(page, id);
   const alternate = await choose();
   await eve

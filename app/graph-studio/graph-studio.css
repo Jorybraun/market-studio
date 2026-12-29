@@ -1212,6 +1212,53 @@
 .gs-explain dd {
   margin: 0;
 }
+.gs-activity,
+.gs-activity-cards,
+.gs-activity-row > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.gs-activity summary {
+  cursor: pointer;
+  padding-block: 5px;
+  font-weight: 600;
+}
+.gs-activity-cards {
+  gap: 7px;
+  padding: 4px 0;
+}
+.gs-activity-cards label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gs-activity-cards select {
+  min-width: 0;
+  flex: 1;
+}
+.gs-activity-row {
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+}
+.gs-activity-row > span,
+.gs-activity-row summary > span {
+  display: block;
+  font-weight: 400;
+  margin-top: 2px;
+}
+.gs-activity-row > div {
+  background: var(--tint);
+  padding: 8px;
+  border-radius: 6px;
+}
+.gs-activity-row button {
+  justify-self: start;
+}
 .gs-evaluate {
   border-bottom: 1px solid var(--line);
   padding-bottom: 10px;

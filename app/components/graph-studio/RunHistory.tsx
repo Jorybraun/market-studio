@@ -2,6 +2,7 @@
 import { useState } from "react";
 import type { RunHistory } from "../../../lib/workflow/run-inspection";
 import { errorText, send } from "./client";
+import { RunActivity } from "./RunActivity";
 import { RunEvaluation } from "./RunEvaluation";
 import { words } from "./model";
 import { CompareRuns, type RecordedRun } from "./RunComparison";
@@ -31,11 +32,13 @@ function decisionLabel(item: RunHistory["recent"][number]) {
 export function HistoryPanel({
   run,
   runs,
+  activityPath,
   title,
   onShow,
 }: {
   run: RecordedRun;
   runs: RecordedRun[];
+  activityPath?: string[];
   title: (path: string[], revision?: number) => string;
   onShow: (path: string[]) => void;
 }) {
@@ -47,7 +50,9 @@ export function HistoryPanel({
     setError("");
     setHistory(undefined);
     try {
-      setHistory(await send<RunHistory>({ op: "inspectRun", run: run.id }));
+      setHistory(
+        await send<RunHistory>({ op: "inspectRun", run: run.id, activityPath }),
+      );
     } catch (error) {
       setError(errorText(error));
     } finally {
@@ -63,14 +68,8 @@ export function HistoryPanel({
         {error && <span role="alert">{error}</span>}
       </div>
     );
-  const {
-    outputOrigins,
-    unresolvedOutputs,
-    effects,
-    handoffs,
-    decisions,
-    recent,
-  } = history;
+  const { outputOrigins, unresolvedOutputs, handoffs, decisions, recent } =
+    history;
   const count =
     decisions.operator + decisions.agent + decisions.timer + decisions.other;
   return (
@@ -101,6 +100,17 @@ export function HistoryPanel({
         <button type="button" onClick={inspect}>
           Refresh history
         </button>
+      )}
+      {history.graph === run.graph && history.revision === run.revision && (
+        <RunActivity
+          history={history}
+          focus={activityPath}
+          title={title}
+          onShow={(path) => {
+            setHistory(undefined);
+            onShow(path);
+          }}
+        />
       )}
       {history.status === "complete" &&
         history.graph === run.graph &&
@@ -169,15 +179,6 @@ export function HistoryPanel({
           ))}
         </details>
       )}
-      <strong>Recorded calls</strong>
-      <span>
-        {effects.done} finished · {effects.started} started · {effects.unknown}{" "}
-        unknown
-      </span>
-      <small>
-        {effects.modelCalls} model · {effects.sourceReads} source ·{" "}
-        {effects.other} other
-      </small>
       {Object.values(handoffs).some(Boolean) && (
         <>
           <strong>Draft handoffs</strong>
