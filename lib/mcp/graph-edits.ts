@@ -2,6 +2,10 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { applyPatch, graphChange } from "../agents/graph-builder/patch";
 import {
+  savedAgentTeam,
+  teamChanges,
+} from "../agents/graph-builder/agent-graph";
+import {
   graphDefinition,
   id,
   operationKey,
@@ -153,6 +157,39 @@ export function registerGraphEdits(
         baseRevision,
         ...(restoreRevision && { restoreRevision }),
         ...(await drafts.begin(definition, baseRevision)),
+      });
+    },
+  );
+  mcp.registerTool(
+    "compose_agent_graph",
+    {
+      description:
+        "Build a team in a blank draft in one versioned edit. Choose each agent, goal, tools, evidence routes and recipients. Use exact record and recordRevision pins from list_data on every input and route. Use edit_graph for later changes. No model call, run, schema write, permission grant or saved graph revision.",
+      inputSchema: edit.extend({ team: savedAgentTeam }),
+    },
+    async ({ draft, version, team }) => {
+      const { definition } = await drafts.read(draft, version);
+      if (
+        definition.nodes.length ||
+        definition.edges.length ||
+        Object.keys(definition.inputs).length ||
+        Object.keys(definition.outputs).length ||
+        definition.dashboard
+      )
+        throw Error(
+          "Choose a blank draft or use edit_graph to modify the existing workflow.",
+        );
+      const changes = teamChanges(
+        { ...team, data: [] },
+        catalog.has(operationKey("agent", 4)) ? 4 : 3,
+        (id, revision) => !!storage.data(id, revision),
+      );
+      const next = applyPatch(definition, changes);
+      const checked = await check(next);
+      if (checked.issueCount) throw Error(checked.issues.join("\n"));
+      return result({
+        ...checked,
+        ...(await drafts.update(draft, version, next)),
       });
     },
   );
