@@ -164,6 +164,12 @@ Record integration issues in the project’s coordination channel. Run one heavy
 
 **PLATFORM-05 to PLATFORM-07.** [ADR 0003](../docs/adr/0003-source-capture.md) records the move to reusable multi-source collection, governed crawling and private Amazon S3 for permitted raw evidence. Require source and revision lineage before drawing conclusions. Keep actor grants, approval and deployment separate. This is an architecture decision. No bucket has been provisioned by it.
 
+### 29 December · Start with the outcome
+
+**PLATFORM-01, PLATFORM-02 and RS-01 · Studio and MCP owners.** Supersedes opening research with a source picker. The operator supplies one goal. Eve is responsible for deciding which evidence to seek and which available sources fit. A workflow and its agent graph are one editable system. Keep manual editing available without requiring the operator to choose a mode, source, URL, sector code or company list first.
+
+**Acceptance.** Give Eve two unfamiliar briefs without source hints. Inspect the proposed graph, actual source scopes and evidence gaps. Require an explanation of why each source fits. A disconnected planner must preserve the brief and report that it could not propose a plan. An unsupported input, no permission, weak evidence and a verified negative finding are different outcomes. No planning request may silently save, collect, send or authorize execution. Model judgment needs live Vercel AI Gateway receipts.
+
 ### Keeping the record current
 
 Append dated decisions when a new instruction changes the intended behaviour or acceptance test. Link the work order and mark superseded decisions. Keep proposals, implementation status and measured results distinct. Record the decision without storing private transcripts, credentials or source exports in the repository.
