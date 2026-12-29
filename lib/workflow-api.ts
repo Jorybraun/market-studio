@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { researchRows } from "../app/components/graph-studio/research-list";
 import { agentHandoffs } from "../app/components/graph-studio/agent-handoffs";
-import type { AccountEntry } from "../app/components/graph-studio/account-history";
+import type { ReviewedList } from "../app/components/graph-studio/review-dashboard";
+import { digest as reviewDigest } from "./workflow/json";
 import { buildGraph } from "./agents/graph-builder";
 import { researchProposal } from "./agents/graph-builder/research";
 import {
@@ -298,7 +299,7 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
       } satisfies Workspace;
     }
     case "accounts": {
-      const entries: AccountEntry[] = [];
+      const entries: ReviewedList[] = [];
       for (const { run, number } of (await numberedRuns(server)).reverse()) {
         if (run.status !== "complete") continue;
         for (const hold of await storage.holds(run.id)) {
@@ -306,7 +307,18 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
             continue;
           const packet = portTypes.packet.safeParse(hold.payload).data;
           if (!packet) continue;
+          // A run can approve several packets, including the same packet at
+          // different holds. Bind the pin to one approval and its visible rows.
+          const rows = researchRows(packet);
           entries.push({
+            review: reviewDigest({
+              run: run.id,
+              hold: hold.id,
+              packet: packet.id,
+              list: packet.market.name,
+              question: packet.market.question,
+              rows,
+            }),
             run: run.id,
             number,
             graph: run.graph,
@@ -314,7 +326,7 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
             dataMode: runDataMode(run.manifest?.dependencies?.data),
             listName: packet.market.name,
             question: packet.market.question,
-            rows: researchRows(packet),
+            rows,
           });
         }
       }

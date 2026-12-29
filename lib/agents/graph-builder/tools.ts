@@ -52,6 +52,13 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
               problem: "Unknown step",
             },
           );
+        // Never include the operator's run selection in a tool result. Keep
+        // the original for validation so harmless edits preserve the pin.
+        if (graph.dashboard?.snapshot) {
+          const view = structuredClone(graph);
+          delete view.dashboard!.snapshot;
+          return bounded(view);
+        }
         return bounded(graph);
       },
     }),

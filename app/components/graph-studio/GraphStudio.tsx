@@ -14,6 +14,7 @@ import { AgentRoster } from "./AgentRoster";
 import type { AccountEntry } from "./account-history";
 import { errorText, send } from "./client";
 import { Config } from "./Config";
+import { ReviewDashboard } from "./ReviewDashboard";
 import { BusinessBrief } from "./BusinessBrief";
 import { EveBar } from "./EveBar";
 import type { BriefFields } from "./ResearchBrief";
@@ -874,6 +875,18 @@ export function GraphStudio() {
         <button disabled={fetching} onClick={() => openAccounts()}>
           {fetching ? "Loading…" : "Companies"}
         </button>
+        <ReviewDashboard
+          key={graph + "-" + (viewing ? run?.id : "edit")}
+          graph={graph}
+          revisions={workspace.revisions}
+          mode={mode}
+          initial={(preview?.definition ?? definition).dashboard}
+          apply={
+            locked
+              ? undefined
+              : (dashboard) => edit({ ...definition, dashboard })
+          }
+        />
         <BusinessBrief />
         <span className="gs-state" role="status" aria-label="Save state">
           {viewing && run

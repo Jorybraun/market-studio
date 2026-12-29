@@ -116,6 +116,7 @@ export type Workspace = {
 
 // Same shape as graphProposal in lib/agents/graph-builder.
 export type GraphChange =
+  | { type: "setDashboard"; view: NonNullable<GraphDefinition["dashboard"]> }
   | { type: "rename"; name: string }
   | {
       type: "setPorts";
@@ -424,6 +425,8 @@ export function changes(before: Draft, after: Draft) {
   }
   const details = ({ definition: d }: Draft) =>
     text([d.name, d.inputs, d.outputs]);
+  if (text(before.definition.dashboard) !== text(after.definition.dashboard))
+    program.push("dashboard edited");
   if (details(before) !== details(after)) program.push("graph details edited");
   const moved = Object.keys(after.layout).filter(
     (k) => before.layout[k] && text(before.layout[k]) !== text(after.layout[k]),

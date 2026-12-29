@@ -1,3 +1,4 @@
+import { dashboard } from "./dashboard";
 import { z } from "zod";
 
 export const id = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/);
@@ -55,6 +56,7 @@ const unique = (items: { id: string }[]) =>
 
 export const graphDefinition = z.strictObject({
   schemaVersion: z.literal(1),
+  dashboard: dashboard.optional(),
   id,
   name: title,
   inputs: ports,
