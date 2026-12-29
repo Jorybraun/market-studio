@@ -284,6 +284,7 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
         types: Object.keys(portTypes),
         models: [...(server.dependencies.agentModels?.keys() ?? [])],
         testData: testData(),
+        simulatedPlanner: testData() && !!models.graphBuilderModel,
       } satisfies Workspace;
     }
     case "accounts": {
@@ -348,6 +349,7 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
           for (const result of checks)
             if (result.issues.length) throw Error(result.issues[0].message);
           return {
+            source: "sample",
             graph: c.definition.id,
             baseDigest: digest(c.definition),
             proposal,
@@ -392,10 +394,7 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
         models.graphBuilderModel,
       );
       if (result.status === "rejected")
-        throw new Refused(
-          "Eve could not build a valid graph: " + result.problems[0],
-          422,
-        );
+        throw new Refused("Eve paused. " + result.problems[0], 422);
       const { proposal, preview } = result;
       const combined = [
         ...library,
@@ -406,6 +405,7 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
       ];
       const drafts = { catalog: withData(proposal.data) };
       return {
+        source: testData() ? "simulation" : "eve",
         graph: c.definition.id,
         baseDigest: digest(c.definition),
         proposal,

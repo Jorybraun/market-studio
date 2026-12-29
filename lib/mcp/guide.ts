@@ -1,4 +1,4 @@
-export const guideVersion = 10;
+export const guideVersion = 11;
 
 // What an agent must know to build a good graph without reading this repository.
 export const guide = `# Market Studio builder guide, version ${guideVersion}
@@ -58,10 +58,14 @@ Market Studio finds companies in a market, researches them with evidence, qualif
 - Every field holds a value and its evidence: source, URL, date and exact quote. A null value means unknown. Functions can only pass on evidence they were given.
 - When later records do not fit, save a new revision and move the graph to it. Do not force values into the wrong field.
 
+## Ask Eve to compose or revise a workflow
+
+Use ask_eve with a goal and the current graph definition. For a new workflow supply an empty definition with an unused ID, empty nodes and edges, and empty input and output maps. For a change use get_graph first and pass the selected node ID when relevant. The server checks model.call permission before any model call. One proposal can cost up to $1. Eve can inspect the catalog, inspect saved revisions, compose typed specialists and nested graphs, and submit a checked preview or abstain. Review the assumptions, data, subgraphs and root preview. Save only after approval, in dependency order. Starting a run requires its own grants.
+
 ## From a conversation to a reviewed market
 
 1. Name one handoff and the evidence that would change your mind. Distinguish a site's process from its parent company's claims. Treat missing dates, headcount or site identity as gaps.
-2. Use plan_research with a new prefix, a GB market name, a question, industry codes, clues, opposing terms in against and distinct supportingQuery and contraryQuery searches. Pick a fact kind such as workflow_step or service_offering. A plan reads nothing from providers.
+2. For the explicit GB research sample use plan_research with a new prefix, a GB market name, a question, industry codes, clues, opposing terms in against and distinct supportingQuery and contraryQuery searches. Pick a fact kind such as workflow_step or service_offering. A plan reads nothing from providers.
 3. Default to one matching passage. If asked to read deeper, set passagesPerCompany to 2 or 3 and supply distinct clues. The second read favours a different search stance when available. Check the subject and site manually. Inspect limits and model costs. After the user asks to save, call save_graph on each definition in order with baseRevision 0. If interrupted, compare existing revisions to the proposal before resuming. Never overwrite a collision.
 4. Use preflight_graph on the root revision. Inspect the grants and limits with the operator before any live run. Route ambiguous identities and the final packet to a person.
 5. Use plan_research_eval for up to 20 unlabelled proposals of one kind. Pass only the cards to a human reviewer without trace access. Include abstentions and report missing context, held companies and sampling limits. Never infer gold labels or promote an agent from these cards.
@@ -70,7 +74,7 @@ Market Studio finds companies in a market, researches them with evidence, qualif
 
 ## Improve research across a market
 
-Use plan_research by default for lead generation. Supply enrichment with a goal, rounds (1–5) and optional lessons to inspect coverage across the discovered companies, design experiments and have a different model challenge each. For planning alone use plan_enrichment with prefix, market, goal, rounds and optional lessons. A standalone plan has no measured coverage. Save the definitions in order after review. Each run requires its own grants and model budget. Read experiments in get_run for the proposed fields, competing explanations, tests, critiques and stopping reason. A suggestion cannot authorize collection or change a verified finding.
+For the GB sample use plan_research. Supply enrichment with a goal, rounds (1–5) and optional lessons to inspect coverage across the discovered companies, design experiments and have a different model challenge each. For planning alone use plan_enrichment with prefix, market, goal, rounds and optional lessons. A standalone plan has no measured coverage. Save the definitions in order after review. Each run requires its own grants and model budget. Read experiments in get_run for the proposed fields, competing explanations, tests, critiques and stopping reason. A suggestion cannot authorize collection or change a verified finding.
 
 For evaluate_planning, supply an independent labeler reference and cases with run, acceptable first dimensions, stops and priority (acceptable first shortlist). Empty first or priority means none expected. Compare before and after runs in pairs only where the same company population, brief, grants and revision were used and one evidence condition changed. Labels must be fixed before seeing predictions. Report denominators and failed cases. Scores do not confer release approval.
 

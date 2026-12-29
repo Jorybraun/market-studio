@@ -94,7 +94,13 @@ async function create() {
   }
   // Test data must never reach a live, billed model.
   const models: ReturnType<typeof workflowModels> = testData()
-    ? { missing: ["Live models are off while test data is on"] }
+    ? {
+        missing: ["Live models are off while test data is on"],
+        ...(process.env.STUDIO_EVE_SIMULATION === "1" && {
+          graphBuilderModel: (await import("./agents/graph-builder/simulation"))
+            .simulatedPlanner,
+        }),
+      }
     : workflowModels({ logBuilderCall });
   const storage = hosted()
     ? new PostgresWorkflowStorage(postgresQueryable)

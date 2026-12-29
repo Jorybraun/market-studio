@@ -1,3 +1,6 @@
+import { generateText, tool } from "ai";
+import { z } from "zod";
+import * as spend from "../../lib/spend";
 import { researchModelKey } from "../../lib/workflow-operations/dependencies";
 import { researchModelRefs } from "../../lib/workflow-operations/models";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -11,6 +14,7 @@ import {
   jevVersion,
   jevVersionHash,
   workflowModels,
+  type CallLog,
 } from "../../lib/agents/workflow-models";
 import {
   createOperationCatalog,
@@ -248,21 +252,20 @@ test("planner_stops_on_failure_truncation_or_unknown_cost", async () => {
   }
 });
 
-const draft = {
-  system: "You are Eve",
-  input: "{}",
-  schema: { type: "object" },
-};
-
-test("eve_returns_json_and_reports_each_call", async () => {
+test("Eve gateway model records a bounded native response and refuses oversized input", async () => {
   configure(gateway);
   const record = vi.fn();
-  const logBuilderCall = vi.fn(() => record);
-  const wire = transport(reply('{"summary":"x"}'));
-  const model = workflowModels({ ...wire, logBuilderCall }).graphBuilderModel!;
-  expect(await model.complete({ ...draft, signal: signal() })).toEqual({
-    summary: "x",
+  const logBuilderCall = vi.fn<CallLog>(() => record);
+  const wire = transport(reply("draft"));
+  const model = workflowModels({ ...wire, logBuilderCall }).graphBuilderModel!(
+    signal(),
+  );
+  const result = await generateText({
+    model,
+    prompt: "Plan this market",
+    maxRetries: 0,
   });
+  expect(result.text).toBe("draft");
   expect(record).toHaveBeenCalledWith({
     model: DEFAULT_GATEWAY_MODEL,
     costMicros: 12_300,
@@ -271,12 +274,121 @@ test("eve_returns_json_and_reports_each_call", async () => {
   expect(logBuilderCall).toHaveBeenCalledWith({
     version: expect.stringMatching(/^[a-f0-9]{64}$/),
     model: DEFAULT_GATEWAY_MODEL,
-    maxCostMicros: 2_000_000,
+    maxCostMicros: expect.any(Number),
   });
-  expect(JSON.stringify(wire.sent())).toContain("JSON Schema");
+  expect(logBuilderCall.mock.calls[0][0].maxCostMicros).toBeLessThanOrEqual(
+    1_000_000,
+  );
+  expect(wire.sent().maxOutputTokens).toBe(16000);
   await expect(
-    model.complete({ ...draft, input: "x".repeat(300_000), signal: signal() }),
+    generateText({ model, prompt: "x".repeat(300000), maxRetries: 0 }),
   ).rejects.toThrow("Not sent");
+  expect(wire.send).toHaveBeenCalledTimes(1);
+});
+
+test.each(["length", "content-filter", "error", "other"])(
+  "Eve settles a %s reply without dispatching its complete-looking terminal call",
+  async (unified) => {
+    configure(gateway);
+    const wire = transport(
+      reply("", {
+        finishReason: { unified, raw: unified },
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: "terminal",
+            toolName: "propose_workflow",
+            input: JSON.stringify({ draftId: "valid" }),
+          },
+        ],
+      }),
+    );
+    const record = vi.fn();
+    const model = workflowModels({
+      ...wire,
+      logBuilderCall: () => record,
+    }).graphBuilderModel!(signal());
+    const execute = vi.fn(async () => ({ accepted: true }));
+    const before = await spend.spentMicros();
+    await expect(
+      generateText({
+        model,
+        prompt: "Present the last validated draft",
+        tools: {
+          propose_workflow: tool({
+            inputSchema: z.object({ draftId: z.string() }),
+            execute,
+          }),
+        },
+        maxRetries: 0,
+      }),
+    ).rejects.toThrow("Incomplete model response");
+    expect(execute).not.toHaveBeenCalled();
+    expect(wire.send).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledWith({
+      model: DEFAULT_GATEWAY_MODEL,
+      costMicros: 12_300,
+      receipt: "gen_2",
+    });
+    expect(await spend.spentMicros()).toBe(before + 12_300);
+  },
+);
+
+test.each(["caller", "turn", "log"])(
+  "Eve releases the reservation when %s stops dispatch",
+  async (source) => {
+    configure(gateway);
+    const wire = transport(reply("draft"));
+    const caller = new AbortController();
+    const turn = new AbortController();
+    const model = workflowModels({
+      ...wire,
+      logBuilderCall: () => {
+        if (source === "log") throw Error("No log");
+        (source === "caller" ? caller : turn).abort();
+        return vi.fn();
+      },
+    }).graphBuilderModel!(caller.signal);
+    const before = await spend.spentMicros();
+    await expect(
+      generateText({
+        model,
+        prompt: "Plan",
+        abortSignal: turn.signal,
+        maxRetries: 0,
+      }),
+    ).rejects.toThrow();
+    expect(wire.send).not.toHaveBeenCalled();
+    expect(await spend.spentMicros()).toBe(before);
+  },
+);
+
+test("Eve blocks further dispatch if recording the bill fails", async () => {
+  configure(gateway);
+  const wire = transport(reply("draft"));
+  const model = workflowModels(wire).graphBuilderModel!(signal());
+  const settle = vi
+    .spyOn(spend, "settleSpend")
+    .mockRejectedValueOnce(Error("Ledger unavailable"));
+  const call = () => generateText({ model, prompt: "Plan", maxRetries: 0 });
+  try {
+    await expect(call()).rejects.toThrow("Ledger unavailable");
+    await expect(call()).rejects.toThrow(/unresolved/);
+    expect(wire.send).toHaveBeenCalledTimes(1);
+  } finally {
+    settle.mockRestore();
+    spend.resetLocalSpend();
+  }
+});
+
+test("Eve rejects a repeat dispatch after an unknown bill", async () => {
+  configure(gateway);
+  const wire = transport({ error: { message: "unknown" } }, 503);
+  const model = workflowModels(wire).graphBuilderModel!(signal());
+  for (let i = 0; i < 2; i++)
+    await expect(
+      generateText({ model, prompt: "Test", maxRetries: 0 }),
+    ).rejects.toThrow();
   expect(wire.send).toHaveBeenCalledTimes(1);
 });
 
@@ -289,20 +401,29 @@ test("eve_supports_the_managed_endpoint_with_unknown_cost", async () => {
     STUDIO_AGENT_MODEL: "m",
   });
   const record = vi.fn();
-  const logBuilderCall = vi.fn(() => record);
   const wire = transport({
     id: "c1",
-    choices: [{ finish_reason: "stop", message: { content: "not json" } }],
+    choices: [
+      {
+        finish_reason: "stop",
+        message: { role: "assistant", content: "draft" },
+      },
+    ],
   });
-  const models = workflowModels({ ...wire, logBuilderCall });
-  expect(
-    await models.graphBuilderModel!.complete({ ...draft, signal: signal() }),
-  ).toBe("not json");
+  const models = workflowModels({ ...wire, logBuilderCall: () => record });
+  const result = await generateText({
+    model: models.graphBuilderModel!(signal()),
+    prompt: "Plan this market",
+    maxRetries: 0,
+  });
+  expect(result.text).toBe("draft");
   expect(record).toHaveBeenCalledWith({
     model: "m",
     costMicros: null,
     receipt: "c1",
   });
+  expect(wire.sent().max_completion_tokens).toBe(16000);
+  expect(wire.send.mock.calls[0][1]?.redirect).toBe("error");
   expect(models.plannerModel).toBeUndefined();
 });
 
@@ -407,4 +528,60 @@ test("fact_reader_and_checker_use_different_vendors_and_report_cost", async () =
     model.complete({ ...request, input: "x".repeat(33_000) }),
   ).rejects.toThrow("Not sent");
   expect(http.send).toHaveBeenCalledTimes(1);
+});
+
+test("Eve invokes a registered abstention tool through the bounded Gateway adapter with scripted transport", async () => {
+  const { buildGraph } = await import("../../lib/agents/graph-builder");
+  configure(gateway);
+  const reason = "Verify which workshop the specification refers to.";
+  const wire = transport(
+    reply("", {
+      finishReason: { unified: "tool-calls", raw: "tool_calls" },
+      content: [
+        {
+          type: "tool-call",
+          toolCallId: "a1",
+          toolName: "abstain",
+          input: JSON.stringify({ reason }),
+        },
+      ],
+    }),
+  );
+  const record = vi.fn();
+  const model = workflowModels({
+    ...wire,
+    logBuilderCall: () => record,
+  }).graphBuilderModel!;
+  const result = await buildGraph(
+    {
+      goal: "Find local workshop suppliers",
+      current: {
+        revision: 1,
+        definition: {
+          id: "trial",
+          schemaVersion: 1,
+          name: "Trial",
+          inputs: {},
+          outputs: {},
+          nodes: [],
+          edges: [],
+        },
+      },
+      library: [],
+      catalog: new Map(),
+      data: [],
+      validate: () => [],
+      signal: signal(),
+    },
+    model,
+  );
+  expect(result).toEqual({ status: "rejected", problems: [reason] });
+  expect(wire.send).toHaveBeenCalledTimes(1);
+  expect(record).toHaveBeenCalledWith(
+    expect.objectContaining({ receipt: "gen_2" }),
+  );
+  expect(wire.sent().tools.map((t: { name: string }) => t.name)).toContain(
+    "validate_workflow",
+  );
+  expect(wire.sent().maxOutputTokens).toBe(16000);
 });

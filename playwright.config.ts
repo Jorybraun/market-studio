@@ -24,6 +24,7 @@ export default defineConfig({
     env: {
       STUDIO_DIRECTORY: workspace,
       STUDIO_TEST_DATA: "1",
+      STUDIO_EVE_SIMULATION: "1",
       STUDIO_MCP_TOKEN: "browser-test-token-browser-test-token",
       STUDIO_SANDBOX_SIMULATED_REVIEWER: "1",
       COMPANIES_HOUSE_KEY: "",

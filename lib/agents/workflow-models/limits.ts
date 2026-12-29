@@ -43,6 +43,7 @@ export function requireWithinLimits(call: {
     throw Error(
       `Not sent: the call could cost ${worst} micro-USD, above its ${call.maxCostMicros} limit`,
     );
+  return worst;
 }
 
 const gatewayMetadata = z.object({

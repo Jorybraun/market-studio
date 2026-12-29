@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -326,10 +327,42 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
     },
   );
   mcp.registerTool(
+    "ask_eve",
+    {
+      description:
+        "Use the Studio Eve agent to propose a checked workflow or revise a draft, including reusable subgraphs. Requires model.call and can spend up to $1 on planning. No saves, research runs or grants.",
+      inputSchema: z.strictObject({
+        goal: z.string().trim().min(3).max(500),
+        definition: graphDefinition,
+        selected: id.optional(),
+      }),
+    },
+    async ({ goal, definition, selected }, extra) => {
+      if (!allowedGrants().includes("model.call"))
+        throw Error("Eve planning requires the model.call grant");
+      if (selected && !definition.nodes.some((n) => n.id === selected))
+        throw Error("Choose a step in the draft");
+      return text(
+        await handle(
+          server,
+          {
+            op: "propose",
+            goal,
+            definition,
+            selected,
+            layout: {},
+            workspace: randomUUID(),
+          },
+          AbortSignal.any([signal, extra.signal]),
+        ),
+      );
+    },
+  );
+  mcp.registerTool(
     "plan_research",
     {
       description:
-        "Draft editable graphs to find and research a market of companies. Include enrichment to have a researcher and critic design new tests using actual coverage. No saves, grants or provider calls.",
+        "Build the explicit GB market research sample. Include enrichment to have a researcher and critic design new tests using actual coverage. No saves, grants or provider calls.",
       inputSchema: researchBrief,
       annotations: reads,
     },
