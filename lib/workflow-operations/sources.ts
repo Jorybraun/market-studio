@@ -14,6 +14,7 @@ import {
   type Plan,
   type Source,
 } from "../ingest/plan";
+import { ApprovalConflict } from "../ingest/approval";
 import { summarizeCoverage } from "../ingest/market";
 import { defineOperation, toJson } from "./define";
 import { need, type OperationDependencies } from "./dependencies";
@@ -24,6 +25,14 @@ import {
   type Market,
   type PortValue,
 } from "./values";
+
+const collectionResult = z.union([
+  z.strictObject({ run: z.int(), version: z.int(), status: z.string() }),
+  z.strictObject({ refused: z.literal(true) }),
+]);
+function collectionReceipt(value: z.infer<typeof collectionResult>) {
+  return { value, costMicros: 0, receipt: value };
+}
 
 const phrases = {
   clues: planSchema.shape.brief.shape.clues,
@@ -323,46 +332,57 @@ export function sourceOperations(dependencies: OperationDependencies) {
     },
     async run({ context, inputs: { sources } }) {
       const ingest = need(dependencies.ingest, "evidence store");
-      const drive = need(dependencies.driveSources, "source worker");
       const { plan, market } = sources;
-      const result = z
-        .strictObject({ run: z.int(), version: z.int(), status: z.string() })
-        .parse(
-          await context.effect(
-            {
-              key: "collect",
-              grant: "source.read",
-              maxCostMicros: 0,
-              input: toJson({
-                plan,
-                requests: plan.sources.map((s) => requestLimit(plan, s)),
-              }),
-            },
-            async (signal) => {
-              const saved = (await ingest.versions()).find(
-                (v) => v.name === plan.name,
-              );
-              const version = saved?.id ?? (await ingest.save(plan, 0));
-              const run = await ingest.start(
+      const result = collectionResult.parse(
+        await context.effect(
+          {
+            key: "collect",
+            grant: "source.read",
+            maxCostMicros: 0,
+            input: toJson({
+              plan,
+              requests: plan.sources.map((s) => requestLimit(plan, s)),
+            }),
+          },
+          async (signal) => {
+            const drive = need(dependencies.driveSources, "source worker");
+            // A name is only a lookup key. The store also checks every field
+            // of the approved plan and the original grant on a retry.
+            const saved = await ingest.versionId(plan.name, plan.revision);
+            if (saved === undefined && plan.revision !== 1)
+              return collectionReceipt({ refused: true });
+            const version = saved ?? (await ingest.save(plan, 0));
+            let run: number;
+            try {
+              signal.throwIfAborted();
+              run = await ingest.start(
                 version,
                 plan.sources.map((s) => s.id),
                 false,
                 digest([context.runId, context.path]),
+                plan,
               );
-              await drive(run, signal);
-              signal.throwIfAborted();
-              const { status } = await ingest.run(run);
-              if (["running", "stepping", "paused"].includes(status))
-                throw Error("Source collection is " + status);
-              return {
-                value: { run, version, status },
-                costMicros: 0,
-                receipt: { run, version, status },
-              };
-            },
-          ),
-        );
-      const run = (await ingest.runs()).find((r) => r.id === result.run);
+            } catch (error) {
+              // A confirmed rejection must not become an uncertain dispatch
+              // hold. Never catch a worker or storage failure here.
+              if (!(error instanceof ApprovalConflict)) throw error;
+              return collectionReceipt({ refused: true });
+            }
+            signal.throwIfAborted();
+            const started = await ingest.run(run);
+            if (started.version !== version)
+              return collectionReceipt({ refused: true });
+            if (started.status === "running") await drive(run, signal);
+            signal.throwIfAborted();
+            const { status } = await ingest.run(run);
+            if (["running", "stepping", "paused"].includes(status))
+              throw Error("Source collection is " + status);
+            return collectionReceipt({ run, version, status });
+          },
+        ),
+      );
+      if ("refused" in result) throw new ApprovalConflict();
+      const [run] = await ingest.runs(result.run);
       if (!run) throw Error("The collected run is missing");
       const coverage: Coverage[] = summarizeCoverage(run).sources.map((s) => ({
         source: s.source,

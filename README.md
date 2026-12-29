@@ -113,7 +113,7 @@ To rehearse locally with `initdb` and `pg_ctl` on PATH, run `STUDIO_LOCAL_POSTGR
 
 ## Release checks
 
-Quality runs on each pull request, merge group and push to main. After the production build and browser checks it runs five isolated Postgres checks. Each starts a temporary cluster on a private Unix socket. The release check boots the built app in hosted mode on loopback with a separate read-only application role, rejects an anonymous request and checks the protected workspace. It verifies that startup installed the migrations and that opening Studio left no graphs, runs, model reservations or external effects. To reproduce the database step after `npm run build`, put `initdb` and `pg_ctl` on PATH and run
+Quality runs on each pull request, merge group and push to main. After the production build and browser checks it runs the isolated Postgres checks. Each starts a temporary cluster on a private Unix socket. The release check boots the built app in hosted mode on loopback with a separate read-only application role, rejects an anonymous request and checks the protected workspace. It verifies that startup installed the migrations and that opening Studio left no graphs, runs, model reservations or external effects. To reproduce the database step after `npm run build`, put `initdb` and `pg_ctl` on PATH and run
 
 ```sh
 STUDIO_LOCAL_POSTGRES_TEST=1 STUDIO_LOCAL_RELEASE_TEST=1 npx vitest run --maxWorkers=1 tests/*-postgres.test.ts tests/postgres-workflow.test.ts tests/hosted-smoke.test.ts

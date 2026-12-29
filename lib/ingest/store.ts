@@ -8,10 +8,10 @@ import {
   type Collected,
   type Step,
 } from "./collect";
+import { checkReviewedPlan, checkRetry, startApproval } from "./approval";
 import { mentions } from "./extract";
 import { Budget, fixtureOrigin, Skip } from "./net";
 import {
-  connectors,
   hasRetryBudget,
   requestLimit,
   plan as schema,
@@ -131,6 +131,13 @@ export class Ingest {
       }>("select * from ingest_versions order by id desc")
       .map((v) => ({ ...v, config: JSON.parse(v.config) }));
   }
+  versionId(name: string, revision: number) {
+    return this.s.one<{ id: number }>(
+      "select id from ingest_versions where name=? and revision=?",
+      name,
+      revision,
+    )?.id;
+  }
   version(id: number): Plan {
     const v = this.s.one<{ config: string }>(
       "select config from ingest_versions where id=?",
@@ -170,11 +177,11 @@ export class Ingest {
       }>("select * from ingest_sources where run=? order by rowid", run)
       .map((b) => ({ ...b, state: JSON.parse(b.state) }));
   }
-  runs(): IngestRun[] {
+  runs(id?: number): IngestRun[] {
     return this.s
       .many<
         Omit<IngestRun, "branches">
-      >("select r.id,r.version,r.status,r.epoch,r.created,v.name,v.revision,(select count(*) from ingest_documents where run=r.id) documents from ingest_runs r join ingest_versions v on v.id=r.version order by r.id desc limit 100")
+      >("select r.id,r.version,r.status,r.epoch,r.created,v.name,v.revision,(select count(*) from ingest_documents where run=r.id) documents from ingest_runs r join ingest_versions v on v.id=r.version " + (id === undefined ? "order by r.id desc limit 100" : "where r.id=?"), ...(id === undefined ? [] : [id]))
       .map((r) => ({ ...r, branches: this.branches(r.id) }));
   }
   run(id: number) {
@@ -194,13 +201,29 @@ export class Ingest {
       after,
     );
   }
-  start(version: number, allowed: string[], step: boolean, nonce: string) {
-    const again = this.s.one<{ id: number }>(
-      "select id from ingest_runs where nonce=?",
+  start(
+    version: number,
+    allowed: string[],
+    step: boolean,
+    nonce: string,
+    reviewed?: Plan,
+  ) {
+    const d = this.version(version);
+    checkReviewedPlan(d, reviewed);
+    const approval = startApproval(d, version, allowed, step);
+    const again = this.s.one<{ id: number; version: number }>(
+      "select id,version from ingest_runs where nonce=?",
       nonce,
     );
-    if (again) return again.id;
-    const d = this.version(version);
+    if (again)
+      return checkRetry(
+        again,
+        this.s.many<{ source: string | null; detail: string }>(
+          "select source,detail from ingest_journal where run=? and label='Run started' order by id limit 2",
+          again.id,
+        ),
+        approval,
+      );
     const states = d.sources.map((s) => {
       const state = open(s);
       const missing = readiness(s);
@@ -235,16 +258,7 @@ export class Ingest {
           json(states[i]),
         ),
       );
-      this.event(run, null, "Run started", {
-        version,
-        connectors: Object.fromEntries(
-          d.sources.map((s) => [s.id, connectors[s.kind].revision]),
-        ),
-        problem: d.brief.question,
-        allowed: d.sources
-          .filter((s) => allowed.includes(s.id))
-          .map((s) => s.id),
-      });
+      this.event(run, null, "Run started", approval);
       return run;
     });
   }
