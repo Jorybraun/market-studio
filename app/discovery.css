@@ -1761,3 +1761,80 @@ dialog.rule-test {
 footer input[type="range"] {
   min-width: 70px;
 }
+
+.acquisition .source-choice {
+  flex: 1;
+  overflow: auto;
+  background: var(--paper);
+  padding: clamp(36px, 12vh, 132px) 20px 28px;
+}
+.source-choice > div {
+  max-width: 540px;
+  margin: auto;
+}
+.source-choice h1 {
+  font-size: clamp(26px, 4vw, 34px);
+  font-weight: 580;
+  letter-spacing: -0.045em;
+  line-height: 1.14;
+  margin: 8px 0;
+}
+.source-choice p {
+  color: var(--muted);
+  font-size: 14px;
+  margin: 0 0 24px;
+}
+.source-choice button {
+  width: 100%;
+  text-align: left;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 16px;
+  gap: 16px;
+  padding: 17px 20px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+}
+.source-choice button:hover:not(:disabled) {
+  border-color: var(--edge);
+  background: var(--card);
+}
+.source-choice button span span {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+  margin-top: 2px;
+}
+.source-choice a {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 550;
+  margin-top: 18px;
+}
+.acquisition #historical-notes {
+  width: min(480px, 92vw);
+  max-height: 75dvh;
+  overflow: auto;
+  padding: 20px;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 14px 64px #0002;
+}
+#historical-notes article {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+#historical-notes strong {
+  white-space: normal;
+}
+@media (max-width: 540px) {
+  .acquisition .source-choice {
+    padding: 32px 16px;
+  }
+  .source-choice button {
+    padding: 14px;
+    gap: 12px;
+  }
+}

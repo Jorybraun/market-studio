@@ -8,23 +8,12 @@ import {
   type XYPosition,
 } from "@xyflow/react";
 import { useEffect, useRef, useState } from "react";
-import {
-  ChevronDown,
-  Globe2,
-  Lock,
-  Plus,
-  Search,
-  Sparkles,
-} from "lucide-react";
+import { ChevronDown, Globe2, Lock, Plus, Search } from "lucide-react";
 import { Canvas } from "../ai-elements/canvas";
 import { nodeTypes } from "../../flow";
-import { activeStages, GTM_STAGE_ORDER } from "../../../lib/ingest/ops";
 import {
   connectors,
-  GTM_STAGE_TEMPLATES,
   searchQueries,
-  type GtmStage,
-  type GtmStageId,
   type Plan,
   type IngestRun,
 } from "../../../lib/ingest/plan";
@@ -80,24 +69,14 @@ type CardSpec = {
   cols: number;
 };
 
-function stageTag(stage: GtmStage) {
-  if (stage.kind === "agent")
-    return stage.model ? "Agent · " + stage.model.split("/").pop() : "Agent";
-  if (stage.kind === "gate") return "Human gate";
-  return "Function";
-}
-
 export function WorkflowGraph({
   config,
   selection,
   select,
   run,
   dirty = false,
-  template = false,
   drafting = false,
-  onGenerate,
   onAddSource,
-  onAddStage,
   offsets,
   setOffsets,
 }: {
@@ -106,11 +85,8 @@ export function WorkflowGraph({
   select: (s: string) => void;
   run?: IngestRun;
   dirty?: boolean;
-  template?: boolean;
   drafting?: boolean;
-  onGenerate?: () => void;
   onAddSource?: (kind: "search" | "website" | "search-agent") => void;
-  onAddStage?: (id: GtmStageId) => void;
   offsets: Record<string, XYPosition>;
   setOffsets: (
     next: (current: Record<string, XYPosition>) => Record<string, XYPosition>,
@@ -127,13 +103,8 @@ export function WorkflowGraph({
   }, [selection]);
   const { brief, sources } = config;
   const status =
-    run?.status ??
-    (template ? "Template" : drafting ? "Drafting" : dirty ? "Draft" : "Idle");
+    run?.status ?? (drafting ? "Saving" : dirty ? "Draft" : "Saved");
   const reading = run?.status === "running" || run?.status === "stepping";
-  const stages = activeStages(config);
-  const byId = new Map(stages.map((s) => [s.id, s]));
-  const missingStages = GTM_STAGE_ORDER.filter((id) => !byId.has(id));
-
   const rows: {
     id: string;
     tag: string;
@@ -145,10 +116,7 @@ export function WorkflowGraph({
   rows.push([
     {
       id: "market",
-      tag:
-        brief.planner === "vercel-ai-gateway" && brief.plannerModel
-          ? "Agent · " + brief.plannerModel.split("/").pop()
-          : "Workflow",
+      tag: "Brief",
       title: "Define market",
       info:
         brief.thesis?.segment ||
@@ -180,28 +148,13 @@ export function WorkflowGraph({
       ],
     );
   }
-  const planner = byId.get("source-planner");
-  if (planner)
-    rows.push([
-      {
-        id: planner.id,
-        tag:
-          brief.planner === "local-rules-v1"
-            ? "Local rules"
-            : stageTag(planner),
-        title: planner.title,
-        info: planner.objective,
-        caption: "Edit source planner",
-      },
-    ]);
-
   rows.push(
     sources.map((s) => ({
       id: s.id,
-      tag: s.kind === "search" && s.agent ? "Search agent" : "Source",
+      tag: s.kind === "search" && s.agent ? "Paired search" : "Source",
       title:
         s.kind === "search" && s.agent
-          ? s.agent.name || "Search agent"
+          ? s.agent.name || "Paired search"
           : connectors[s.kind].title,
       info:
         s.kind === "search"
@@ -217,34 +170,10 @@ export function WorkflowGraph({
     })),
   );
 
-  const identity = byId.get("identity");
-  if (identity)
-    rows.push([
-      {
-        id: identity.id,
-        tag: stageTag(identity),
-        title: identity.title,
-        info: identity.objective,
-        caption: "Edit identity & cohort",
-      },
-    ]);
-
-  const enrichment = byId.get("enrichment");
-  if (enrichment)
-    rows.push([
-      {
-        id: enrichment.id,
-        tag: stageTag(enrichment),
-        title: enrichment.title,
-        info: enrichment.objective,
-        caption: "Edit enrichment",
-      },
-    ]);
-
   rows.push([
     {
       id: "criteria",
-      tag: "Condition",
+      tag: "Keyword match",
       title: "Check passages",
       info:
         !brief.clues.length && !brief.against.length
@@ -255,18 +184,6 @@ export function WorkflowGraph({
       caption: "Edit criteria",
     },
   ]);
-
-  const qualification = byId.get("qualification");
-  if (qualification)
-    rows.push([
-      {
-        id: qualification.id,
-        tag: stageTag(qualification),
-        title: qualification.title,
-        info: qualification.objective,
-        caption: "Edit qualification rule",
-      },
-    ]);
 
   rows.push([
     {
@@ -279,25 +196,15 @@ export function WorkflowGraph({
     },
   ]);
 
-  const outcome = byId.get("outcome");
-  if (outcome)
-    rows.push([
-      {
-        id: outcome.id,
-        tag: stageTag(outcome),
-        title: outcome.title,
-        info: outcome.objective,
-        caption: "Edit outcome evaluation",
-      },
-    ]);
-
   const cards: CardSpec[] = rows.flatMap((row, r) =>
     row.map((card, c) => ({ ...card, row: r, col: c, cols: row.length })),
   );
 
   const linear = sources.length === 1;
   const focus =
-    !linear && rows.length > 4
+    !linear &&
+    sources.length > 0 &&
+    (rows.length > 4 || (!run && sources.some((s) => s.id === selection)))
       ? (cards.find((c) => c.id === selection)?.id ?? sources[0].id)
       : "";
   const columns = cards.length <= 4 ? 2 : 3;
@@ -332,7 +239,7 @@ export function WorkflowGraph({
     const branch = run?.branches.find(
       (b) => b.run === run.id && b.source === c.id,
     );
-    const compare = c.id === "qualification" || c.id === "criteria";
+    const compare = c.id === "criteria";
     const packet = c.id === "packet";
     const reviewable = !reading && run?.documents;
     const caption = branch
@@ -344,7 +251,7 @@ export function WorkflowGraph({
           : "View config";
     const state =
       branch?.state.status ??
-      (["market", "buyer", "signal", "source-planner"].includes(c.id)
+      (["market", "buyer", "signal"].includes(c.id)
         ? "Saved"
         : compare || packet
           ? reading
@@ -378,19 +285,12 @@ export function WorkflowGraph({
     };
   });
 
-  const edgeLabel = (from: string, to: string) => {
-    if (from === "market") return "MarketSpec";
-    if (from === "buyer") return "BuyerHypothesis";
-    if (from === "signal") return "SignalTest";
-    if (from === "source-planner") return "SourcePlan";
-    if (from === "identity") return "FrozenCohort";
-    if (from === "enrichment") return "CohortEnrichment";
-    if (from === "criteria") return "CitedPassages";
-    if (from === "qualification") return "RuleComparison";
-    if (from === "packet") return "ReviewedPacket";
-    if (to === "identity" || to === "enrichment" || to === "criteria")
-      return "SavedPages";
-    return "Handoff";
+  const edgeLabel = (from: string) => {
+    if (from === "market") return "Market brief";
+    if (from === "buyer") return "Buyer hypothesis";
+    if (from === "signal") return "Signal criteria";
+    if (from === "criteria") return "Cited passages";
+    return "Saved pages";
   };
 
   const rawEdges: { source: string; target: string; label: string }[] = [];
@@ -400,7 +300,7 @@ export function WorkflowGraph({
         rawEdges.push({
           source: from.id,
           target: to.id,
-          label: edgeLabel(from.id, to.id),
+          label: edgeLabel(from.id),
         });
       }
     }
@@ -420,13 +320,12 @@ export function WorkflowGraph({
   }));
 
   const canAddSource = onAddSource && sources.length < 8;
-  const canAddStage = onAddStage && missingStages.length > 0;
   return (
     <div className="canvas study-canvas">
       <div className="canvas-topbar">
         <span className="canvas-pill">
           <i className={drafting || reading ? "busy" : ""} />
-          {status} · {nodes.length} nodes
+          Source map · {status}
         </span>
         <div className="line canvas-actions">
           {run && (
@@ -435,14 +334,14 @@ export function WorkflowGraph({
               {sources.length === 1 ? "source" : "sources"}
             </span>
           )}
-          {(canAddSource || canAddStage) && (
+          {canAddSource && (
             <>
               <button
                 type="button"
                 disabled={drafting}
                 popoverTarget="card-picker"
               >
-                <Plus size={14} /> Add card <ChevronDown size={12} />
+                <Plus size={14} /> Add source <ChevronDown size={12} />
               </button>
               <div
                 role="group"
@@ -450,63 +349,34 @@ export function WorkflowGraph({
                 className="card-picker"
                 popover="auto"
                 ref={menu}
-                aria-label="Add card"
+                aria-label="Add source"
               >
-                {canAddSource && (
-                  <>
-                    <small>Data sources</small>
-                    {(["search-agent", "search", "website"] as const).map(
-                      (kind) => (
-                        <button
-                          type="button"
-                          key={kind}
-                          onClick={() => {
-                            menu.current?.hidePopover();
-                            onAddSource(kind);
-                          }}
-                        >
-                          {kind !== "website" ? (
-                            <Search size={15} />
-                          ) : (
-                            <Globe2 size={15} />
-                          )}
-                          {kind === "search-agent"
-                            ? "Search agent"
-                            : kind === "search"
-                              ? "Search"
-                              : "Website"}
-                        </button>
-                      ),
-                    )}
-                  </>
-                )}
-                {canAddStage && (
-                  <>
-                    <small>Research steps</small>
-                    {missingStages.map((id) => (
-                      <button
-                        type="button"
-                        key={id}
-                        onClick={() => {
-                          menu.current?.hidePopover();
-                          onAddStage(id);
-                        }}
-                      >
-                        {GTM_STAGE_TEMPLATES[id].title}
-                        <span className="push micro">
-                          {GTM_STAGE_TEMPLATES[id].kind}
-                        </span>
-                      </button>
-                    ))}
-                  </>
+                <small>Data sources</small>
+                {(["search-agent", "search", "website"] as const).map(
+                  (kind) => (
+                    <button
+                      type="button"
+                      key={kind}
+                      onClick={() => {
+                        menu.current?.hidePopover();
+                        onAddSource(kind);
+                      }}
+                    >
+                      {kind !== "website" ? (
+                        <Search size={15} />
+                      ) : (
+                        <Globe2 size={15} />
+                      )}
+                      {kind === "search-agent"
+                        ? "Paired search"
+                        : kind === "search"
+                          ? "Search"
+                          : "Website"}
+                    </button>
+                  ),
                 )}
               </div>
             </>
-          )}
-          {onGenerate && (
-            <button type="button" disabled={drafting} onClick={onGenerate}>
-              <Sparkles size={13} /> Generate
-            </button>
           )}
         </div>
       </div>
@@ -530,7 +400,7 @@ export function WorkflowGraph({
           panOnScroll={false}
           selectionOnDrag={false}
           fitViewOptions={fit}
-          key={sources.length + "-" + stages.map((s) => s.id).join(",")}
+          key={sources.map((s) => s.id).join(",")}
           nodes={nodes}
           edges={edges}
           nodeTypes={nodeTypes}
@@ -593,8 +463,8 @@ export function WorkflowGraph({
       <div className="canvas-badge">
         <Lock size={12} />{" "}
         {run
-          ? "Run #" + run.id + " · Read-only workflow"
-          : "No searches until approved"}
+          ? "Run #" + run.id + " · Saved source map"
+          : "Sources require approval"}
       </div>
     </div>
   );

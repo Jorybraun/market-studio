@@ -6,6 +6,7 @@ import {
   addSourceStep,
   compareSiteRules,
   dryRunFlow,
+  draftOrigin,
   nodeContract,
   removeGtmStage,
   removeSourceStep,
@@ -83,86 +84,69 @@ test("workflow operations add and remove bounded source steps and compute handof
   expect(() => removeSourceStep(removed, "search1")).toThrow(/at least one/i);
 });
 
-test("GTM specialist cards compose in scientific order with visible Vercel AI Gateway models", () => {
-  let config = initialPlan();
-  config = addGtmStage(config, "enrichment").plan;
-  config = addGtmStage(config, "source-planner").plan;
-  config = addGtmStage(config, "identity").plan;
-  config = addGtmStage(config, "qualification").plan;
-  config = addGtmStage(config, "outcome").plan;
-
-  expect(activeStages(config).map((s) => s.id)).toEqual([
+test("historical stage notes preserve their order and never change the source map", () => {
+  const base = initialPlan();
+  let config = addGtmStage(base, "enrichment").plan;
+  for (const id of [
+    "source-planner",
+    "identity",
+    "qualification",
+    "outcome",
+  ] as const)
+    config = addGtmStage(config, id).plan;
+  const ids = activeStages(config).map((stage) => stage.id);
+  expect(ids).toEqual([
     "source-planner",
     "identity",
     "enrichment",
     "qualification",
     "outcome",
   ]);
-  const withoutIdentity = addGtmStage(initialPlan(), "enrichment").plan;
-  expect(nodeContract(withoutIdentity, "enrichment").inputSchema).toBe(
-    stepHandoff(withoutIdentity, "enrichment").inputName,
+  for (const card of ["market", "search1", "criteria", "packet"]) {
+    expect(stepHandoff(config, card)).toEqual(stepHandoff(base, card));
+    expect(nodeContract(config, card)).toEqual(nodeContract(base, card));
+  }
+  for (const id of ids) {
+    expect(nodeContract(config, id)).toMatchObject({
+      runtime: "Historical note · no execution",
+      permission: "Read-only note",
+      outputSchema: "None",
+    });
+  }
+  expect(stepHandoff(config, "criteria").outputName).toBe("Cited passages");
+  expect(nodeContract(config, "packet").identityRule).toContain(
+    "identity is unverified",
   );
-  expect(nodeContract(config, "enrichment").inputSchema).toBe(
-    "FrozenCohort/v1",
+  expect(nodeContract(config, "criteria").runtime).toBe(
+    "Local keyword matching",
   );
-  expect(nodeContract(config, "enrichment").runtime).toContain(
-    "Workspace default",
-  );
-  config = updateGtmStage(config, "enrichment", {
-    model: "openai/gpt-6.3-astra",
-  });
-  expect(nodeContract(config, "enrichment").runtime).toBe(
-    "Planned · Vercel AI Gateway · openai/gpt-6.3-astra",
-  );
-  expect(stepHandoff(config, "identity")).toMatchObject({
-    inputName: "SavedPages/v1",
-    outputName: "FrozenCohort/v1",
-    passesTo: "Enrich cohort",
-  });
-  expect(stepHandoff(config, "qualification")).toMatchObject({
-    inputName: "VerifiedFacts/v1",
-    outputName: "RuleComparison/v1",
-    passesTo: "Research packet",
-  });
-  config = removeGtmStage(config, "outcome");
-  expect(activeStages(config).map((s) => s.id)).not.toContain("outcome");
+  expect(removeGtmStage(config, "outcome").stages).toHaveLength(4);
 });
 
-test("source planner shows the next model without changing the recorded author or deterministic checks", () => {
+test("saved planner notes never substitute a workspace model for historical settings", () => {
   const plan = addGtmStage(initialPlan(), "source-planner").plan;
   plan.brief.planner = "vercel-ai-gateway";
   plan.brief.plannerModel = "openai/gpt-6.3-astra";
-  const runtime = {
-    kind: "vercel-ai-gateway",
-    model: "openai/gpt-6-luna",
-  } as const;
-  expect(nodeContract(plan, "market", runtime).runtime).toContain(
-    "gpt-6.3-astra",
-  );
-  expect(nodeContract(plan, "criteria", runtime).runtime).toContain(
-    "Deterministic",
-  );
-  expect(nodeContract(plan, "source-planner", runtime).runtime).toContain(
-    "gpt-6-luna",
-  );
-  expect(dryRunFlow(plan, "", runtime).stages[0].runtime).toContain(
-    "gpt-6-luna",
-  );
   const changed = updateGtmStage(plan, "source-planner", {
     model: "openai/gpt-6.2-sol",
   });
-  expect(nodeContract(changed, "source-planner", runtime).runtime).toContain(
-    "gpt-6.2-sol",
-  );
-  expect(
-    nodeContract(changed, "source-planner", { kind: "local-rules-v1" }).runtime,
-  ).toBe("Local rules · no model");
-  expect(
-    nodeContract(changed, "source-planner", {
-      kind: "managed-agent-v1",
-      model: "custom",
-    }).runtime,
-  ).toBe("Managed agent · custom");
+  for (const runtime of [
+    { kind: "vercel-ai-gateway", model: "openai/gpt-6-luna" },
+    { kind: "local-rules-v1" },
+    { kind: "managed-agent-v1", model: "custom" },
+    { kind: "unavailable" },
+  ] as const) {
+    expect(nodeContract(plan, "source-planner", runtime).runtime).toBe(
+      "Historical note · no execution",
+    );
+    expect(nodeContract(changed, "source-planner", runtime).runtime).toBe(
+      "Historical note · no execution · recorded model openai/gpt-6.2-sol",
+    );
+    expect(dryRunFlow(changed, "", runtime).stages[0].runtime).toBe(
+      nodeContract(changed, "source-planner", runtime).runtime,
+    );
+    expect(draftOrigin(changed.brief)).toContain("openai/gpt-6.3-astra");
+  }
 });
 
 test("dryRunFlow checks supporting, contrary and missing clues without network calls", () => {

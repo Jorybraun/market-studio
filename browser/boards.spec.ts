@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-test("employer evidence opens inside the workflow without polling or discarding an unsent source plan", async ({
+test("employer evidence opens inside the source map without polling or discarding an unsent source plan", async ({
   page,
 }) => {
   const calls: string[] = [];
@@ -13,10 +13,11 @@ test("employer evidence opens inside the workflow without polling or discarding 
       calls.push(req.postDataJSON().op);
   });
   await page.goto("/ingest?new");
+  await page.getByRole("button", { name: "Web search", exact: true }).click();
   const draft = page.getByLabel("Market question");
   await draft.fill("Keep my unsent notes");
-  await page.getByRole("button", { name: "Workflow", exact: true }).click();
-  const review = page.getByRole("complementary", { name: "Workflow review" });
+  await page.getByRole("button", { name: "Source map", exact: true }).click();
+  const review = page.getByRole("complementary", { name: "Plan review" });
   await expect(review).toContainText("Keep my unsent notes");
   await page.getByRole("button", { name: "Employers", exact: true }).click();
   await expect(page.locator(".study-canvas")).toBeVisible();
@@ -25,7 +26,7 @@ test("employer evidence opens inside the workflow without polling or discarding 
   );
   const panel = page.getByRole("complementary", { name: "Employer evidence" });
   await expect(
-    panel.getByText("Saved watchlist · not workflow results"),
+    panel.getByText("Saved watchlist · separate from plan results"),
   ).toBeVisible();
   await panel.getByText("Sources", { exact: true }).click();
   await expect(
@@ -36,8 +37,8 @@ test("employer evidence opens inside the workflow without polling or discarding 
   await panel.getByRole("button", { name: "Close employers" }).click();
   await expect(panel).not.toBeVisible();
   await expect(review).toContainText("Keep my unsent notes");
-  await page.getByRole("button", { name: "Workflow options" }).click();
-  await page.getByRole("button", { name: "Set up manually" }).click();
+  await page.getByRole("button", { name: "Plan options" }).click();
+  await page.getByRole("button", { name: "Edit as form" }).click();
   await expect(draft).toHaveValue("Keep my unsent notes");
   await expect(page).toHaveURL(/\/ingest\?new$/);
   expect(calls).toContain("boardIndex");

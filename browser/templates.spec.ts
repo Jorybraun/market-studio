@@ -31,21 +31,21 @@ test("saved ICP opens an empty manual template ledger without activating outboun
   const profile = page.getByLabel("Ideal customer profile");
   await expect(profile).toHaveValue(config.brief.thesis.icp);
   await profile.fill("Teams that review a new mandate each week");
-  await button("Workflow").click();
+  await button("Source map").click();
   await buyer.click();
   await expect(
     page.getByText("Save this ICP to review email templates."),
   ).toBeVisible();
   await expect(learning).toHaveCount(0);
   await button("Done").click();
-  await button("Save workflow").click();
+  await button("Save plan").click();
   await expect(page).not.toHaveURL(new RegExp("plan=" + version + "$"));
   await expect(page).toHaveURL(/plan=\d+/);
   await page.reload();
   await expect(profile).toHaveValue(
     "Teams that review a new mandate each week",
   );
-  await button("Workflow").click();
+  await button("Source map").click();
   await buyer.click();
   await learning.click();
   await expect(page.getByText(/No manual outcomes yet/)).toBeVisible();
@@ -64,7 +64,7 @@ test("saved ICP opens an empty manual template ledger without activating outboun
   await expect(profile).toHaveValue(
     "Teams that review a new mandate each week",
   );
-  await button("Workflow").click();
+  await button("Source map").click();
   await buyer.click();
   await learning.click();
   await expect(page.getByText("v1 · Delivery support")).toBeVisible();

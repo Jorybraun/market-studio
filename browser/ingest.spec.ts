@@ -10,6 +10,7 @@ import type { Ingest } from "../lib/ingest/store";
 import { companyNumbers } from "../lib/ingest/extract";
 import { open, type Collected } from "../lib/ingest/collect";
 import {
+  GTM_STAGE_TEMPLATES,
   newSource,
   requestLimit,
   type IngestRun,
@@ -26,14 +27,13 @@ async function newSearch(page: Page, name: string) {
   await page.goto("/ingest?new");
   await expect(history(page)).toBeEnabled();
   await history(page).selectOption("0");
-  await button(page, "Workflow options").click();
-  await button(page, "Set up manually").click();
+  await button(page, "Web search").click();
   await page
     .getByLabel("Market question")
     .fill("Which fictional firms build target lists?");
   await page.getByLabel(/Observable clues/).fill("build target lists");
   await page.getByLabel(/Contrary evidence,/).fill("automated deal sourcing");
-  await page.getByLabel("Workflow name").fill(name);
+  await page.getByLabel("Plan name").fill(name);
 }
 
 test("research_journey_starts_without_company_input · market_plan_invalidates_grant", async ({
@@ -158,11 +158,11 @@ test("paused controls allow only keyless work after registry completion", async 
   };
   const writes = await mockHistory(page, config, run);
   await expect(button(page, "Stop")).toBeEnabled();
-  await button(page, "Workflow options").click();
+  await button(page, "Plan options").click();
   await expect(
     page.getByRole("link", { name: "CSV discovery" }),
   ).toHaveAttribute("href", "/discovery");
-  await expect(button(page, "Set up manually")).toHaveCount(0);
+  await expect(button(page, "Edit as form")).toHaveCount(0);
   await page.keyboard.press("Escape");
   for (const name of ["Step", "Resume"])
     await expect(button(page, name)).toBeDisabled();
@@ -514,7 +514,9 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await page.screenshot({
       path: test.info().outputPath("fixture-evidence.png"),
     });
-    await page.locator('[data-id="search2"]').click();
+    const secondSource = page.locator('[data-id="search2"]');
+    await expect(secondSource).toBeInViewport({ ratio: 0.99 });
+    await secondSource.click();
     await expect(page.getByLabel("search2 coverage")).toContainText("HTTP 429");
     await expect(page.getByLabel("search1 coverage")).toHaveCount(0);
     await button(page, "Config").click();
@@ -897,19 +899,10 @@ test("manual search card rebuilds both queries and submits only its newly approv
   const attempts = await preventAcquisition(page);
   await newSearch(page, "Search scope");
   await page.getByLabel(/Search queries/).fill("Public engineering roles");
-  await button(page, "Workflow").click();
-  // Build both neighbouring cards explicitly before checking the focused layout.
-  for (const name of [/Source planner/, /Identity & cohort/]) {
-    await button(page, "Add card").click();
-    await page
-      .getByRole("group", { name: "Add card" })
-      .getByRole("button", { name })
-      .click();
-    await button(page, "Done").click();
-  }
-  await button(page, "Add card").click();
-  await button(page, "Search agent").click();
-  await page.getByLabel("Agent name").fill("Rollout roles");
+  await button(page, "Source map").click();
+  await button(page, "Add source").click();
+  await button(page, "Paired search").click();
+  await page.getByLabel("Search name").fill("Rollout roles");
   const objective = page.getByLabel("Objective keywords");
   await objective.fill("London engineers");
   await page.getByLabel("Supporting terms").fill("customer launches");
@@ -920,7 +913,7 @@ test("manual search card rebuilds both queries and submits only its newly approv
     "London engineers demo only",
   ]);
   await button(page, "Done").click();
-  await button(page, "Save workflow").click();
+  await button(page, "Save plan").click();
   const grant = page.getByLabel("Allow Rollout roles once");
   await grant.check();
   await page.locator('.react-flow__node[data-id="search2"]').click();
@@ -930,17 +923,18 @@ test("manual search card rebuilds both queries and submits only its newly approv
     "London integration engineers demo only",
   ];
   await expect(scope.locator("ol li")).toHaveText(updated);
-  for (const id of ["source-planner", "search2", "identity"]) {
+  for (const id of ["market", "search2", "criteria"]) {
     const card = page.locator(`.react-flow__node[data-id="${id}"]`);
     await expect(card).toBeInViewport({ ratio: 0.99 });
     expect((await card.boundingBox())!.width).toBeGreaterThan(210);
   }
   await page.screenshot({ path: info.outputPath("search-editor.png") });
   await button(page, "Done").click();
-  await button(page, "Save workflow").click();
+  await button(page, "Save plan").click();
   await expect(grant).not.toBeChecked();
   await expect(button(page, "Run approved sources")).toBeDisabled();
   await page.reload();
+  await button(page, "Source map").click();
   const review = scope.locator("section").filter({ hasText: "Rollout roles" });
   await expect(review.locator("li")).toHaveText(updated);
   await expect(page.getByLabel("Allow search1 once")).not.toBeChecked();
@@ -1029,61 +1023,206 @@ test("a saved rate limit keeps the plan and requires fresh approval after the re
   expect(calls).toEqual([]);
 });
 
-test("the blank template opens on the live canvas with editable sources, handoffs and zero-network dry run", async ({
+test("a new source plan waits for an explicit choice and keeps Eve in Graph Studio", async ({
   page,
-}) => {
+}, info) => {
+  const attempts = await preventAcquisition(page);
   const ops: string[] = [];
   page.on("request", (r) => {
     if (r.url().endsWith("/api/ingest") && r.method() === "POST")
       ops.push(r.postDataJSON().op);
   });
   await page.goto("/ingest?new");
-  await button(page, "Workflow").click();
-  await expect(page.locator(".planner-status")).toContainText(
-    "Blank source plan",
-  );
-  await expect(page.locator(".react-flow__node")).toHaveCount(4);
-  await expect(page.locator(".react-flow__edge")).toHaveCount(3);
-  await expect(page.getByText("MarketSpec")).toBeVisible();
-  await expect(page.getByText("SavedPages")).toBeVisible();
-  await expect(page.getByText("CitedPassages")).toBeVisible();
-
-  await button(page, "Add card").click();
-  await page.getByRole("button", { name: "Website" }).click();
-  await expect(page.locator(".react-flow__node")).toHaveCount(5);
-  await expect(page.getByText("Handoff")).toBeVisible();
-  await expect(page.getByText(/Passes SavedPages\/v1/)).toBeVisible();
-
-  await page.getByRole("button", { name: "Remove source" }).click();
-  await expect(page.locator(".react-flow__node")).toHaveCount(4);
-
-  await button(page, "Add card").click();
-  await page.getByRole("button", { name: "Enrich cohort" }).click();
-  await expect(page.locator(".react-flow__node")).toHaveCount(5);
-  await expect(page.getByLabel("Vercel AI Gateway model")).toBeVisible();
-  await page
-    .getByLabel("Vercel AI Gateway model")
-    .selectOption("openai/gpt-6.3-astra");
+  const start = page.getByRole("region", { name: "Choose your first source" });
+  await expect(start).toBeVisible();
   await expect(
-    page.getByText("Vercel AI Gateway · openai/gpt-6.3-astra"),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Remove card" }).click();
-  await expect(page.locator(".react-flow__node")).toHaveCount(4);
-
-  await page.getByRole("button", { name: "Test flow" }).click();
+    start.getByRole("link", { name: "Build an agent graph with Eve" }),
+  ).toHaveAttribute("href", "/graph-studio");
+  await expect(button(page, "Website")).toBeEnabled();
+  await expect(page.locator(".study-canvas, .grant, .runbar")).toHaveCount(0);
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await expect(page.getByLabel(/Search queries/)).toHaveCount(0);
   await expect(
-    page.getByText(/Dry run only · Zero network requests/),
-  ).toBeVisible();
-  await expect(page.getByText("03 · Check passages")).toBeVisible();
-  expect(ops).toEqual(["index"]);
+    page.getByRole("button", {
+      name: /^(Save plan|Run|Preview|Step|Source map)$/,
+    }),
+  ).toHaveCount(0);
+  for (const [width, height] of [
+    [1360, 864],
+    [375, 812],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(button(page, "Paired search")).toBeInViewport({ ratio: 1 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await page.screenshot({
+      path: info.outputPath("source-choice-" + width + ".png"),
+    });
+  }
+  await button(page, "Website").press("Enter");
+  await expect(page.getByLabel(/Website addresses/)).toHaveValue("");
+  await expect(page.getByLabel(/Search queries/)).toHaveCount(0);
+  await expect(page.getByLabel("Allow website1 once")).toBeDisabled();
+  await expect(button(page, "Run")).toBeDisabled();
+  await page.reload();
+  await button(page, "Paired search").click();
+  await expect(page.getByLabel("Search name")).toHaveValue("Paired search 1");
+  await expect(page.getByLabel("Objective keywords")).toHaveValue("");
+  expect(ops).toEqual(["index", "index"]);
+  expect(attempts).toEqual([]);
 });
 
-test("dragging a GTM card to the canvas edge keeps the viewport, drawer and other cards still", async ({
+test("the source map shows only collection, keyword matching and human review", async ({
+  page,
+}) => {
+  const attempts = await preventAcquisition(page);
+  await newSearch(page, "Manual evidence review");
+  await button(page, "Source map").click();
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+  await expect(page.locator(".react-flow__edge")).toHaveCount(3);
+  for (const label of ["Market brief", "Saved pages", "Cited passages"])
+    await expect(page.getByText(label, { exact: true })).toBeVisible();
+  await button(page, "Add source").click();
+  await expect(
+    page.getByRole("group", { name: "Add source" }).getByRole("button"),
+  ).toHaveCount(3);
+  await expect(button(page, "Enrich cohort")).toHaveCount(0);
+  await expect(page.getByLabel("Vercel AI Gateway model")).toHaveCount(0);
+  await button(page, "Website").click();
+  await expect(page.locator(".react-flow__node")).toHaveCount(5);
+  await expect(page.getByText("Data flow", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Passes SavedPages\/v1/)).toBeVisible();
+  await button(page, "Remove source").click();
+  await expect(page.locator(".react-flow__node")).toHaveCount(4);
+  await page.locator('.react-flow__node[data-id="criteria"]').click();
+  await expect(page.getByText("Local keyword matching")).toBeVisible();
+  await expect(
+    page.getByText(/VerifiedFacts|independent verifier ready/),
+  ).toHaveCount(0);
+  await button(page, "Check sample text").click();
+  await expect(page.getByText(/No source requests/)).toBeVisible();
+  await page
+    .getByLabel("Sample public page text")
+    .fill("We build target lists. We also use automated deal sourcing.");
+  await expect(page.getByText("Supporting: build target lists")).toBeVisible();
+  await expect(
+    page.getByText("Contrary: automated deal sourcing"),
+  ).toBeVisible();
+  await page.getByLabel("Sample public page text").fill("Our office is open.");
+  await expect(
+    page.getByText("Missing clues: build target lists"),
+  ).toBeVisible();
+  expect(attempts).toEqual([]);
+});
+
+test("historical stage and model settings survive a new revision and stay read-only on the original run", async ({
+  page,
+  request,
+  baseURL,
+}, info) => {
+  const attempts = await preventAcquisition(page);
+  const config = initialPlan();
+  config.name = "Saved collection history";
+  config.brief.planner = "vercel-ai-gateway";
+  config.brief.plannerModel = "openai/gpt-6-luna";
+  config.brief.reviewQuestion = "Which claim needs a second source?";
+  config.stages = [
+    { ...GTM_STAGE_TEMPLATES["source-planner"], model: "openai/gpt-6.2-sol" },
+    GTM_STAGE_TEMPLATES.identity,
+    { ...GTM_STAGE_TEMPLATES.enrichment, model: "openai/gpt-6.3-astra" },
+    GTM_STAGE_TEMPLATES.qualification,
+    GTM_STAGE_TEMPLATES.outcome,
+  ];
+  const { version, run } = savedHistory(info, (ingest) => {
+    const version = ingest.save(config, 0);
+    const run = ingest.start(version, ["search1"], false, crypto.randomUUID());
+    recordSearch(ingest, run, "search1", [
+      {
+        url: "https://review.example/test",
+        title: "Original page",
+        text: "We build target lists.",
+      },
+    ]);
+    ingest.settle(run, 1);
+    return { version, run };
+  });
+  await page.goto("/ingest?plan=" + version);
+  const notes = page.getByRole("region", { name: "Historical notes" });
+  const inspectNotes = async () => {
+    await button(page, "Historical notes").click();
+    await expect(notes).toContainText("do not run during source collection");
+    await expect(notes).toContainText("openai/gpt-6-luna");
+    await expect(notes).toContainText("openai/gpt-6.3-astra");
+    await expect(notes.locator("article")).toHaveCount(5);
+    await expect(notes.locator("input,textarea,select")).toHaveCount(0);
+    await expect(page.getByLabel("Vercel AI Gateway model")).toHaveCount(0);
+    await expect(page.locator(".react-flow__node")).toHaveCount(4);
+    await expect(page.locator(".study-canvas")).not.toContainText(
+      /agent|enrich cohort|verified facts|planner/i,
+    );
+    await button(page, "Close historical notes").click();
+  };
+  await inspectNotes();
+  const allow = page.getByLabel("Allow search1 once");
+  await allow.check();
+  await page.locator('.react-flow__node[data-id="market"]').click();
+  await page
+    .getByLabel("Market question")
+    .fill("What changed in the revised plan?");
+  await button(page, "Save plan").click();
+  await expect(page).not.toHaveURL(new RegExp("plan=" + version + "$"));
+  await button(page, "Done").click();
+  await expect(allow).not.toBeChecked();
+  await expect(button(page, "Run approved sources")).toBeDisabled();
+  const response = await request.post("/api/ingest", {
+    headers: { Origin: baseURL! },
+    data: { op: "index" },
+  });
+  expect(response.ok()).toBe(true);
+  const { versions } = await response.json();
+  expect(
+    versions
+      .filter((v: { name: string }) => v.name === config.name)
+      .map((v: { config: Plan }) => v.config),
+  ).toEqual([
+    {
+      ...config,
+      revision: 2,
+      brief: { ...config.brief, question: "What changed in the revised plan?" },
+    },
+    config,
+  ]);
+  await page.goto("/ingest?run=" + run);
+  await expect(
+    page.getByRole("article", { name: "review.example" }),
+  ).toContainText("We build target lists.");
+  await inspectNotes();
+  await page.locator('.react-flow__node[data-id="packet"]').click();
+  await button(page, "Config").click();
+  await expect(page.locator(".run-config")).toContainText(
+    "Company identity is unverified",
+  );
+  await expect(page.locator(".run-config")).not.toContainText("VerifiedFacts");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await button(page, "Historical notes").click();
+  await expect(notes).toBeInViewport();
+  expect(await notes.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await page.screenshot({ path: info.outputPath("historical-notes.png") });
+  expect(attempts).toEqual([]);
+});
+
+test("dragging a source map card to the canvas edge keeps the viewport, drawer and other cards still", async ({
   page,
 }, info) => {
   await page.setViewportSize({ width: 1024, height: 803 });
   await page.goto("/ingest?new");
-  await button(page, "Workflow").click();
+  await button(page, "Web search").click();
+  await button(page, "Source map").click();
   const flow = page.locator(".study-canvas .react-flow");
   const market = flow.locator('[data-id="market"]');
   const search = flow.locator('[data-id="search1"]');
@@ -1119,7 +1258,7 @@ test("dragging a GTM card to the canvas edge keeps the viewport, drawer and othe
   await expect(
     page.getByRole("link", { name: "Build with Eve" }),
   ).toBeVisible();
-  await button(page, "Add card").click();
+  await button(page, "Add source").click();
   await expect(button(page, "Website")).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: info.outputPath("picker.png") });
   await page.keyboard.press("Escape");
@@ -1130,17 +1269,18 @@ test("dragging a GTM card to the canvas edge keeps the viewport, drawer and othe
   expect(await box(search)).toEqual(other);
 });
 
-test("narrow workflow keeps card actions and the ordered steps accessible", async ({
+test("narrow source map keeps card actions and the ordered steps accessible", async ({
   page,
 }, info) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/ingest?new");
-  await button(page, "Workflow").click();
+  await button(page, "Web search").click();
+  await button(page, "Source map").click();
   await expect(page.locator(".workflow-viewport")).toBeHidden();
   await expect(page.locator(".ordered button")).toHaveCount(4);
   await page.screenshot({ path: info.outputPath("mobile.png") });
-  await expect(button(page, "Add card")).toBeVisible();
-  await button(page, "Add card").click();
+  await expect(button(page, "Add source")).toBeVisible();
+  await button(page, "Add source").click();
   await expect(button(page, "Website")).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: info.outputPath("mobile-picker.png") });
   await button(page, "Website").click();
@@ -1155,10 +1295,11 @@ test("keyboard focus brings a panned-away card back without dragging", async ({
   page,
 }) => {
   await page.goto("/ingest?new");
-  await button(page, "Workflow").click();
+  await button(page, "Web search").click();
+  await button(page, "Source map").click();
   const flow = page.locator(".workflow-viewport");
   const market = flow.locator('[data-id="market"]');
-  await expect(page.getByText("MarketSpec")).toBeVisible();
+  await expect(page.getByText("Market brief")).toBeVisible();
   const bounds = (await flow.boundingBox())!;
   await page.mouse.move(bounds.x + bounds.width - 12, bounds.y + 15);
   await page.mouse.down();
@@ -1173,9 +1314,10 @@ test("keyboard focus brings a panned-away card back without dragging", async ({
 
 test("box-selected cards move together before release", async ({ page }) => {
   await page.goto("/ingest?new");
-  await button(page, "Workflow").click();
+  await button(page, "Web search").click();
+  await button(page, "Source map").click();
   const nodes = page.locator(".workflow-viewport .react-flow__node");
-  await expect(page.getByText("MarketSpec")).toBeVisible();
+  await expect(page.getByText("Market brief")).toBeVisible();
   const first = nodes.nth(0);
   const second = nodes.nth(1);
   const a = (await first.boundingBox())!;

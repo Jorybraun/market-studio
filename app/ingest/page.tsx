@@ -6,7 +6,7 @@ import {
   Activity,
   Building2,
   Code2,
-  Workflow,
+  ArrowRight,
   X,
   Ellipsis,
   Moon,
@@ -25,7 +25,6 @@ import {
   StepForward,
   Trash2,
 } from "lucide-react";
-import { GatewayModel } from "../components/research/Goal";
 import { MarketThesis } from "../components/research/MarketThesis";
 import { TemplateLearning } from "../components/research/TemplateLearning";
 import { SiteRuleComparison } from "../components/research/SiteRuleComparison";
@@ -45,21 +44,16 @@ import { summarizeCoverage } from "../../lib/ingest/market";
 import { MarketCoverage } from "../components/research/MarketCoverage";
 import { marketCoverage } from "../../lib/registry/market-coverage";
 import {
-  activeStages,
-  addGtmStage,
   addSourceStep,
   draftOrigin,
   dryRunFlow,
   nodeContract,
-  removeGtmStage,
   removeSourceStep,
   stepHandoff,
-  updateGtmStage,
 } from "../../lib/ingest/ops";
 import {
   agentQueries,
   connectors,
-  type PlannerRuntime,
   hasRetryBudget,
   newSource,
   plan,
@@ -80,7 +74,6 @@ import {
 type Index = {
   versions: IngestVersion[];
   runs: IngestRun[];
-  planner?: PlannerRuntime;
 };
 type Evidence = {
   documents: DocumentRow[];
@@ -106,14 +99,14 @@ const grantLabel = (s: Source) =>
   s.kind === "search" && s.agent ? s.agent.name : s.id;
 const clean = (rows: string[]) => rows.map((s) => s.trim()).filter(Boolean);
 
-function marketSearch(): Plan {
+function emptyPlan(): Plan {
   return {
     schemaVersion: 1,
     kind: "ingestion",
     revision: 1,
     name: "",
     brief: { question: "", geography: "any", clues: [], against: [] },
-    sources: [newSource("search", [])],
+    sources: [],
     limits: { attempts: 1, paidCalls: 0 },
   };
 }
@@ -148,6 +141,114 @@ function validated(draft: Plan) {
   return parsed.data;
 }
 
+type SourceChoice = "search" | "website" | "search-agent";
+
+function ChooseSource({
+  busy,
+  choose,
+}: {
+  busy: boolean;
+  choose: (kind: SourceChoice) => void;
+}) {
+  return (
+    <section className="source-choice" aria-labelledby="source-choice-title">
+      <div>
+        <span className="eyebrow">New source plan</span>
+        <h1 id="source-choice-title">Choose your first source</h1>
+        <p>
+          Set the scope, save your plan, then approve each source for one
+          preview or run.
+        </p>
+        {(
+          [
+            [
+              "search",
+              Search,
+              "Web search",
+              "Find pages using your queries or clues from your brief.",
+            ],
+            [
+              "website",
+              Globe2,
+              "Website",
+              "Read specific web addresses within a path you choose.",
+            ],
+            [
+              "search-agent",
+              GitBranch,
+              "Paired search",
+              "Combine one topic with supporting and contrary terms to make two searches.",
+            ],
+          ] as const
+        ).map(([kind, Icon, title, description]) => (
+          <button
+            key={kind}
+            disabled={busy}
+            aria-label={title}
+            onClick={() => choose(kind)}
+          >
+            <Icon size={19} aria-hidden />
+            <span>
+              <strong>{title}</strong>
+              <span>{description}</span>
+            </span>
+            <ArrowRight size={16} aria-hidden />
+          </button>
+        ))}
+        <Link prefetch={false} href="/graph-studio">
+          Build an agent graph with Eve <ArrowRight size={15} aria-hidden />
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+function HistoricalNotes({ config }: { config: Plan }) {
+  const { brief, stages } = config;
+  if (!brief.planner && !brief.plannerModel && !stages?.length) return null;
+  return (
+    <>
+      <button popoverTarget="historical-notes">Historical notes</button>
+      <section
+        popover="auto"
+        id="historical-notes"
+        aria-label="Historical notes"
+      >
+        <div className="line">
+          <h2>Historical notes</h2>
+          <button
+            className="push quiet"
+            aria-label="Close historical notes"
+            popoverTarget="historical-notes"
+            popoverTargetAction="hide"
+          >
+            <X size={16} />
+          </button>
+        </div>
+        <p>
+          Read-only settings from the saved plan. These stages and models do not
+          run during source collection.
+        </p>
+        {brief.planner ? (
+          <p>Recorded draft origin · {draftOrigin(brief)}</p>
+        ) : (
+          brief.plannerModel && <p>Recorded model · {brief.plannerModel}</p>
+        )}
+        {stages?.map((stage) => (
+          <article key={stage.id}>
+            <strong>{stage.title}</strong>
+            <small>
+              {stage.role}
+              {stage.model && " · " + stage.model}
+            </small>
+            <p>{stage.objective}</p>
+          </article>
+        ))}
+      </section>
+    </>
+  );
+}
+
 export default function DataIngestion() {
   const [watch, setWatch] = useState<"research">();
   const [dark, setDark] = useState(false);
@@ -173,7 +274,7 @@ export default function DataIngestion() {
       versions: [],
       runs: [],
     }),
-    [config, setConfig] = useState<Plan>(marketSearch),
+    [config, setConfig] = useState<Plan>(emptyPlan),
     [version, setVersion] = useState(0),
     [runId, setRunId] = useState(0),
     [allowed, setAllowed] = useState<string[]>([]),
@@ -255,7 +356,8 @@ export default function DataIngestion() {
     setError("");
   }
   function load(next?: IngestVersion, id = 0) {
-    edit(next?.config ?? marketSearch());
+    edit(next?.config ?? emptyPlan());
+    setSampleText("");
     setMode(
       next?.config.brief.planner || next?.config.stages ? "graph" : "manual",
     );
@@ -264,16 +366,13 @@ export default function DataIngestion() {
     setVersion(next?.id ?? 0);
     setRunId(id);
   }
-  const gatewayModel =
-    index.planner?.kind === "vercel-ai-gateway"
-      ? index.planner.model
-      : undefined;
-  const fresh = JSON.stringify(config) === JSON.stringify(marketSearch());
-  const plannerStatus = config.brief.planner
-    ? "Drafted by " + draftOrigin(config.brief)
-    : fresh
-      ? "Blank source plan"
-      : "Edited source plan";
+  const choosing = config.sources.length === 0;
+  function addSource(kind: SourceChoice) {
+    const next = addSourceStep(config, kind);
+    edit(next.plan);
+    setTesting(false);
+    if (mode === "graph") select(next.nodeId);
+  }
   const initialize = useEffectEvent((next: Index) => {
     setDark(localStorage.getItem("studio-theme") === "dark");
     setIndex(next);
@@ -364,7 +463,7 @@ export default function DataIngestion() {
     const id = await call<number>("save", { config: draft, expected });
     const next = await refresh();
     const savedVersion = next.versions.find((v) => v.id === id);
-    if (!savedVersion) throw Error("Reopen the saved workflow.");
+    if (!savedVersion) throw Error("Reopen the saved plan.");
     edit(savedVersion.config);
     setVersion(id);
     window.history.replaceState(null, "", "/ingest?plan=" + id);
@@ -428,7 +527,7 @@ export default function DataIngestion() {
         </Link>
         <strong>Market Studio</strong>
         <span className="workspace-path">
-          <span className="slash">/</span> Workflow
+          <span className="slash">/</span> Source plans
         </span>
         <button
           className="quiet watch-open"
@@ -474,7 +573,7 @@ export default function DataIngestion() {
             );
           }}
         >
-          <option value="0">New workflow</option>
+          <option value="0">New source plan</option>
           <optgroup label="Saved plans">
             {index.versions.map((v) => (
               <option value={v.id} key={v.id}>
@@ -501,9 +600,9 @@ export default function DataIngestion() {
           {dark ? <Sun size={16} /> : <Moon size={16} />}
         </button>
         <button
-          disabled={busy}
+          disabled={busy || choosing}
           popoverTarget="workflow-menu"
-          aria-label="Workflow options"
+          aria-label="Plan options"
         >
           <Ellipsis size={16} />
         </button>
@@ -520,13 +619,13 @@ export default function DataIngestion() {
                 }}
               >
                 <SlidersHorizontal size={14} />
-                Set up manually
+                Edit as form
               </button>
               <button
                 disabled={busy}
                 onClick={() =>
                   download(
-                    (config.name || "workflow")
+                    (config.name || "source-plan")
                       .toLowerCase()
                       .replace(/[^a-z0-9]+/g, "-") + ".json",
                     config,
@@ -547,151 +646,165 @@ export default function DataIngestion() {
         </div>
       )}
       <>
-        <div className="line wrap runbar">
-          <strong>{config.name || "Untitled workflow"}</strong>
-          <span className="pill">
-            {dirty ? (fresh ? "Template" : "Draft") : "v" + config.revision}
-          </span>
-          {run ? (
-            <>
-              <span role="status">
-                Run {run.id} · {run.status}
-              </span>
-              {active(run) && (
-                <button disabled={busy} onClick={() => control("pause")}>
-                  <Pause size={14} /> Pause
-                </button>
-              )}
-              {run.status === "paused" && (
-                <>
-                  <button
-                    disabled={busy || !safeControl}
-                    onClick={() => control("step")}
-                  >
-                    Step
+        {!choosing && (
+          <div className="line wrap runbar">
+            <strong>{config.name || "Untitled plan"}</strong>
+            <span className="pill">
+              {dirty ? "Draft" : "v" + config.revision}
+            </span>
+            <HistoricalNotes config={config} />
+            {run ? (
+              <>
+                <span role="status">
+                  Run {run.id} · {run.status}
+                </span>
+                {active(run) && (
+                  <button disabled={busy} onClick={() => control("pause")}>
+                    <Pause size={14} /> Pause
                   </button>
-                  <button
-                    disabled={busy || !safeControl}
-                    onClick={() => control("resume")}
-                  >
-                    Resume
-                  </button>
-                </>
-              )}
-              {open(run) ? (
-                <button disabled={busy} onClick={() => control("stop")}>
-                  <Square size={14} /> Stop
-                </button>
-              ) : (
-                <button
-                  className="push"
-                  disabled={busy}
-                  onClick={() => {
-                    window.history.replaceState(
-                      null,
-                      "",
-                      "/ingest?plan=" + version,
-                    );
-                    load(saved);
-                  }}
-                >
-                  Use this plan
-                </button>
-              )}
-              {retryable.length > 0 && (
-                <button disabled={busy} onClick={() => control("retry")}>
-                  Retry {retryable.map((b) => b.source).join(", ")}
-                </button>
-              )}
-            </>
-          ) : mode === "graph" ? (
-            <>
-              <small className="planner-status" title={plannerStatus}>
-                {plannerStatus}
-              </small>
-              <div className="line push workflow-actions">
-                <button
-                  aria-pressed={employers}
-                  disabled={busy}
-                  onClick={() =>
-                    employers ? closeEmployers() : showEmployers(true)
-                  }
-                >
-                  <Building2 size={14} /> Employers
-                </button>
-                {mode === "graph" && !node && !testing && !dirty && (
+                )}
+                {run.status === "paused" && (
                   <>
-                    <button disabled={!canRead} onClick={() => read("preview")}>
-                      Preview
-                    </button>
-                    <button disabled={!canRead} onClick={() => read("step")}>
-                      <StepForward size={14} /> Step
+                    <button
+                      disabled={busy || !safeControl}
+                      onClick={() => control("step")}
+                    >
+                      Step
                     </button>
                     <button
-                      className="primary"
-                      aria-label="Run approved sources"
-                      disabled={!canRead}
-                      onClick={() => read("run")}
+                      disabled={busy || !safeControl}
+                      onClick={() => control("resume")}
                     >
-                      <Play size={14} /> Run
+                      Resume
                     </button>
                   </>
                 )}
+                {open(run) ? (
+                  <button disabled={busy} onClick={() => control("stop")}>
+                    <Square size={14} /> Stop
+                  </button>
+                ) : (
+                  <button
+                    className="push"
+                    disabled={busy}
+                    onClick={() => {
+                      window.history.replaceState(
+                        null,
+                        "",
+                        "/ingest?plan=" + version,
+                      );
+                      load(saved);
+                    }}
+                  >
+                    Use this plan
+                  </button>
+                )}
+                {retryable.length > 0 && (
+                  <button disabled={busy} onClick={() => control("retry")}>
+                    Retry {retryable.map((b) => b.source).join(", ")}
+                  </button>
+                )}
+              </>
+            ) : mode === "graph" ? (
+              <>
+                <small className="planner-status">
+                  Source map · Only approved sources run
+                </small>
+                <div className="line push workflow-actions">
+                  <button
+                    aria-pressed={employers}
+                    disabled={busy}
+                    onClick={() =>
+                      employers ? closeEmployers() : showEmployers(true)
+                    }
+                  >
+                    <Building2 size={14} /> Employers
+                  </button>
+                  {mode === "graph" && !node && !testing && !dirty && (
+                    <>
+                      <button
+                        disabled={!canRead}
+                        onClick={() => read("preview")}
+                      >
+                        Preview
+                      </button>
+                      <button disabled={!canRead} onClick={() => read("step")}>
+                        <StepForward size={14} /> Step
+                      </button>
+                      <button
+                        className="primary"
+                        aria-label="Run approved sources"
+                        disabled={!canRead}
+                        onClick={() => read("run")}
+                      >
+                        <Play size={14} /> Run
+                      </button>
+                    </>
+                  )}
+                  <button
+                    disabled={busy}
+                    onClick={() => {
+                      setMode("graph");
+                      select("");
+                      setTesting((t) => !t);
+                    }}
+                  >
+                    <FlaskConical size={14} /> Check sample text
+                  </button>
+                  <Link href="/graph-studio" prefetch={false}>
+                    Build with Eve
+                  </Link>
+                </div>
+              </>
+            ) : (
+              <>
                 <button
-                  disabled={busy}
                   onClick={() => {
-                    setMode("graph");
                     select("");
-                    setTesting((t) => !t);
+                    setMode("graph");
+                    setAllowed([]);
+                    setPreview(undefined);
                   }}
+                  disabled={busy}
                 >
-                  <FlaskConical size={14} /> Test flow
+                  Source map
                 </button>
-                <Link href="/graph-studio" prefetch={false}>
-                  Build with Eve
-                </Link>
-              </div>
-            </>
+                <button
+                  className="push"
+                  disabled={busy || !dirty}
+                  onClick={() => action(save)}
+                >
+                  Save plan
+                </button>
+                <button disabled={!canRead} onClick={() => read("preview")}>
+                  <Search size={14} /> Preview
+                </button>
+                <button disabled={!canRead} onClick={() => read("step")}>
+                  <StepForward size={14} /> Step
+                </button>
+                <button
+                  className="primary"
+                  disabled={!canRead}
+                  onClick={() => read("run")}
+                >
+                  <Play size={14} /> Run
+                </button>
+              </>
+            )}
+          </div>
+        )}
+        {choosing ? (
+          employers ? (
+            <div className="work">
+              <EmployerBoards close={closeEmployers} />
+            </div>
           ) : (
-            <>
-              <button
-                onClick={() => {
-                  select("");
-                  setMode("graph");
-                  setAllowed([]);
-                  setPreview(undefined);
-                }}
-                disabled={busy}
-              >
-                Workflow
-              </button>
-              <button
-                className="push"
-                disabled={busy || !dirty}
-                onClick={() => action(save)}
-              >
-                Save plan
-              </button>
-              <button disabled={!canRead} onClick={() => read("preview")}>
-                <Search size={14} /> Preview
-              </button>
-              <button disabled={!canRead} onClick={() => read("step")}>
-                <StepForward size={14} /> Step
-              </button>
-              <button
-                className="primary"
-                disabled={!canRead}
-                onClick={() => read("run")}
-              >
-                <Play size={14} /> Run
-              </button>
-            </>
-          )}
-        </div>
-        {run &&
-        (!saved ||
-          saved.revision !== run.revision ||
-          saved.config.revision !== run.revision) ? (
+            <ChooseSource busy={busy} choose={addSource} />
+          )
+        ) : run &&
+          (!saved ||
+            saved.revision !== run.revision ||
+            saved.config.revision !== run.revision) ? (
           <p role="alert">No matching saved market version for this run.</p>
         ) : run && saved ? (
           <RunReport
@@ -715,25 +828,7 @@ export default function DataIngestion() {
                 setTesting(false);
                 select(id);
               }}
-              template={fresh}
-              onAddSource={(kind) => {
-                try {
-                  const next = addSourceStep(config, kind);
-                  edit(next.plan);
-                  setTesting(false);
-                  select(next.nodeId);
-                } catch (e) {
-                  setError(
-                    e instanceof Error ? e.message : "Could not add source.",
-                  );
-                }
-              }}
-              onAddStage={(id) => {
-                const next = addGtmStage(config, id);
-                edit(next.plan);
-                setTesting(false);
-                select(next.nodeId);
-              }}
+              onAddSource={addSource}
               offsets={offsets}
               setOffsets={setOffsets}
             />
@@ -743,18 +838,16 @@ export default function DataIngestion() {
                 className={
                   "study-review" + (node && !testing ? " card-inspector" : "")
                 }
-                aria-label={
-                  focus ? focus.title + " inspector" : "Workflow review"
-                }
+                aria-label={focus ? focus.title + " inspector" : "Plan review"}
                 key={testing ? "test" : node}
               >
                 {testing ? (
                   (() => {
-                    const dry = dryRunFlow(config, sampleText, index.planner);
+                    const dry = dryRunFlow(config, sampleText);
                     return (
                       <div className="dry-run">
                         <div className="line wrap">
-                          <h2>Test flow</h2>
+                          <h2>Check sample text</h2>
                           <button
                             className="push"
                             onClick={() => setTesting(false)}
@@ -763,9 +856,8 @@ export default function DataIngestion() {
                           </button>
                         </div>
                         <small>
-                          Dry run only · Zero network requests · Zero writes.
-                          Paste sample public text to check what passes through
-                          each step.
+                          Match keywords in pasted text. No source requests,
+                          model calls or saved results.
                         </small>
                         <label>
                           Sample public page text
@@ -779,18 +871,6 @@ export default function DataIngestion() {
                           <b>01 · Market scope</b>
                           <p>{dry.market}</p>
                         </section>
-                        {dry.stages.length > 0 && (
-                          <section className="surface">
-                            <b>GTM specialist cards</b>
-                            <ul>
-                              {dry.stages.map((s) => (
-                                <li key={s.id}>
-                                  {s.title} · {s.runtime}
-                                </li>
-                              ))}
-                            </ul>
-                          </section>
-                        )}
                         <section className="surface">
                           <b>02 · Planned sources (not called)</b>
                           <ul>
@@ -833,10 +913,7 @@ export default function DataIngestion() {
                 ) : node ? (
                   (() => {
                     const handoff = stepHandoff(config, node);
-                    const contract = nodeContract(config, node, index.planner);
-                    const stage = activeStages(config).find(
-                      (s) => s.id === node,
-                    );
+                    const contract = nodeContract(config, node);
                     const isSource = config.sources.some((s) => s.id === node);
                     return (
                       <>
@@ -845,15 +922,14 @@ export default function DataIngestion() {
                             {isSource ? (
                               <Globe2 size={17} />
                             ) : (
-                              <Workflow size={17} />
+                              <FileText size={17} />
                             )}
                           </span>
                           <div>
                             <h2>{focus?.title}</h2>
                             <small>
-                              {stage?.role ??
-                                (isSource ? "Source" : "Workflow")}{" "}
-                              · v{config.revision}
+                              {isSource ? "Source" : "Plan"} · v
+                              {config.revision}
                               {dirty ? " draft" : ""}
                             </small>
                           </div>
@@ -878,7 +954,7 @@ export default function DataIngestion() {
                             aria-pressed={trace}
                             onClick={() => showTrace(true)}
                           >
-                            Live trace
+                            Plan details
                           </button>
                         </div>
                         <div className="inspector-scroll" key={String(trace)}>
@@ -886,10 +962,10 @@ export default function DataIngestion() {
                             <section className="run-config">
                               <h3>Not run</h3>
                               <p>
-                                No events for this draft. Test flow uses sample
-                                text without reading sources.
+                                Save this plan and approve sources to collect
+                                evidence.
                               </p>
-                              <b>Planned handoff</b>
+                              <b>Source map</b>
                               <p>
                                 {routeLabel(handoff.receivesFrom)} →{" "}
                                 {focus?.title} → {routeLabel(handoff.passesTo)}
@@ -899,49 +975,12 @@ export default function DataIngestion() {
                             </section>
                           ) : (
                             <>
-                              {stage ? (
-                                <fieldset disabled={busy} className="form">
-                                  {stage.kind === "agent" && (
-                                    <GatewayModel
-                                      model={stage.model}
-                                      workspace={gatewayModel}
-                                      disabled={
-                                        stage.id === "source-planner" &&
-                                        !gatewayModel
-                                      }
-                                      choose={(model) =>
-                                        edit(
-                                          updateGtmStage(config, stage.id, {
-                                            model,
-                                          }),
-                                        )
-                                      }
-                                    />
-                                  )}
-                                  <label>
-                                    Card objective
-                                    <textarea
-                                      rows={3}
-                                      maxLength={240}
-                                      value={stage.objective}
-                                      onChange={(e) =>
-                                        edit(
-                                          updateGtmStage(config, stage.id, {
-                                            objective: e.target.value,
-                                          }),
-                                        )
-                                      }
-                                    />
-                                  </label>
-                                </fieldset>
-                              ) : (
-                                <PlanEditor
-                                  config={config}
-                                  edit={edit}
-                                  disabled={busy}
-                                  node={node}
-                                />
-                              )}
+                              <PlanEditor
+                                config={config}
+                                edit={edit}
+                                disabled={busy}
+                                node={node}
+                              />
                               {node === "buyer" &&
                                 config.brief.thesis &&
                                 (dirty ? (
@@ -954,9 +993,9 @@ export default function DataIngestion() {
                                     version={version}
                                   />
                                 ))}
-                              <h3>Routes</h3>
+                              <h3>Source map</h3>
                               <section className="surface handoff-box">
-                                <b>Handoff</b>
+                                <b>Data flow</b>
                                 <small>
                                   Receives {handoff.inputName} from{" "}
                                   {routeLabel(handoff.receivesFrom)}
@@ -970,9 +1009,9 @@ export default function DataIngestion() {
                                 ))}
                               </section>
                               <section className="surface contract">
-                                <b>Run settings</b>
+                                <b>Plan details</b>
                                 <p>
-                                  <strong>Runtime</strong>
+                                  <strong>Method</strong>
                                   <br />
                                   {contract.runtime}
                                 </p>
@@ -982,7 +1021,7 @@ export default function DataIngestion() {
                                   {contract.permission}
                                 </p>
                                 <details>
-                                  <summary>Execution details</summary>
+                                  <summary>Scope and evidence</summary>
                                   <p>
                                     <strong>Input → output</strong>
                                     <br />
@@ -1006,18 +1045,6 @@ export default function DataIngestion() {
                                   </p>
                                 </details>
                               </section>
-                              {stage && (
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => {
-                                    edit(removeGtmStage(config, stage.id));
-                                    select("");
-                                  }}
-                                >
-                                  <Trash2 size={14} /> Remove card
-                                </button>
-                              )}
                               {isSource && config.sources.length > 1 && (
                                 <button
                                   type="button"
@@ -1040,7 +1067,7 @@ export default function DataIngestion() {
                             disabled={busy || !dirty}
                             onClick={() => action(save)}
                           >
-                            Save workflow
+                            Save plan
                           </button>
                         </div>
                       </>
@@ -1048,7 +1075,7 @@ export default function DataIngestion() {
                   })()
                 ) : (
                   <>
-                    <h2>{dirty ? "Review workflow" : "Approve access"}</h2>
+                    <h2>{dirty ? "Review plan" : "Approve access"}</h2>
                     {!dirty && (
                       <p>
                         Allow a source once. Preview reads without saving. Step
@@ -1105,7 +1132,7 @@ export default function DataIngestion() {
                         disabled={busy}
                         onClick={() => action(save)}
                       >
-                        Save workflow
+                        Save plan
                       </button>
                     )}
                     {previewResults}
@@ -1167,8 +1194,7 @@ export default function DataIngestion() {
               <div className="scroll">
                 <h2>Research brief</h2>
                 <p>
-                  Web search starts from queries with no company list. Add
-                  websites only to read specific sites you already know.
+                  Add clues to find matching passages in the pages you collect.
                 </p>
                 <PlanEditor config={config} edit={edit} disabled={busy} />
               </div>
@@ -1184,7 +1210,7 @@ function Scope({ source: s, config }: { source: Source; config: Plan }) {
   if (s.kind === "search")
     return (
       <>
-        {s.agent && <p>Search agent · {s.agent.name}</p>}
+        {s.agent && <p>Paired search · {s.agent.name}</p>}
         <p>
           context.dev · {s.account ? "account" : "keyless, rate limited"} · up
           to {s.results} results per query and {s.read} page reads overall
@@ -1290,7 +1316,7 @@ function PlanEditor({
       {(!node || node === "market") && (
         <>
           <label>
-            Workflow name
+            Plan name
             <input
               value={config.name}
               onChange={(e) => edit({ ...config, name: e.target.value })}
@@ -1300,13 +1326,13 @@ function PlanEditor({
             Market question
             <textarea
               rows={3}
-              placeholder="Which buyers have a workflow we could improve?"
+              placeholder="What do you want to learn about this market?"
               value={brief.question}
               onChange={(e) => changeBrief({ question: e.target.value })}
             />
           </label>
           <label>
-            Geography for generated queries
+            Geography for searches from clues
             <select
               value={brief.geography}
               onChange={(e) =>
@@ -1421,12 +1447,11 @@ function SourceEditor({
         {s.agent ? (
           <>
             <small>
-              Search agent · One approved run, no monitoring. The objective
-              starts both searches.
+              Paired search · The topic is combined with each set of terms.
             </small>
             {(
               [
-                ["name", "Agent name"],
+                ["name", "Search name"],
                 ["objective", "Objective keywords"],
                 ["supporting", "Supporting terms"],
                 ["contrary", "Contrary terms"],
@@ -1604,7 +1629,6 @@ function RunReport({
   const [receipt, setReceipt] = useState<DocumentRow>();
   const scroll = useRef<HTMLDivElement>(null);
   const source = config.sources.find((s) => s.id === card);
-  const specialist = activeStages(config).find((s) => s.id === card);
   const title = cardSummary(config, card).title;
   const Icon = source
     ? Globe2
@@ -1783,12 +1807,11 @@ function RunReport({
         <div className="inspector-scroll" ref={scroll}>
           {view === "Config" && (
             <section className="run-config">
-              <h3>{specialist?.role ?? "Saved configuration"}</h3>
+              <h3>Saved configuration</h3>
               <p>
-                {specialist?.objective ??
-                  (card === "packet"
-                    ? config.brief.reviewQuestion
-                    : config.brief.question)}
+                {card === "packet"
+                  ? config.brief.reviewQuestion
+                  : config.brief.question}
               </p>
               {source && <Scope source={source} config={config} />}
               {config.brief.thesis &&
@@ -1818,7 +1841,7 @@ function RunReport({
                   <p>{config.brief.against.join(" · ") || "None specified"}</p>
                 </>
               )}
-              <h3>Handoff</h3>
+              <h3>Data flow</h3>
               <p>
                 {handoff.inputName} → {handoff.outputName}
               </p>
@@ -1830,7 +1853,7 @@ function RunReport({
               <p>{contract.identityRule}</p>
               <h3>Evidence</h3>
               <p>{contract.evidenceRule}</p>
-              <h3>Failure routes</h3>
+              <h3>Coverage gaps</h3>
               <ul>
                 {contract.failureRoutes.map((route) => (
                   <li key={route}>{route}</li>
@@ -2278,7 +2301,7 @@ function SavedEvidence({
             {reviewed === null && reviewFilter && "Review filter paused. "}
             {reviewed === null && "Reload to retry. "}
             {passageFilter === "unknown"
-              ? "No clues matched the saved pages. The workflow is still unknown."
+              ? "No clues matched the saved pages. The question remains open."
               : "Passage matches don’t confirm company identity or how a team works."}
           </small>
           <div className="line wrap" role="status">
