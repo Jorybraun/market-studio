@@ -25,6 +25,12 @@ test("a killed worker resumes 250 companies without repeating a finished one", a
     grants: [{ id: "web", budgetMicros: 10_000 }],
   });
 
+  // Occupy all five slots at both sides of the provider boundary. The
+  // journal alone cannot tell which requests reached the provider.
+  const finished = 65;
+  const [beforeSend, ...afterSend] = items
+    .slice(finished, finished + 5)
+    .map((item) => item.value);
   const worker = spawn(
     process.execPath,
     [
@@ -35,17 +41,32 @@ test("a killed worker resumes 250 companies without repeating a finished one", a
       here("crash-worker.ts"),
       file,
       log,
+      beforeSend,
+      ...afterSend,
     ],
     { stdio: ["ignore", "inherit", "inherit"] },
   );
   onTestFinished(() => void worker.kill("SIGKILL"));
+  const sent = () => readFileSync(log, "utf8").trim().split("\n");
   await expect
-    .poll(async () => (await storage.outcomes(id)).length, { timeout: 15_000 })
-    .toBeGreaterThan(60);
+    .poll(
+      async () => {
+        if ((await storage.outcomes(id)).length !== finished) return false;
+        const open = (await storage.effects(id)).filter(
+          (e) => e.state === "started",
+        );
+        return (
+          open.length === 5 && sent().length === finished + afterSend.length
+        );
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true);
   worker.kill("SIGKILL");
   await once(worker, "exit");
-  const finished = (await storage.outcomes(id)).length;
-  expect(finished).toBeLessThan(249);
+  expect((await storage.outcomes(id)).length).toBe(finished);
+  expect(sent()).not.toContain(beforeSend);
+  expect(sent()).toEqual(expect.arrayContaining(afterSend));
 
   await expect
     .poll(async () => (await drain(), (await summary(session, id)).status), {
@@ -54,8 +75,9 @@ test("a killed worker resumes 250 companies without repeating a finished one", a
     .toBe("held");
   // Calls in flight when the process died have no known outcome.
   const holds = await storage.holds(id);
-  expect(holds.length).toBeGreaterThan(0);
-  expect(holds.length).toBeLessThanOrEqual(5);
+  expect(holds.map(({ path }) => path[1]).sort()).toEqual(
+    [beforeSend, ...afterSend].map((n) => "item:GB:" + n),
+  );
   expect(holds.every(({ kind }) => kind === "effect")).toBe(true);
   expect(await storage.outcomes(id)).toHaveLength(249 - holds.length);
   for (const hold of holds)
@@ -71,14 +93,10 @@ test("a killed worker resumes 250 companies without repeating a finished one", a
   ]);
 
   const calls = new Map<string, number>();
-  for (const number of readFileSync(log, "utf8").trim().split("\n"))
-    calls.set(number, (calls.get(number) ?? 0) + 1);
-  const interrupted = new Set(
-    holds.map(({ path }) => path[1].replace("item:GB:", "")),
-  );
+  for (const number of sent()) calls.set(number, (calls.get(number) ?? 0) + 1);
   expect(calls.size).toBe(250);
-  for (const [number, count] of calls)
-    expect(count).toBe(interrupted.has(number) ? 2 : 1);
+  for (const { value } of items)
+    expect(calls.get(value)).toBe(afterSend.includes(value) ? 2 : 1);
 
   const { size } = calls;
   expect(await workflow.replay(id)).toMatchObject({
@@ -86,7 +104,5 @@ test("a killed worker resumes 250 companies without repeating a finished one", a
     changes: [],
     missing: [],
   });
-  expect(readFileSync(log, "utf8").trim().split("\n")).toHaveLength(
-    size + holds.length,
-  );
+  expect(sent()).toHaveLength(size + afterSend.length);
 }, 60_000);

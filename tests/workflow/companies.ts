@@ -1,10 +1,14 @@
 import { appendFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import { body, catalogOf, emit, graph, op, operation, port } from "./fixture";
 
 export const broken = "00000137";
 
 /** Logs each provider call, so a test can count repeats across processes. */
-export const companyCatalog = (log: string, delayMs = 0) =>
+export const companyCatalog = (
+  log: string,
+  pause?: { beforeSend: string; afterSend: string[] },
+) =>
   catalogOf(
     operation(
       "enrich",
@@ -14,8 +18,10 @@ export const companyCatalog = (log: string, delayMs = 0) =>
         const value = await context.effect(
           { key: "read", grant: "web", maxCostMicros: 10, input: number },
           async () => {
+            // The child is killed while these reservations are still open.
+            if (pause?.beforeSend === number) await delay(60_000);
             appendFileSync(log, number + "\n");
-            await new Promise((resolve) => setTimeout(resolve, delayMs));
+            if (pause?.afterSend.includes(number)) await delay(60_000);
             return { value: "read " + number, costMicros: 1, receipt: null };
           },
         );
