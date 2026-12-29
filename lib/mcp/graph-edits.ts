@@ -1,7 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { applyPatch, graphChange } from "../agents/graph-builder/patch";
-import { agentHandoffProblems } from "../agents/graph-builder/agent-graph";
 import {
   graphDefinition,
   id,
@@ -56,10 +55,8 @@ export function registerGraphEdits(mcp: McpServer, server: Server) {
   const { drafts } = storage;
   const problems = async (definition: GraphDefinition) => {
     const library = await loadLibrary(definition, (ref) => storage.graph(ref));
-    const validate = (body: GraphDefinition) => [
-      ...checkGraph(body, library, catalog),
-      ...agentHandoffProblems(body),
-    ];
+    const validate = (body: GraphDefinition) =>
+      checkGraph(body, library, catalog);
     return [
       ...validate(definition),
       ...library.flatMap(({ definition: body, revision }) =>

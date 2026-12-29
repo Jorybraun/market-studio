@@ -157,6 +157,7 @@ const child = (tool: string) =>
         config: {
           model: researchModelRefs.reader,
           tools: [tool],
+          sites: tool === "read-page" ? ["library.example"] : [],
           prompt: "private example prompt",
           inputs: [],
           outputs: [{ name: "answer", type: "data:finding@1" }],

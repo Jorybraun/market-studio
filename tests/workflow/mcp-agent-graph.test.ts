@@ -94,6 +94,35 @@ test("an MCP-authored handoff runs only after a cited observation and skips the 
     const updated = await call("edit_graph", edit(draft, version, step));
     version = updated.version;
   }
+  const reader = proposal.preview.nodes.find((n) => n.id === "reader-1");
+  if (reader?.kind !== "operation") throw Error("Expected reader");
+  const config = { ...reader.config, sites: [] };
+  Reflect.deleteProperty(config, "allowedPages");
+  const change = async (step: unknown) => {
+    const result = await call("edit_graph", edit(draft, version, step));
+    version = result.version;
+    return result.issues.join(" ");
+  };
+  expect(
+    await change({ type: "replaceNode", node: { ...reader, config } }),
+  ).toMatch(/Scope page reads/);
+  await expect(call("save_graph_edit", { draft, version })).rejects.toThrow(
+    /Scope page reads/,
+  );
+  const configure = (config: Record<string, unknown>) =>
+    change({ type: "configureNode", id: reader.id, config });
+  expect(
+    await configure({
+      allowedPages: reader.config.allowedPages,
+      sites: ["offsite.example"],
+    }),
+  ).toMatch(/outside its allowed sites/);
+  expect(await configure({ sites: ["linen.example"], maxSteps: 1 })).toMatch(
+    /separate step/,
+  );
+  expect(await configure({ maxSteps: reader.config.maxSteps })).toBe("");
+  expect(await storage.runs()).toEqual([]);
+  expect(read).not.toHaveBeenCalled();
   const ref = await call("save_graph_edit", { draft, version });
   async function execute(id: string) {
     const run = await workflow.start({

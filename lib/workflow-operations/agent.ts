@@ -136,7 +136,7 @@ const agentConfig = z.strictObject({
     "Every agent already has an unanswered output",
   ),
   tools: z.array(z.enum(toolIds)).max(toolIds.length),
-  // Sites the agent may read. Empty allows any public site.
+  // Page readers need approved sites or exact pages at graph preflight.
   sites: z.array(site).max(50).default([]),
   maxSteps: z.int().min(1).max(20).default(6),
   spendingLimitCents: z.int().min(1).max(100).default(10),
@@ -157,15 +157,28 @@ const nativeConfig = scopedConfig.extend({
 });
 
 // Check the returned URL before the tool's result is journaled or used as evidence.
-function scopedReader(tool: Tool, pages: string[], sites: string[]): Tool {
+function scopedReader(
+  tool: Tool,
+  pages: string[] | undefined,
+  sites: string[],
+): Tool {
   return {
     ...tool,
     async read(args, signal) {
+      // Older queued runs can resume without today's preflight. The live
+      // callback is never entered when replay consumes a recorded result.
+      if (
+        (!pages?.length && !sites.length) ||
+        (pages && !pages.includes(args.url)) ||
+        (sites.length &&
+          !sites.some((s) => within(new URL(args.url).hostname, s)))
+      )
+        throw Error("No page access for this assignment");
       const result = await tool.read(args, signal);
       for (const { url } of result.documents)
         if (
           !url ||
-          !pages.includes(url) ||
+          (pages && !pages.includes(url)) ||
           (sites.length && !sites.some((s) => within(new URL(url).hostname, s)))
         )
           throw Error("The returned page is outside the allowed scope");
@@ -287,9 +300,7 @@ export function configurableAgents(dependencies: OperationDependencies) {
           const allowed = tools
             .filter((t) => config.tools.some((id) => id === t.id))
             .map((t) =>
-              pages && t.id === "read-page"
-                ? scopedReader(t, pages, config.sites)
-                : t,
+              t.id === "read-page" ? scopedReader(t, pages, config.sites) : t,
             );
           const given: Record<string, Json> = {};
           for (const { name, type } of config.inputs) {

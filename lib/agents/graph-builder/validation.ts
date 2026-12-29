@@ -126,5 +126,5 @@ export function validateProposal(
   problems.push(
     ...(team ? agentGraphProblems(preview) : agentHandoffProblems(preview)),
   );
-  return { problems, preview, graphs, library };
+  return { problems: [...new Set(problems)], preview, graphs, library };
 }
