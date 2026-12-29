@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { industries } from "../contracts";
+import { followUpReview } from "../workflow/follow-up";
 import { studyPitch, studyState } from "../workflow/enrichment-study";
 import { plan } from "../ingest/plan";
 import { condition } from "./rules";
@@ -244,6 +245,10 @@ export const documents = z.strictObject({
 export type Documents = z.infer<typeof documents>;
 
 export const portTypes = {
+  "coverage-change": z.strictObject({
+    review: followUpReview,
+    study: studyState,
+  }),
   "enrichment-study": studyState,
   "enrichment-proposal": studyPitch,
   documents,

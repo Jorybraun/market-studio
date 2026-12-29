@@ -595,6 +595,8 @@ class Effects {
       asOf: run.asOf,
       seed: run.seed,
       event: startedBy(run),
+      modelBudgetMicros: run.grants.find((g) => g.id === "model.call")
+        ?.budgetMicros,
       path,
       signal,
       effect: (request, call) => {
@@ -773,6 +775,8 @@ class ReplayHost implements Host {
         asOf: this.run.asOf,
         seed: this.run.seed,
         event: startedBy(this.run),
+        modelBudgetMicros: this.run.grants.find((g) => g.id === "model.call")
+          ?.budgetMicros,
         hasModelEvidence: this.evidence.has,
         path,
         signal: this.signal,

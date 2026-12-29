@@ -1,0 +1,42 @@
+.follow {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.follow > p,
+.follow fieldset p {
+  margin: 8px 0;
+}
+.follow fieldset {
+  margin: 12px 0 0;
+  padding: 14px;
+  border: 0;
+  border-radius: 10px;
+  min-width: 0;
+  background: var(--paper);
+}
+.follow fieldset > div {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.follow label {
+  display: grid;
+  gap: 6px;
+}
+.follow label:first-child {
+  flex: 1 1 260px;
+}
+.follow input,
+.follow select {
+  min-width: 0;
+  width: 100%;
+}
+.follow ul {
+  padding-left: 18px;
+  margin-top: 4px;
+}
+.follow a {
+  text-decoration: underline;
+  font-weight: 550;
+}

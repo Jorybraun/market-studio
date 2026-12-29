@@ -96,6 +96,8 @@ export type EffectResult<T extends Json> = {
 
 export type OperationContext = {
   runId: string;
+  // Read-only run ceiling for review messages, never a grant to this card.
+  readonly modelBudgetMicros?: number;
   // Fixed when the run starts. Use these instead of the clock or Math.random, so
   // a restart or replay gives the same result.
   asOf: string;

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { z } from "zod";
 import { factValues, type FactKind } from "../../../lib/research/facts";
 import type { GraphDefinition } from "../../../lib/workflow/contract";
+import { followUpReview } from "../../../lib/workflow/follow-up";
 import { evidence } from "../../../lib/workflow/data";
 import { Status } from "./GraphCanvas";
 import { ResearchList } from "./ResearchList";
@@ -442,10 +443,30 @@ function Decision({
 }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const review = followUpReview.safeParse(hold.payload).data;
   const retry = hold.choices.length === 1 && hold.choices[0] === "retry";
   return (
     <section className="gs-hold" aria-label={`Decision: ${title}`}>
       <strong>{title}</strong>
+      {review && (
+        <div aria-label="Source comparison" role="group">
+          <strong>{review.market}</strong>
+          <p>{review.question}</p>
+          <p>
+            {review.mode === "test" ? "Simulation only" : "Workspace models"} ·
+            Model cap ${(review.budgetCents / 100).toFixed(2)}
+          </p>
+          {[review.before, review.after].map((source, index) => (
+            <p key={source.review}>
+              {index === 0 ? "Before" : "After"} ·{" "}
+              <a href={"?run=" + source.run} target="_blank" rel="noreferrer">
+                Run {source.number} · r{source.revision}
+              </a>{" "}
+              · Approved {source.at.slice(0, 19).replace("T", " ")} UTC
+            </p>
+          ))}
+        </div>
+      )}
       <p>{hold.reason}</p>
       <Identities payload={hold.payload} />
       <Packet payload={hold.payload} />
@@ -579,7 +600,7 @@ export function Trace({
           </h4>
           <p>{run.experiments.goal}</p>
           <small>
-            {run.experiments.cohort
+            {run.experiments.cohort || run.experiments.coverage.length > 0
               ? run.experiments.companies +
                 " companies · " +
                 run.experiments.held +

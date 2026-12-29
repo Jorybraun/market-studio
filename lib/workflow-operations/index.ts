@@ -19,6 +19,7 @@ import { eventOperations } from "./event";
 import { functionOperations } from "./function";
 import { confirmOperations } from "./confirm";
 import { outboundOperations } from "./outbound";
+import { reviewStudy } from "./review-study";
 import { packetOperations } from "./packet";
 import { routingOperations } from "./routing";
 import { sourceOperations } from "./sources";
@@ -57,6 +58,7 @@ export function createOperationCatalog(
     ...toolOperations(dependencies),
     ...customOperations,
     ...packetOperations,
+    reviewStudy,
     ...confirmOperations(dependencies),
     ...outboundOperations,
   ];
