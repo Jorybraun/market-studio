@@ -149,6 +149,12 @@ export class PostgresWorkflowStorage implements WorkflowStorage {
   }
 
   private async assertLease({ job, run, token }: Lease) {
+    // Cancellation locks the run before retiring jobs. Take the same order
+    // here so a finishing worker cannot deadlock with that cancellation.
+    await this.db.one(
+      "select id from workflow_runs where id=? for update",
+      run,
+    );
     if (
       !(await this.db.one(
         "select 1 from workflow_jobs where id=? and run=? and token=? and status='leased' for update",
@@ -288,6 +294,12 @@ export class PostgresWorkflowStorage implements WorkflowStorage {
   async createRun(input: NewRun) {
     const { event } = input;
     await this.db.tx(async () => {
+      // There is no row to lock on first delivery. Serialize the tenant's
+      // event until commit, then compare the original event, inputs and grants.
+      await this.db.one(
+        "select pg_advisory_xact_lock(hashtext(current_setting('app.tenant_id')), hashtext(?))",
+        event.id,
+      );
       const payload = event.payload === undefined ? null : json(event.payload);
       const prior = await this.db.one<{
         type: string;
@@ -392,7 +404,7 @@ export class PostgresWorkflowStorage implements WorkflowStorage {
 
   private async open(run: string) {
     const row = await this.db.one<{ status: RunStatus }>(
-      "select status from workflow_runs where id=?",
+      "select status from workflow_runs where id=? for update",
       run,
     );
     if (!row) throw Error("Unknown run");
@@ -445,7 +457,7 @@ export class PostgresWorkflowStorage implements WorkflowStorage {
 
   private async resolve(id: string, { choice, note, value, by }: Decision) {
     const row = await this.db.one<HoldRow>(
-      "select * from workflow_holds where id=?",
+      "select * from workflow_holds where id=? for update",
       id,
     );
     if (!row) throw Error("Unknown hold");
@@ -476,7 +488,7 @@ export class PostgresWorkflowStorage implements WorkflowStorage {
       hold: string;
       choice: string;
     }>(
-      "select t.hold,t.choice from workflow_timers t join workflow_holds h on h.id=t.hold join workflow_runs r on r.id=h.run where t.due<=? and h.choice is null and r.status in ('held','running','queued','blocked') order by t.due,t.hold",
+      "select t.hold,t.choice from workflow_timers t join workflow_holds h on h.id=t.hold join workflow_runs r on r.id=h.run where t.due<=? and h.choice is null and r.status in ('held','running','queued','blocked') order by t.due,t.hold for update of h,r skip locked",
       now,
     ))
       await this.resolve(hold, { choice, note: "Time ran out", by: "timer" });
@@ -493,11 +505,13 @@ export class PostgresWorkflowStorage implements WorkflowStorage {
           cause: Job["cause"];
           token: number;
         }>(
-          `select id,run,cause,token from workflow_jobs j
-           where (status='queued' or (status='leased' and lease_until<=?))
+          `select j.id,j.run,j.cause,j.token from workflow_jobs j
+           join workflow_runs r on r.id=j.run
+           where r.status not in ('cancelled','complete')
+             and (j.status='queued' or (j.status='leased' and j.lease_until<=?))
              and not exists(select 1 from workflow_jobs o where o.run=j.run and o.id<>j.id and o.status='leased')
-           order by status='leased' desc,id limit 1
-           for update skip locked`,
+           order by j.status='leased' desc,j.id limit 1
+           for update of r,j skip locked`,
           now,
         );
         if (!row) return;

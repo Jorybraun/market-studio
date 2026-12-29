@@ -1,11 +1,9 @@
-import { execFile, execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type pg from "pg";
 import { expect, it, vi } from "vitest";
 import { BusinessContext, ReviewChanged } from "../lib/business/context";
+import { withLocalPostgres } from "./local-postgres";
 
 async function raceMigrations(admin: pg.Client, env: NodeJS.ProcessEnv) {
   const { migratePostgres, listHostedMigrations } =
@@ -65,7 +63,11 @@ async function checkBusinessContext() {
                row_security_active('studio_business_context') as protected
         from pg_tables where schemaname='public' and tablename='studio_business_context'
       `),
-    ).toEqual({ actor: "brief_writer", separate_owner: true, protected: true });
+    ).toEqual({
+      actor: "fixture_writer",
+      separate_owner: true,
+      protected: true,
+    });
     const a = new BusinessContext(sql, "kilns");
     const first = await a.handle(review);
     const linked = await a.handle({
@@ -113,72 +115,14 @@ async function checkBusinessContext() {
 // Opt in with STUDIO_LOCAL_POSTGRES_TEST=1 and initdb + pg_ctl on PATH.
 it.skipIf(process.env.STUDIO_LOCAL_POSTGRES_TEST !== "1")(
   "concurrent CLI and hosted migrations preserve tenant isolation, revocation and conflicting edits on local Postgres",
-  async () => {
-    const root = mkdtempSync(join(tmpdir(), "studio-pg-"));
-    const data = join(root, "data");
-    const env: NodeJS.ProcessEnv = {
-      HOME: root,
-      PATH: process.env.PATH,
-      LC_ALL: "C",
-      NODE_ENV: "test",
-    };
-    const control = (...args: string[]) =>
-      execFileSync("pg_ctl", ["-D", data, "-w", "-t", "10", ...args], { env });
-    try {
-      execFileSync(
-        "initdb",
-        [
-          "-D",
-          data,
-          "-U",
-          "fixture_owner",
-          "--no-sync",
-          "--encoding=UTF8",
-          "--auth-local=trust",
-          "--auth-host=reject",
-        ],
-        { env },
-      );
-      appendFileSync(
-        join(data, "postgresql.conf"),
-        `\nlisten_addresses = ''\nunix_socket_directories = '${root.replaceAll("'", "''")}'\n`,
-      );
-      control("start", "-l", join(root, "postgres.log"));
-      // No inherited database configuration, machine credentials or TCP hosts.
-      for (const key of Object.keys(process.env))
-        if (/^(PG|POSTGRES_|DATABASE_URL)/.test(key))
-          vi.stubEnv(key, undefined);
-      const url = (user: string) =>
-        "postgresql:///postgres?" +
-        new URLSearchParams({
-          user,
-          host: root,
-          port: "5432",
-          sslmode: "disable",
-        });
-      const owner = url("fixture_owner");
-      vi.stubEnv("DATABASE_URL_UNPOOLED", owner);
-      vi.stubEnv("DATABASE_URL", url("brief_writer"));
-      const { default: pg } = await import("pg");
-      const admin = new pg.Client({ connectionString: owner });
-      await admin.connect();
-      try {
-        await raceMigrations(admin, { ...env, DATABASE_URL_UNPOOLED: owner });
-        await admin.query(`
-          create role brief_writer login nosuperuser nobypassrls;
-          grant usage on schema public to brief_writer;
-          grant select, insert, update on studio_business_context to brief_writer;
-        `);
-        await checkBusinessContext();
-      } finally {
-        await admin.end();
-      }
-    } finally {
-      vi.unstubAllEnvs();
-      if (existsSync(join(data, "postmaster.pid")))
-        control("stop", "-m", "fast");
-      rmSync(root, { recursive: true, force: true });
-    }
-  },
+  () =>
+    withLocalPostgres(async (admin, env) => {
+      await raceMigrations(admin, env);
+      await admin.query(`
+      grant usage on schema public to fixture_writer;
+      grant select, insert, update on studio_business_context to fixture_writer;
+    `);
+      await checkBusinessContext();
+    }),
   45000,
 );
