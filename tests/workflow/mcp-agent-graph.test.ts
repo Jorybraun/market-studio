@@ -212,6 +212,184 @@ const edge = {
   to: { node: "output", port: "scope" },
 };
 const wire = { type: "connect", edge };
+
+test("draft comparison and save resolve nested data revisions on the root and pinned children", async () => {
+  const { call, workflow, storage } = await open(workspace());
+  const inputs = {
+    document: port("ItemResult<Item<data:clause@2>[]>[]", false),
+  };
+  const child = graph(
+    "child",
+    inputs,
+    boundary.outputs,
+    [add.node],
+    ["scope.market > output.scope"],
+  );
+  await workflow.save(child, 0);
+  const parent = graph(
+    "parent",
+    { manual: port("data:clause@2") },
+    boundary.outputs,
+    [body("work", "subgraph", "child")],
+    ["work.scope > output.scope"],
+  );
+  await workflow.save(parent, 0);
+  const record = {
+    id: "clause",
+    name: "Clause",
+    fields: [{ name: "rule", kind: "text" }],
+  };
+  await call("save_data", { definition: record, baseRevision: 0 });
+  const { draft, version } = await call("begin_graph_edit", {
+    graph: "parent",
+    baseRevision: 1,
+  });
+  const report = await call("compare_graph_edit", { draft, version });
+  expect(report.preflight.checks).toMatchObject([
+    { graph: "parent", issues: [expect.stringContaining("inputs.manual")] },
+    { graph: "child", issues: [expect.stringContaining("inputs.document")] },
+  ]);
+  await expect(call("save_graph_edit", { draft, version })).rejects.toThrow(
+    /child@1.*clause@2/,
+  );
+  await expect(
+    call("save_graph", { definition: parent, baseRevision: 1 }),
+  ).rejects.toThrow(/child@1.*clause@2/);
+  expect(await storage.revisions("parent")).toHaveLength(1);
+  await call("save_data", {
+    definition: { ...record, name: "Reviewed clause" },
+    baseRevision: 1,
+  });
+  const ready = await call("compare_graph_edit", { draft, version });
+  expect(ready.preflight.checks).toMatchObject([
+    { issues: [] },
+    { issues: [] },
+  ]);
+  // The data became available without a definition edit. Preserve the pin.
+  expect(await call("save_graph_edit", { draft, version })).toMatchObject({
+    revision: 1,
+  });
+});
+
+test("a draft preflight compares changed pins and restoring a revision preserves history and prior runs", async () => {
+  const session = await open(workspace());
+  const { call, workflow, storage } = session;
+  const child = graph(
+    "child",
+    {},
+    boundary.outputs,
+    [add.node],
+    ["scope.market > output.scope"],
+  );
+  await workflow.save(child, 0);
+  await workflow.save({ ...child, name: "Second" }, 1);
+  const original = graph(
+    "parent",
+    {},
+    boundary.outputs,
+    [body("work", "subgraph", "child")],
+    ["work.scope > output.scope"],
+  );
+  const first = await workflow.save(original, 0);
+  const run = await workflow.start({
+    ...first,
+    event: { type: "test", id: "before" },
+    inputs: {},
+  });
+  await session.drain();
+  expect((await storage.run(run.id))?.status).toBe("complete");
+  const updated = structuredClone(original);
+  const work = updated.nodes[0];
+  if (work.kind === "operation") throw Error("Expected subgraph");
+  work.body.revision = 2;
+  await workflow.save(updated, 1);
+  const restore = { graph: "parent", baseRevision: 2, restoreRevision: 1 };
+  await expect(
+    call("begin_graph_edit", { ...restore, restoreRevision: 2 }),
+  ).rejects.toThrow(/earlier/);
+  const { draft, version } = await call("begin_graph_edit", restore);
+  const raced = await call("begin_graph_edit", restore);
+  const report = await call("compare_graph_edit", { draft, version });
+  expect(report).toMatchObject({
+    stale: false,
+    baseRevision: 2,
+    changes: {
+      nodes: { changed: ["work"] },
+      edges: { changed: [] },
+      dependencies: { added: ["child@1"], removed: ["child@2"] },
+    },
+    preflight: {
+      verification: "configuration only",
+      checks: [
+        { graph: "parent", revision: null },
+        { graph: "child", revision: 1 },
+      ],
+    },
+  });
+  expect(await storage.revisions("parent")).toHaveLength(2);
+  expect(await storage.runs()).toHaveLength(1);
+  const next = await call("save_graph_edit", { draft, version });
+  expect(next).toMatchObject({ graph: "parent", revision: 3 });
+  expect(await storage.graph(next)).toEqual(original);
+  expect(await storage.graph({ ...first, revision: 2 })).toEqual(updated);
+  const stale = { draft: raced.draft, version: raced.version };
+  expect(await call("compare_graph_edit", stale)).toMatchObject({
+    stale: true,
+    latestRevision: 3,
+  });
+  await expect(call("save_graph_edit", stale)).rejects.toThrow(/newer/);
+  expect((await workflow.replay(run.id)).status).toBe("same");
+});
+
+test("draft comparison flags permission and source changes without echoing prompts or calling tools", async () => {
+  const readPage = vi.fn(async (url: string) => ({
+    url,
+    text: "no call expected",
+  }));
+  const { call, workflow, storage } = await open(workspace(), Date.now, {
+    readPage,
+  });
+  const card = {
+    ...op("research", "agent", {
+      prompt: "SYNTHETIC_PRIVATE",
+      goal: "Check the terms",
+      stopConditions: ["No evidence."],
+      tools: [],
+      sites: [],
+      model: "synthetic/test",
+      inputs: [],
+      outputs: [],
+    }),
+    revision: 4,
+  };
+  await workflow.save(graph("clips", {}, {}, [card], []), 0);
+  const { draft } = await call("begin_graph_edit", {
+    graph: "clips",
+    baseRevision: 1,
+  });
+  await call(
+    "edit_graph",
+    edit(draft, 1, {
+      type: "configureNode",
+      id: "research",
+      config: { tools: ["read-page"], sites: ["scope.example"] },
+    }),
+  );
+  await expect(
+    call("compare_graph_edit", { draft, version: 1 }),
+  ).rejects.toThrow(/changed/);
+  const report = await call("compare_graph_edit", { draft, version: 2 });
+  expect(report.changes).toMatchObject({
+    grants: { added: ["source.read"], removed: [] },
+    settings: [{ id: "research", fields: ["sites", "tools"] }],
+  });
+  expect(report.preflight.checks[0].issues.length).toBeGreaterThan(0);
+  expect(JSON.stringify(report)).not.toMatch(
+    /SYNTHETIC_PRIVATE|scope\.example/,
+  );
+  expect(await storage.runs()).toEqual([]);
+  expect(readPage).not.toHaveBeenCalled();
+});
 const init = { graph: "learning", baseRevision: 0 };
 const edit = (draft: string, version: number, ...changes: unknown[]) => ({
   draft,

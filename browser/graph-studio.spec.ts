@@ -1793,6 +1793,181 @@ test("two approvals with changed coverage queue one reviewable Eve follow-up and
   await expect(sourcesAfterDecision.getByRole("link")).toHaveCount(2);
 });
 
+test("Versions compares listeners and child pins and loads a prior graph only as an undoable draft on the latest base", async ({
+  page,
+  baseURL,
+}) => {
+  const call = await agent(baseURL);
+  const id = "roster-" + crypto.randomUUID().slice(0, 8);
+  const child = id + "-check";
+  const { type } = JSON.parse(
+    await call("save_data", {
+      baseRevision: 0,
+      definition: {
+        id,
+        name: "Rotation",
+        fields: [{ name: "shift", kind: "text" }],
+      },
+    }),
+  );
+  const wire = (
+    id: string,
+    from: string,
+    port: string,
+    to: string,
+    input: string,
+  ) => ({ id, from: { node: from, port }, to: { node: to, port: input } });
+  const body = (title: string) => ({
+    schemaVersion: 1,
+    id: child,
+    name: "Check rotation",
+    inputs: { job: { type } },
+    outputs: { result: { type } },
+    nodes: [
+      {
+        id: "check",
+        title,
+        kind: "operation",
+        operation: "function",
+        revision: 1,
+        config: {
+          inputs: [{ name: "job", type, required: true }],
+          outputs: [{ name: "result", type }],
+          code: 'return {output:"result",value:input.job};',
+        },
+      },
+    ],
+    edges: [
+      wire("in", "input", "job", "check", "job"),
+      wire("out", "check", "result", "output", "result"),
+    ],
+  });
+  const root = (event: string, revision: number, exit: string) => ({
+    schemaVersion: 1,
+    id,
+    name: "Allocate shifts",
+    inputs: {},
+    outputs: { [exit]: { type } },
+    nodes: [
+      {
+        id: "trigger",
+        title: "Receive shift",
+        kind: "operation",
+        operation: "event",
+        revision: 1,
+        config: { event, data: type },
+      },
+      {
+        id: "rotation",
+        title: "Review rotation",
+        kind: "subgraph",
+        body: { graph: child, revision },
+      },
+    ],
+    edges: [
+      wire("dispatch", "trigger", "data", "rotation", "job"),
+      wire("finish", "rotation", "result", "output", exit),
+    ],
+  });
+  const get = async (graph: string, revision?: number) =>
+    JSON.parse(await call("get_graph", { graph, revision }));
+  const save = async (definition: object, baseRevision: number) =>
+    call("save_graph", { definition, baseRevision });
+  await save(body("Check availability"), 0);
+  await save(root("Shift requested", 1, "allocated"), 0);
+  const first = await get(id);
+  await open(page, id);
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  const form = page.getByRole("form", { name: "Start a run" });
+  await form.getByLabel("shift", { exact: true }).fill("Morning");
+  await form.getByRole("button", { name: "Start run" }).click();
+  await expect(page.locator(".gs-crumbs")).toContainText("Complete");
+  const runId = new URL(page.url()).searchParams.get("run")!;
+  await save(body("Check capacity"), 1);
+  await save(root("Shift rescheduled", 2, "allocated"), 1);
+  await save(root("Shift assigned", 2, "assigned"), 2);
+  const latest = await get(id);
+  const effects: { op: string; baseRevision?: number }[] = [];
+  page.on("request", (request) => {
+    if (
+      new URL(request.url()).pathname !== "/api/workflow" ||
+      request.method() !== "POST"
+    )
+      return;
+    const { op, baseRevision } = request.postDataJSON();
+    if (["save", "start", "stop", "propose", "retry", "decide"].includes(op))
+      effects.push({ op, baseRevision });
+  });
+  await open(page, id);
+  const versions = page.getByRole("tab", { name: "Versions" });
+  const panel = page.getByRole("region", { name: "Saved versions" });
+  const choose = panel.getByLabel("Compare latest r3 with");
+  const load = panel.getByRole("button", { name: "Load r1 as draft" });
+  const state = page.getByLabel("Save state");
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  await page.getByLabel("Graph name").fill("Pending edit");
+  await versions.press("Enter");
+  await expect(choose).toHaveValue("2");
+  await expect(panel).toContainText("Shift rescheduled");
+  await choose.selectOption("1");
+  await expect(load).toBeDisabled();
+  await expect(panel).toContainText("Save or undo");
+  await undo.click();
+  await expect(load).toBeEnabled();
+  await expect(load).toBeInViewport();
+  await expect(panel).toContainText("Check event listeners before saving");
+  await expect(panel).toContainText("Latest r3 · Shift assigned");
+  await expect(panel).toContainText("Draft from r1 · Shift requested");
+  await expect(panel).toContainText("Check rotation r1");
+  await expect(panel).toContainText("Check rotation r2");
+  await expect(panel).toContainText(
+    "Connections · 0 added · 1 rewired · 0 removed",
+  );
+  await expect(panel).toContainText("Out · allocated");
+  await expect(panel).toContainText("Out · assigned");
+  if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1")
+    await page.screenshot({
+      path: test.info().outputPath("versions.png"),
+      animations: "disabled",
+    });
+  await load.press("Enter");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    "Loaded r1 as a draft",
+  );
+  await expect(
+    page.getByRole("button", { name: "Run", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "Save r4", exact: true }),
+  ).toBeEnabled();
+  expect(await get(id)).toEqual(latest);
+  await undo.click();
+  await expect(state).toHaveText("Saved r3");
+  await page.getByLabel("Runs", { exact: true }).selectOption(runId);
+  await versions.click();
+  await choose.selectOption("1");
+  await expect(load).toBeDisabled();
+  await expect(state).toContainText("Showing r1 from run");
+  await page.getByRole("button", { name: "Back to editing" }).click();
+  await expect(load).toBeEnabled();
+  await load.click();
+  expect(effects).toEqual([]);
+  await page.getByRole("button", { name: "Save r4", exact: true }).click();
+  await expect(state).toHaveText("Saved r4");
+  expect(effects).toEqual([{ op: "save", baseRevision: 3 }]);
+  expect((await get(id)).definition).toEqual(first.definition);
+  expect((await get(id, 3)).definition).toEqual(latest.definition);
+  expect((await get(child)).revision).toBe(2);
+  expect(
+    JSON.parse(await call("list_events")).filter(
+      (entry: { graph: string }) => entry.graph === id,
+    ),
+  ).toEqual([{ graph: id, revision: 4, event: "Shift requested", data: type }]);
+  expect(JSON.parse(await call("replay_run", { run: runId }))).toMatchObject({
+    status: "same",
+  });
+});
+
 test("Graph settings clears a previous card or keyboard-selected wire", async ({
   page,
 }) => {
