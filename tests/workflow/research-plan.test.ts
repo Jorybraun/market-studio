@@ -5,6 +5,7 @@ import type { planResearch } from "../../lib/agents/graph-builder/research";
 import { Ingest } from "../../lib/ingest/store";
 import { createMcpServer } from "../../lib/mcp/server";
 import { Store } from "../../lib/store";
+import { handle } from "../../lib/workflow-api";
 import { createOperationCatalog } from "../../lib/workflow-operations";
 import { researchModelKey } from "../../lib/workflow-operations/dependencies";
 import { researchModelRefs } from "../../lib/workflow-operations/models";
@@ -34,11 +35,9 @@ async function setup() {
   const ingest = new Ingest(store);
   const dependencies = testDependencies(store, ingest);
   const catalog = createOperationCatalog(dependencies);
-  const session = connect(file, catalog);
-  const mcp = createMcpServer(
-    { ...session, catalog, dependencies, models: { missing: [] } },
-    new AbortController().signal,
-  );
+  const session = connect(file, catalog, { dependencies: { data: "test" } });
+  const server = { ...session, catalog, dependencies, models: { missing: [] } };
+  const mcp = createMcpServer(server, new AbortController().signal);
   const client = new Client({ name: "research-test", version: "1" });
   const [near, far] = InMemoryTransport.createLinkedPair();
   await mcp.connect(far);
@@ -53,7 +52,7 @@ async function setup() {
     if (response.isError) throw Error(text);
     return JSON.parse(text);
   }
-  return { ...session, call, dependencies, ingest };
+  return { ...session, call, dependencies, ingest, server };
 }
 
 test("research proposals reject ambiguous briefs and never overwrite saved graphs", async () => {
@@ -126,7 +125,14 @@ test("research proposals reject ambiguous briefs and never overwrite saved graph
 
 test("an HVAC service search reads only the field service fixtures, including evidence against the hypothesis", async () => {
   const session = await setup();
-  const { call, storage, workflow } = session;
+  const { call, storage, workflow, ingest, server } = session;
+  // A simulated provider may leave no fixture marker on the document.
+  // The original run's data pin must survive a change in workspace mode.
+  vi.stubEnv("STUDIO_FIXTURE_ORIGIN", undefined);
+  const save = ingest.document.bind(ingest);
+  vi.spyOn(ingest, "document").mockImplementation((run, source, doc) =>
+    save(run, source, { ...doc, url: doc.url.replace(".example/", ".test/") }),
+  );
   const plan = await call("plan_research", {
     prefix: "hvac",
     name: "Field service",
@@ -162,10 +168,19 @@ test("an HVAC service search reads only the field service fixtures, including ev
       note: "Checked fictional service records",
     });
   }
+  vi.stubEnv("STUDIO_TEST_DATA", undefined);
+  expect(
+    await handle(
+      server,
+      { op: "snapshot", run: id, workspace: crypto.randomUUID() },
+      new AbortController().signal,
+    ),
+  ).toMatchObject({ dataMode: "test" });
   const sheet = await call("plan_research_eval", {
     run: id,
     kind: "workflow_step",
   });
+  expect(sheet.dataMode).toBe("test");
   expect(sheet.coverage).toMatchObject({
     companies: 3,
     held: 0,
@@ -185,6 +200,7 @@ test("an HVAC service search reads only the field service fixtures, including ev
       { accountId: "GB:00000023", expected: "unknown" },
     ],
   });
+  expect(scored.dataMode).toBe("test");
   expect(scored.differences).toEqual([]);
 });
 
@@ -319,6 +335,7 @@ test("a brief becomes pinned graphs, a reviewed packet, an offline replay and la
     labels: [{ caseId, expected: "supported" }],
   };
   expect(await call("evaluate_research_cases", cases)).toMatchObject({
+    dataMode: "test",
     coverage: { labelled: 1, checked: 1, unchecked: 0 },
     precision: { numerator: 1, denominator: 1, value: 1 },
     recall: { numerator: 1, denominator: 1, value: 1 },

@@ -25,6 +25,7 @@ import {
   digest,
   graphKey,
   nodeKey,
+  runDataMode,
   type Checked,
   type Command,
   type Issue,
@@ -112,6 +113,7 @@ async function snapshot(
       : undefined;
   return {
     id: run.id,
+    dataMode: runDataMode(run.manifest?.dependencies?.data),
     number,
     graph: run.graph,
     revision: run.revision,
@@ -131,6 +133,16 @@ async function snapshot(
         },
       }),
     ...(run.status === "complete" && {
+      observations: Object.entries(run.outputs ?? {}).flatMap(([key, value]) =>
+        value &&
+        typeof value === "object" &&
+        !Array.isArray(value) &&
+        "outcome" in value &&
+        "scopeQuestion" in value &&
+        isRecords(value)
+          ? [{ key, value }]
+          : [],
+      ),
       reviewedPackets: holds.flatMap(({ kind, decision, payload }) =>
         kind === "wait" &&
         decision &&

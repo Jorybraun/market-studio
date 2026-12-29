@@ -93,12 +93,17 @@ export function EveBar({
           >
             <small>Eve · Preview</small>
             <h2>{proposal.proposal.summary}</h2>
-            <h3>Graph changes</h3>
-            <ul>
-              {describe(proposal).map((x, i) => (
-                <li key={i}>{x}</li>
-              ))}
-            </ul>
+            <details
+              className="gs-changes"
+              open={!proposal.proposal.subgraphs.length}
+            >
+              <summary>Graph changes</summary>
+              <ul>
+                {describe(proposal).map((x, i) => (
+                  <li key={i}>{x}</li>
+                ))}
+              </ul>
+            </details>
             {proposal.proposal.assumptions.length > 0 && (
               <>
                 <h3>Assumptions and limits</h3>

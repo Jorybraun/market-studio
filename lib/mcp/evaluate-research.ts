@@ -1,5 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import {
+  isFixtureSource,
+  runDataMode,
+} from "../../app/components/graph-studio/model";
 import { gbAccountId } from "../registry/identity";
 import {
   factValues,
@@ -61,7 +65,8 @@ export const evaluateResearchCasesInput = planResearchEvalInput.extend({
     .max(20),
 });
 
-type Result = Pick<Run, "id" | "graph" | "revision" | "status" | "outputs">;
+type Result = Pick<Run, "id" | "graph" | "revision" | "status" | "outputs"> &
+  Partial<Pick<Run, "manifest">>;
 
 function reviewedPacket(run: Result, holds: readonly Hold[]) {
   if (run.status !== "complete") throw Error("Research run must be complete");
@@ -149,10 +154,10 @@ async function prepareWorksheet(
   outcomes: readonly Outcome[],
   ingest: Parameters<typeof savedEvidence>[0] | undefined,
   input: unknown,
-  fixtureMode = false,
 ) {
   const { run: requested, kind, limit } = planResearchEvalInput.parse(input);
   if (requested !== run.id) throw Error("Mismatched research run");
+  const dataMode = runDataMode(run.manifest?.dependencies?.data);
   const { packet } = reviewedPacket(run, holds);
   indexPacket(packet, kind);
   const matches = outcomes.flatMap(({ value }) => {
@@ -354,9 +359,11 @@ async function prepareWorksheet(
         // A simulated provider can populate a local evidence store without
         // a separate loopback fixture origin. Never report those rows as live.
         origin:
-          fixtureMode || source?.hostname.endsWith(".example")
+          dataMode === "test" || isFixtureSource(origin, source?.hostname)
             ? "fixture"
-            : origin,
+            : dataMode === "live" && origin === "live"
+              ? "live"
+              : "unknown",
         url: publicUrl,
         cutoffAt: claim.cutoffAt,
         observed,
@@ -370,6 +377,7 @@ async function prepareWorksheet(
   }
   const worksheet = {
     run: run.id,
+    dataMode,
     graph: run.graph,
     revision: run.revision,
     kind,
@@ -399,6 +407,8 @@ async function prepareWorksheet(
       evidenceGaps: selected.length - cards.length,
       fixture: cards.filter((c) => c.document.origin === "fixture").length,
       live: cards.filter((c) => c.document.origin === "live").length,
+      unknownOrigin: cards.filter((c) => c.document.origin === "unknown")
+        .length,
     },
     cards,
   };
@@ -414,9 +424,7 @@ export async function planResearchEval(
 // Compare exactly the displayed sample. A missing call or invalid receipt
 // cannot earn credit for abstaining. Human unknowns have no binary gold.
 export async function evaluateResearchCases(
-  ...[run, holds, outcomes, ingest, input, fixtureMode]: Parameters<
-    typeof prepareWorksheet
-  >
+  ...[run, holds, outcomes, ingest, input]: Parameters<typeof prepareWorksheet>
 ) {
   const { worksheetId, labels, ...request } =
     evaluateResearchCasesInput.parse(input);
@@ -426,7 +434,6 @@ export async function evaluateResearchCases(
     outcomes,
     ingest,
     request,
-    fixtureMode,
   );
   if (worksheetId !== worksheet.worksheetId)
     throw Error("Review worksheet changed. Prepare a fresh worksheet.");
@@ -457,6 +464,7 @@ export async function evaluateResearchCases(
   });
   return {
     run: run.id,
+    dataMode: worksheet.dataMode,
     graph: run.graph,
     revision: run.revision,
     kind: worksheet.kind,
@@ -542,6 +550,7 @@ export function evaluateResearch(
   });
   return {
     run: run.id,
+    dataMode: runDataMode(run.manifest?.dependencies?.data),
     graph: run.graph,
     revision: run.revision,
     packet: packet.id,

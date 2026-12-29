@@ -122,6 +122,22 @@ const fixturePages = operations.flatMap((c) => {
     },
   ];
 });
+// These pages are available only by URL, outside the discovery fixtures.
+fixturePages.push(
+  {
+    url: "https://linen.example/dispatch",
+    text: "Willow Linen\nLinen dispatch\nThe dispatch team scans each clean linen cage at the depot.\nDispatch team",
+  },
+  {
+    url: "https://linen.example/returns",
+    text: "Willow Linen\nReturned stock\nThe returns desk reconciles missing cages before billing.\nReturns desk",
+  },
+);
+
+const hasTextField = (
+  output: { fields: { name: string; kind: string }[] },
+  name: string,
+) => output?.fields.some((f) => f.kind === "text" && f.name === name);
 
 // Searches when it may, then quotes the first line of each document it has.
 const testAgent: AgentModel = {
@@ -135,26 +151,24 @@ const testAgent: AgentModel = {
   },
   worstCost: () => 0,
   complete: async ({ input }) => {
-    const { inputs, history, outputs, tools } = JSON.parse(input);
+    const { inputs, history, outputs, tools, allowedPages } = JSON.parse(input);
     const given = [
       ...Object.values(inputs),
       ...history,
     ] as Partial<Documents>[];
     const documents = given.flatMap((item) => item.documents ?? []);
     const [output] = outputs;
+    const processFields = ["company", "process", "clue"].every((name) =>
+      hasTextField(output, name),
+    );
     const answer = () => {
       const records = documents.map(({ text, ...source }) => {
         const quote = text.split("\n")[0];
         if (
           fixturePages.some((p) => p.url === source.url && p.text === text) &&
-          ["company", "process", "clue"].every((name) =>
-            output.fields.some(
-              (f: { name: string; kind: string }) =>
-                f.kind === "text" && f.name === name,
-            ),
-          )
+          processFields
         ) {
-          const [company, process, clue] = text.split("\n");
+          const [company, process, clue, team] = text.split("\n");
           const cite = (quote: string) => ({
             value: quote,
             evidence: [{ ...source, quote }],
@@ -165,6 +179,7 @@ const testAgent: AgentModel = {
               company: cite(company),
               process: cite(process),
               clue: cite(clue),
+              ...(team && hasTextField(output, "team") && { team: cite(team) }),
             },
           };
         }
@@ -187,6 +202,26 @@ const testAgent: AgentModel = {
         value: output.list ? records : records[0].value,
       };
     };
+    if (
+      processFields &&
+      allowedPages &&
+      tools.some((t: { name: string }) => t.name === "read-page")
+    ) {
+      const tried = new Set(
+        history.map((entry: Partial<Documents>) => entry.request?.url),
+      );
+      const url = allowedPages.find((page: string) => !tried.has(page));
+      const next = documents.length
+        ? answer()
+        : url
+          ? { action: "tool", tool: "read-page", args: { url } }
+          : { action: "unanswered", reason: "No allowed page could be read" };
+      return {
+        text: JSON.stringify(next),
+        costMicros: 0,
+        receipt: "test-data",
+      };
+    }
     const search = "search-companies-house";
     const next =
       !history.length && tools.some((t: { name: string }) => t.name === search)
@@ -210,6 +245,8 @@ const testVerifier: AgentModel = {
       | undefined;
     const proposal = inputs.proposal;
     const names = ["company", "process", "clue"];
+    if (page?.text.split("\n")[3] && hasTextField(outputs[0], "team"))
+      names.push("team");
     const valid =
       page &&
       inputs.documents.documents.length === 1 &&

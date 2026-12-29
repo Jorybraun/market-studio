@@ -771,6 +771,12 @@ export function GraphStudio() {
   };
 
   const runs = workspace.runs.filter((r) => r.graph === root);
+  const mode =
+    viewing && run
+      ? (run.dataMode ?? "unknown")
+      : workspace.testData
+        ? "test"
+        : "live";
   const empty =
     graph === root &&
     !definition.nodes.length &&
@@ -811,7 +817,11 @@ export function GraphStudio() {
                 ? `Layout only: ${change.moved} moved`
                 : `Saved r${saved.revision}`}
         </span>
-        {workspace.testData && <span className="gs-state">Test data</span>}
+        {mode !== "live" && (
+          <span className="gs-state">
+            {mode === "test" ? "Test data" : "Data mode unknown"}
+          </span>
+        )}
         <span className="push" />
         {viewing ? (
           <button onClick={leaveRun}>Back to editing</button>
@@ -1119,7 +1129,6 @@ export function GraphStudio() {
               viewing ? (
                 <Trace
                   run={run}
-                  testData={workspace.testData}
                   revisions={workspace.revisions}
                   prefix={path}
                   node={

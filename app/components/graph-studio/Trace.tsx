@@ -6,8 +6,10 @@ import type { GraphDefinition } from "../../../lib/workflow/contract";
 import { evidence } from "../../../lib/workflow/data";
 import { Status } from "./GraphCanvas";
 import { ResearchList } from "./ResearchList";
+import { CompanySummary } from "./CompanySummary";
 import {
   graphKey,
+  isFixtureSource,
   runsUnder,
   startsWith,
   statusAt,
@@ -52,6 +54,7 @@ const checked = z.object({
   verdict: z.enum(["supported", "contradicted"]),
   passage: z.object({
     excerpt: z.string().regex(/\S/),
+    origin: z.string().optional(),
     url: z.string().nullish(),
     publisher: z.string().nullish(),
     dated: z.string().nullish(),
@@ -254,6 +257,8 @@ function Quotes({
         Verifier passage <q>{excerpt}</q>
         <br />
         <small>
+          {isFixtureSource(parsed.data.passage.origin, link?.hostname) &&
+            "Fixture source · "}
           {link ? (
             <a href={link.href} target="_blank" rel="noreferrer">
               {publisher?.trim() || link.hostname}
@@ -505,7 +510,6 @@ function Data({ value }: { value: unknown }) {
 
 export function Trace({
   run,
-  testData = false,
   revisions,
   prefix,
   node,
@@ -513,7 +517,6 @@ export function Trace({
   onShow,
 }: {
   run: RunSnapshot;
-  testData?: boolean;
   revisions: Revisions;
   prefix: string[];
   node?: string;
@@ -550,6 +553,9 @@ export function Trace({
         />
       ))}
       {run.incomplete && <IncompleteList {...run.incomplete} />}
+      {!prefix.length && !node && root && (
+        <CompanySummary run={run} graph={root} />
+      )}
       {run.reviewedPackets?.map(({ choice, payload }, i) => (
         <section
           className="gs-hold"
@@ -560,7 +566,6 @@ export function Trace({
           {choice === "approved" && (
             <ResearchList
               run={run}
-              testData={testData}
               payload={payload}
               question={packet.safeParse(payload).data?.market.question ?? ""}
             />

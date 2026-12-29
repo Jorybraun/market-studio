@@ -49,6 +49,7 @@ function ClaimDetail({ row }: { row: ResearchRow }) {
             <span>Source link unavailable</span>
           )}
           <small>
+            {claim.fixture && "Fixture source · "}
             {claim.dated
               ? "Source dated " + claim.dated.slice(0, 10)
               : "Source date unknown"}{" "}
@@ -76,15 +77,19 @@ function ClaimDetail({ row }: { row: ResearchRow }) {
 
 export function ResearchList({
   run,
-  testData,
   payload,
   question,
 }: {
   run: RunSnapshot;
-  testData: boolean;
   payload: unknown;
   question: string;
 }) {
+  const dataMode = run.dataMode ?? "unknown";
+  const modeLabel = {
+    test: "Fictional test data",
+    live: "Reviewed research",
+    unknown: "Data mode unknown",
+  }[dataMode];
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
   const [opened, setOpened] = useState(false);
@@ -122,6 +127,9 @@ export function ResearchList({
           ].some((v) => v?.toLowerCase().includes(query))),
     );
   }, [rows, search, filter]);
+  const fixtureEvidence =
+    dataMode !== "test" &&
+    filtered.some((row) => row.claims.some((c) => c.fixture));
   const batch = filtered.slice(page * pageSize, (page + 1) * pageSize);
   const active = batch.find((r) => r.key === selection) ?? batch[0];
   function download() {
@@ -131,7 +139,7 @@ export function ResearchList({
       revision: run.revision,
       question,
       review: "approved",
-      testData,
+      dataMode,
     });
     const url = URL.createObjectURL(
       new Blob([csv], { type: "text/csv;charset=utf-8" }),
@@ -139,7 +147,8 @@ export function ResearchList({
     const link = document.createElement("a");
     link.href = url;
     link.download =
-      (testData ? "fictional-" : "") +
+      { test: "fictional-", live: "", unknown: "unknown-" }[dataMode] +
+      (fixtureEvidence ? "includes-fixtures-" : "") +
       run.graph +
       "-r" +
       run.revision +
@@ -178,7 +187,8 @@ export function ResearchList({
             <div className="gs-research-title">
               <div>
                 <small>
-                  {testData ? "Fictional test data" : "Reviewed research"} · Run{" "}
+                  {modeLabel}
+                  {fixtureEvidence && " · Includes fixture evidence"} · Run{" "}
                   {run.number} · Revision {run.revision}
                 </small>
                 <h2 id={title}>Company evidence</h2>

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { factValues, type FactKind } from "../../../lib/research/facts";
-import { words } from "./model";
+import { isFixtureSource, words, type RunDataMode } from "./model";
 
 type Verdict = "supported" | "contradicted";
 type ResearchClaim = {
@@ -9,6 +9,7 @@ type ResearchClaim = {
   proposition: string;
   quote: string;
   url: string | null;
+  fixture: boolean;
   dated: string | null;
   observedAt: string | null;
 };
@@ -58,6 +59,7 @@ const claim = z.object({
     verdict: z.string(),
     passage: z.object({
       claimId: z.string().optional(),
+      origin: z.string().optional(),
       excerpt: z.string().regex(/\S/),
       url: z.string().nullish(),
       dated: date,
@@ -112,6 +114,7 @@ function checked(
     proposition: [fact.proposal.polarity, ...details].join(" · "),
     quote: excerpt,
     url: source,
+    fixture: isFixtureSource(check.passage.origin, new URL(source).hostname),
     dated,
     observedAt,
   };
@@ -172,6 +175,8 @@ type Context = {
   revision: number;
   question: string;
   review: string;
+  dataMode?: RunDataMode;
+  // Older callers only supplied a positive test-data flag.
   testData?: boolean;
 };
 
@@ -183,6 +188,12 @@ function csvCell(value: string) {
 
 // One plain URL cell per claim, beside its own verdict, passage and dates.
 export function researchCSV(rows: ResearchRow[], context: Context): string {
+  const mode = context.dataMode ?? (context.testData ? "test" : "unknown");
+  const label = {
+    test: "Fictional test data",
+    live: "Workspace",
+    unknown: "Data mode unknown",
+  }[mode];
   const columns = [
     "kind",
     "verdict",
@@ -221,7 +232,9 @@ export function researchCSV(rows: ResearchRow[], context: Context): string {
       String(context.revision),
       context.question,
       context.review,
-      context.testData ? "Fictional test data" : "Workspace",
+      mode !== "test" && row.claims.some((c) => c.fixture)
+        ? label + " · includes fixture evidence"
+        : label,
     ];
     for (const c of row.claims)
       cells.push(

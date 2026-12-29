@@ -52,8 +52,18 @@ export type Hold = {
   choices: string[];
 };
 export type RunState = Exclude<NodeStatus, "planned" | "skipped">;
+export type RunDataMode = "test" | "live" | "unknown";
+// Historical runs may predate the data pin. Never infer it from today's server.
+export function runDataMode(pin?: string): RunDataMode {
+  return pin === "test" || pin === "live" ? pin : "unknown";
+}
+// A document may come from a simulated provider even in a live-mode run.
+export function isFixtureSource(origin?: string, hostname?: string) {
+  return origin === "fixture" || !!hostname?.endsWith(".example");
+}
 export type RunSnapshot = {
   id: string;
+  dataMode?: RunDataMode;
   number: number;
   graph: string;
   revision: number;
@@ -63,6 +73,7 @@ export type RunSnapshot = {
   trace: TraceEvent[];
   holds: Hold[];
   reviewedPackets?: { choice: string; payload: Json }[];
+  observations?: { key: string; value: Json }[];
   incomplete?: {
     held: { name: string; reason: string; accountId: string | null }[];
     coverage: {

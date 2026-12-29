@@ -139,6 +139,7 @@ test("scores one verdict per labelled company and separates omissions from contr
     ],
   });
   expect(report).toMatchObject({
+    dataMode: "unknown",
     review: "needsResearch",
     graph: "plan",
     revision: 2,

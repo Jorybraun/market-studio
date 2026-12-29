@@ -1,4 +1,4 @@
-export const guideVersion = 9;
+export const guideVersion = 10;
 
 // What an agent must know to build a good graph without reading this repository.
 export const guide = `# Market Studio builder guide, version ${guideVersion}
@@ -67,6 +67,12 @@ Market Studio finds companies in a market, researches them with evidence, qualif
 5. Use plan_research_eval for up to 20 unlabelled proposals of one kind. Pass only the cards to a human reviewer without trace access. Include abstentions and report missing context, held companies and sampling limits. Never infer gold labels or promote an agent from these cards.
 6. Prefer evaluate_research_cases with the same run, kind, limit and worksheetId. Supply exactly one independently adjudicated label per card with caseId and expected (supported, contradicted or unknown). Use evaluate_research for independent company labels with accountId such as GB:00000001 only when one proposition represents the account. A supported negative statement still counts as supported. Missing or invalid checks are distinct from verifier abstentions.
 7. Precision compares supported predictions to decisive labels. Case recall covers all human-supported cards on the worksheet, including unchecked ones. Company recall counts every supported company label, including held and absent companies. A zero denominator gives null. Test operational impact separately with records of actual outcomes.
+
+## Investigate a company and its teams
+
+Use plan_company_research after identifying the operating company. Supply an unused graph ID, company and one to eight investigations. Each has a unique output key, a narrow question including the site or team, and one to five approved canonical HTTPS pages on one host. Ask separately about locations, ownership, handoffs, systems, exceptions and contrary evidence. A company website alone cannot prove a legal relationship, staff count or inefficiency.
+
+Inspect each scout agent's allowedPages and prompt. The agent chooses a read, another allowed page or unanswered. A deterministic check binds its proposal to the company and one URL. The pinned tam-investigate revision 2 reads the selected page again for a reader and separate verifier without the scout claim. It needs the saved research kit. Check the whole graph, grants and costs before use. The scout cap excludes the later reader and verifier. Use get_run and retain each output separately. Report unanswered questions and scope mismatches. Never merge operating sites or infer private personal habits.
 
 ## A good graph
 

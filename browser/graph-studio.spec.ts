@@ -66,6 +66,18 @@ test("Eve keeps the graph and review actions visible on small and large screens"
       ratio: 1,
     });
     await expect(page.getByLabel("Step details")).toHaveCount(0);
+    await expect(page.locator(".gs-step")).toHaveCount(7);
+    await expect
+      .poll(
+        async () =>
+          (
+            await page
+              .locator(".gs-step")
+              .filter({ hasText: "Research each company" })
+              .boundingBox()
+          )?.width ?? 0,
+      )
+      .toBeGreaterThan(185);
     await expect(
       page.locator(".react-flow__node", { hasText: "Research each company" }),
     ).toBeInViewport({ ratio: 0.999 });
@@ -89,6 +101,10 @@ test("Eve keeps the graph and review actions visible on small and large screens"
       .evaluate((el) => (el.scrollTop = el.scrollHeight));
     await expect(apply).toBeInViewport({ ratio: 1 });
   }
+  await page.getByRole("button", { name: "Show connections" }).click();
+  await expect(page.locator(".gs-card").first()).toBeVisible();
+  await page.getByRole("button", { name: "Show steps" }).click();
+  await expect(page.locator(".gs-step")).toHaveCount(7);
   await eve.getByRole("button", { name: "Dismiss" }).click();
   await expect(eve.getByRole("textbox")).toHaveValue(/ice cream makers/);
   await expect(page.getByLabel("Step details")).toBeVisible();

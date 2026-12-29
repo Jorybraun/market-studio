@@ -3,6 +3,11 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { planResearch, researchBrief } from "../agents/graph-builder/research";
 import {
+  companyBrief,
+  companyInvestigation,
+  siteReview,
+} from "../agents/graph-builder/site-investigation";
+import {
   evaluateResearch,
   evaluateResearchCases,
   evaluateResearchCasesInput,
@@ -332,6 +337,37 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
       ),
   );
   mcp.registerTool(
+    "plan_company_research",
+    {
+      description:
+        "Draft a company investigation across one to eight site, team or workflow questions. Each branch gets its own page-reading agent with exact URL limits, scope gate and pinned independent review. No reads, saves or grants.",
+      inputSchema: companyBrief,
+      annotations: reads,
+    },
+    async (args) => {
+      const review = await storage.graph(siteReview);
+      if (!review)
+        throw Error(
+          "Install the reviewed tam-investigate revision 2 and its data types first.",
+        );
+      if ((await storage.graphs()).some((g) => g.graph === args.graph))
+        throw Error("Use a new graph ID.");
+      const definition = companyInvestigation(args, review);
+      const library = [{ definition: review, revision: siteReview.revision }];
+      const issues = checkGraph(definition, library, server.catalog);
+      if (issues.length) throw Error(issues.join("\n"));
+      return text({
+        definition,
+        review: siteReview,
+        limits: {
+          questions: args.investigations.length,
+          scoutCentsPerQuestion: 10,
+        },
+        next: "Inspect the exact URLs and the pinned review graph before saving. Preflight and check the total run budget. A matched observation still needs human review.",
+      });
+    },
+  );
+  mcp.registerTool(
     "plan_research_eval",
     {
       description:
@@ -349,7 +385,6 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
           await storage.outcomes(run.id),
           server.dependencies.ingest,
           args,
-          testData(),
         ),
       );
     },
@@ -372,7 +407,6 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
           await storage.outcomes(run.id),
           server.dependencies.ingest,
           args,
-          testData(),
         ),
       );
     },

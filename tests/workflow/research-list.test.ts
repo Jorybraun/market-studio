@@ -187,6 +187,40 @@ test("CSV preserves a row per company, claim associations, exact identifiers and
   expect(exportRows(researchCSV([], context))).toEqual([]);
 });
 
+test("CSV labels the original run mode and marks missing historical pins as unknown", () => {
+  const rows = researchRows(packet);
+  for (const [dataMode, expected] of [
+    ["test", "Fictional test data"],
+    ["live", "Workspace"],
+    ["unknown", "Data mode unknown"],
+    [undefined, "Data mode unknown"],
+  ] as const) {
+    const csv = researchCSV(rows, { ...context, dataMode });
+    const [withExample, withoutEvidence] = exportRows(csv);
+    expect(withoutEvidence["Data mode"]).toBe(expected);
+    expect(withExample["Data mode"]).toBe(
+      dataMode === "test"
+        ? expected
+        : expected + " · includes fixture evidence",
+    );
+  }
+});
+
+test("a recorded fixture source stays marked even on a regular URL in live mode", () => {
+  const copy = structuredClone(packet);
+  Object.assign(copy.companies[0].facts[0].check.passage, {
+    url: "https://dairy.test/terms",
+    origin: "fixture",
+  });
+  copy.companies[0].counterevidence = [];
+  const rows = researchRows(copy);
+  expect(rows[0].claims[0].fixture).toBe(true);
+  const csv = researchCSV(rows, { ...context, dataMode: "live" });
+  expect(exportRows(csv)[0]["Data mode"]).toContain(
+    "includes fixture evidence",
+  );
+});
+
 test("CSV neutralises spreadsheet formulas behind whitespace, control and format characters", () => {
   const [row] = researchRows(packet);
   for (const cell of [

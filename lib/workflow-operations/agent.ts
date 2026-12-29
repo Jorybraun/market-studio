@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { z } from "zod";
 import type { Json } from "../workflow/contract";
 import { baseType, listOf } from "../workflow/data";
@@ -12,7 +13,13 @@ import {
 } from "./function";
 import { citations, Grounding } from "./grounding";
 import { researchModelRefs } from "./models";
-import { installedTools, invalidArgs, toolIds, readWith } from "./tools";
+import {
+  installedTools,
+  invalidArgs,
+  toolIds,
+  readWith,
+  type Tool,
+} from "./tools";
 import { findData, typeSchema } from "./types";
 import { digest, type PortType } from "./values";
 
@@ -89,30 +96,94 @@ const site = z
   .string()
   .regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i, "Use a site such as example.com");
 
+// Match the page connector's seed length and public-host rules. It also
+// checks every address during DNS lookup at connection time.
+const pageURL = z
+  .string()
+  .max(500)
+  .refine((value) => {
+    const url = URL.parse(value);
+    return (
+      !!url &&
+      url.href === value &&
+      url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      !url.port &&
+      !/[?#]/.test(value) &&
+      !/%(?:2f|5c|25|00)/i.test(url.pathname) &&
+      !isIP(url.hostname) &&
+      site.safeParse(url.hostname).success &&
+      url.hostname.length <= 253 &&
+      url.hostname
+        .split(".")
+        .every(
+          (part) =>
+            part.length <= 63 && !part.startsWith("-") && !part.endsWith("-"),
+        ) &&
+      !/(?:^|\.)(?:local|localhost|internal)$/.test(url.hostname)
+    );
+  }, "Use a canonical public HTTPS page without credentials, port, query or fragment");
+const allowedPages = z
+  .array(pageURL)
+  .min(1)
+  .max(5)
+  .refine(
+    (pages) => new Set(pages).size === pages.length,
+    "Duplicate page URL",
+  );
+
+const agentConfig = z.strictObject({
+  prompt: z.string().trim().min(3).max(8000),
+  model: z.string().min(1).max(120).meta({ models: true }),
+  inputs: inputPorts,
+  outputs: outputPorts.refine(
+    (ports) => ports.every((p) => p.name !== "unanswered"),
+    "Every agent already has an unanswered output",
+  ),
+  tools: z.array(z.enum(toolIds)).max(toolIds.length),
+  // Sites the agent may read. Empty allows any public site.
+  sites: z.array(site).max(50).default([]),
+  maxSteps: z.int().min(1).max(20).default(6),
+  spendingLimitCents: z.int().min(1).max(100).default(10),
+});
+const scopedConfig = agentConfig.extend({
+  allowedPages: allowedPages.optional(),
+});
+
+// Check the returned URL before the tool's result is journaled or used as evidence.
+function scopedReader(tool: Tool, pages: string[], sites: string[]): Tool {
+  return {
+    ...tool,
+    async read(args, signal) {
+      const result = await tool.read(args, signal);
+      for (const { url } of result.documents)
+        if (
+          !url ||
+          !pages.includes(url) ||
+          (sites.length && !sites.some((s) => within(new URL(url).hostname, s)))
+        )
+          throw Error("The returned page is outside the allowed scope");
+      return result;
+    },
+  };
+}
+
 export function configurableAgents(dependencies: OperationDependencies) {
   const tools = installedTools(dependencies);
   const find = dependencies.findData;
-  return [
+  // Revision one keeps its original schema digest for saved runs.
+  return ([1, 2] as const).map((revision) =>
     defineOperation(
       {
         id: "agent",
-        title: "Agent",
+        revision,
+        title: revision === 1 ? "Agent" : "Agent with page limits",
         description:
-          "Give a model a task, typed inputs and the tools it may use. It returns your own data, with an exact quote for every value it states. It leaves by unanswered when the evidence is missing or it reaches a limit. Select this card and tell Eve what the agent should do, or write its prompt.",
-        config: z.strictObject({
-          prompt: z.string().trim().min(3).max(8000),
-          model: z.string().min(1).max(120).meta({ models: true }),
-          inputs: inputPorts,
-          outputs: outputPorts.refine(
-            (ports) => ports.every((p) => p.name !== "unanswered"),
-            "Every agent already has an unanswered output",
-          ),
-          tools: z.array(z.enum(toolIds)).max(toolIds.length),
-          // Sites the agent may read. Empty allows any public site.
-          sites: z.array(site).max(50).default([]),
-          maxSteps: z.int().min(1).max(20).default(6),
-          spendingLimitCents: z.int().min(1).max(100).default(10),
-        }),
+          revision === 2
+            ? "Optionally limit page reads to one to five exact public HTTPS addresses. Site limits still apply. Every stated value needs evidence."
+            : "Give a model a task, typed inputs and the tools it may use. It returns your own data, with an exact quote for every value it states. It leaves by unanswered when the evidence is missing or it reaches a limit. Select this card and tell Eve what the agent should do, or write its prompt.",
+        config: revision === 1 ? agentConfig : scopedConfig,
         defaultConfig: {
           prompt: "Say what this agent should find or decide.",
           model:
@@ -179,9 +250,17 @@ export function configurableAgents(dependencies: OperationDependencies) {
             dependencies.agentModels?.get(config.model),
             `agent model "${config.model}"`,
           );
-          const allowed = tools.filter((t) =>
-            config.tools.some((id) => id === t.id),
-          );
+          const pages =
+            revision === 2
+              ? scopedConfig.parse(config).allowedPages
+              : undefined;
+          const allowed = tools
+            .filter((t) => config.tools.some((id) => id === t.id))
+            .map((t) =>
+              pages && t.id === "read-page"
+                ? scopedReader(t, pages, config.sites)
+                : t,
+            );
           const given = Object.fromEntries(
             config.inputs.flatMap(({ name, type }) =>
               inputs[name] === undefined
@@ -204,6 +283,7 @@ export function configurableAgents(dependencies: OperationDependencies) {
               args: z.toJSONSchema(t.args, { unrepresentable: "any" }),
             })),
             sites: config.sites.length ? config.sites : "any public site",
+            ...(pages && { allowedPages: pages }),
           };
           const history: Json[] = [];
           const limit = config.spendingLimitCents * 10_000;
@@ -268,12 +348,26 @@ export function configurableAgents(dependencies: OperationDependencies) {
               if (!tool || !args) problem("That tool is not allowed");
               else if (!args.success) problem(invalidArgs(args.error));
               else if (
+                pages &&
+                tool.id === "read-page" &&
+                (!pages.includes(next.args.url) ||
+                  !pages.includes(args.data.url))
+              )
+                problem("That page is not allowed");
+              else if (
                 tool.site &&
                 config.sites.length &&
                 !config.sites.some((s) => within(tool.site!(args.data), s))
-              )
-                problem("That site is not allowed");
-              else {
+              ) {
+                // The request was on the page list but outside the allowed sites.
+                // Keep it in history so a bounded scout can skip to its next URL.
+                if (pages && tool.id === "read-page")
+                  history.push({
+                    problem: "That site is not allowed",
+                    request: args.data,
+                  });
+                else problem("That site is not allowed");
+              } else {
                 const result = toJson(
                   await readWith(context, "tool:" + step, tool, args.data),
                 );
@@ -310,7 +404,7 @@ export function configurableAgents(dependencies: OperationDependencies) {
       },
       find,
     ),
-  ];
+  );
 }
 
 const within = (host: string, allowed: string) =>
