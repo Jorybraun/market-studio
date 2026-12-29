@@ -1,0 +1,365 @@
+{
+  "schemaVersion": 1,
+  "id": "tam-investigate",
+  "name": "Inspect one company · source, reader and verifier",
+  "inputs": {
+    "item": {
+      "type": "data:tam-target@1",
+      "required": true
+    }
+  },
+  "outputs": {
+    "result": {
+      "type": "data:tam-observation@2",
+      "required": true
+    }
+  },
+  "nodes": [
+    {
+      "id": "page",
+      "title": "Read the selected public page",
+      "brief": "Use a reviewed public HTTPS page for this company. Query strings are unsupported. Leave inaccessible evidence unknown.",
+      "kind": "operation",
+      "operation": "tool",
+      "revision": 1,
+      "config": {
+        "tool": "read-page",
+        "inputs": [
+          {
+            "name": "target",
+            "type": "data:tam-target@1",
+            "required": true
+          }
+        ],
+        "settings": [
+          {
+            "name": "url",
+            "value": "{target.page}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "reader",
+      "title": "Find the operating step",
+      "brief": "",
+      "kind": "operation",
+      "operation": "agent",
+      "revision": 1,
+      "config": {
+        "prompt": "Study only the named company's page against the supplied workflow question. The question is a hypothesis, never evidence. Extract a concrete service promise or operating step, one observed clue and any stated mitigation. Use the business team only when the source names the responsible function, never people or personal details. Only use the event date if explicitly tied to this change. Include the shortest exact quotes binding each field to the page. Never infer errors, costs, headcount, buying intent or internal working practices. If the page is unrelated, lacks company attribution or has no relevant step, return unanswered. Distinguish the current process from historical problems. Give the exact supplied trading name in company and cite a page passage naming it. Return unanswered when the page does not name the company, or the request URL and document URL differ.",
+        "model": "google/gemini-3.8-flash",
+        "inputs": [
+          {
+            "name": "target",
+            "type": "data:tam-target@1",
+            "required": true
+          },
+          {
+            "name": "documents",
+            "type": "documents",
+            "required": true
+          }
+        ],
+        "outputs": [
+          {
+            "name": "evidence",
+            "type": "data:tam-observation@1"
+          }
+        ],
+        "tools": [],
+        "sites": [],
+        "maxSteps": 2,
+        "spendingLimitCents": 15
+      }
+    },
+    {
+      "id": "verifier",
+      "title": "Challenge each claim independently",
+      "brief": "",
+      "kind": "operation",
+      "operation": "agent",
+      "revision": 1,
+      "config": {
+        "prompt": "Audit each proposed field against the original page. Confirm the same company, site, event and effective date. The target question and reader output are not sources. Discard claims that are unsupported or join evidence across entities. Look for contrary evidence including existing automation, a past fix or coverage exclusions. Keep only supported observations, citing the source document. A cut-off, job opening or portal cannot establish inefficiency. For a next question ask what would disprove this risk, citing the operational trigger as the basis. If the source is ambiguous or contains no relevant supported fact, return unanswered. No personal details. Give the exact supplied trading name in company and cite a page passage naming it. Return unanswered when the page does not name the company, or the request URL and document URL differ.",
+        "model": "openai/gpt-6.1-terra",
+        "inputs": [
+          {
+            "name": "target",
+            "type": "data:tam-target@1",
+            "required": true
+          },
+          {
+            "name": "documents",
+            "type": "documents",
+            "required": true
+          },
+          {
+            "name": "proposal",
+            "type": "data:tam-observation@1",
+            "required": true
+          }
+        ],
+        "outputs": [
+          {
+            "name": "evidence",
+            "type": "data:tam-observation@1"
+          }
+        ],
+        "tools": [],
+        "sites": [],
+        "maxSteps": 2,
+        "spendingLimitCents": 15
+      }
+    },
+    {
+      "id": "missing",
+      "title": "Keep an unavailable source visible",
+      "brief": "",
+      "kind": "operation",
+      "operation": "function",
+      "revision": 1,
+      "config": {
+        "inputs": [
+          {
+            "name": "page",
+            "type": "documents",
+            "required": true
+          }
+        ],
+        "outputs": [
+          {
+            "name": "result",
+            "type": "data:tam-observation@2"
+          }
+        ],
+        "code": "return {output:\"result\",value:{outcome:\"missing\",question:\"Source unavailable. Check the URL or choose an authorised alternative.\"}};"
+      }
+    },
+    {
+      "id": "abstain",
+      "title": "Keep an unsupported claim out of the list",
+      "brief": "",
+      "kind": "operation",
+      "operation": "function",
+      "revision": 1,
+      "config": {
+        "inputs": [
+          {
+            "name": "gap",
+            "type": "unanswered",
+            "required": true
+          }
+        ],
+        "outputs": [
+          {
+            "name": "result",
+            "type": "data:tam-observation@2"
+          }
+        ],
+        "code": "return {output:\"result\",value:{outcome:\"unverified\",question:\"No verified claim. Recheck scope, attribution and available evidence.\"}};"
+      }
+    },
+    {
+      "id": "scope",
+      "title": "Check the site, trading name and cited text",
+      "operation": "function",
+      "revision": 1,
+      "kind": "operation",
+      "config": {
+        "inputs": [
+          {
+            "name": "target",
+            "type": "data:tam-target@1",
+            "required": true
+          },
+          {
+            "name": "documents",
+            "type": "documents",
+            "required": true
+          },
+          {
+            "name": "record",
+            "type": "data:tam-observation@1",
+            "required": true
+          }
+        ],
+        "outputs": [
+          {
+            "name": "result",
+            "type": "data:tam-observation@2"
+          }
+        ],
+        "code": "const {target,documents,record:r}=input;\nconst norm=s=>String(s||\"\").replace(/\\s+/g,\" \").trim().toLowerCase();\nconst fail=reason=>({output:\"result\",value:{outcome:\"scopeMismatch\",question:reason}});\nconst page=documents.documents[0];\nif(documents.problem||documents.documents.length!==1||!page?.url||page.url!==target.page.value||!/^https:\\/\\/[A-Za-z0-9.-]+(?:\\/[^\\s?#]*)?$/i.test(page.url))return fail(\"Verify the site. A missing, redirected or ambiguous page cannot support this claim.\");\nif(!Number.isFinite(Date.parse(page.observedAt))||!norm(target.question.value))return fail(\"Confirm the observation time and research question.\");\nconst name=norm(target.company.value);\nif(!name||name!==norm(r.company.value))return fail(\"The proposed company does not match the reviewed target.\");\nconst valid=e=>e.source===page.source&&e.url===page.url&&e.observedAt===page.observedAt&&norm(e.quote)&&page.text.includes(e.quote);\nfor(const [key,field] of Object.entries(r)){\n  if(field.value===null && ![\"company\",\"process\",\"clue\"].includes(key))continue;\n  if(!norm(field.value)||!field.evidence.length||!field.evidence.every(valid))return fail(\"The original source does not support the \"+key+\" field.\");\n}\nconst words=s=>\" \"+norm(s).replace(/[^a-z0-9]+/g,\" \").trim()+\" \";\nif(words(name).trim().length<3||!r.company.evidence.some(e=>words(e.quote).includes(words(name))))return fail(\"Confirm company attribution in the original passage.\");\nif(r.eventDate.value&&!(Date.parse(r.eventDate.value)<=Date.parse(page.observedAt)))return fail(\"Confirm the date of the event.\");\nreturn {output:\"result\",value:{...r,scopeQuestion:target.question.value,scopeUrl:page.url,outcome:\"matched\"}};"
+      },
+      "brief": "Requires a single page, exact source and timestamp, literal citations, and the same trading name. A reviewer must still check ownership, context and business relevance."
+    }
+  ],
+  "edges": [
+    {
+      "id": "link-1",
+      "from": {
+        "node": "input",
+        "port": "item"
+      },
+      "to": {
+        "node": "page",
+        "port": "target"
+      }
+    },
+    {
+      "id": "link-2",
+      "from": {
+        "node": "input",
+        "port": "item"
+      },
+      "to": {
+        "node": "reader",
+        "port": "target"
+      }
+    },
+    {
+      "id": "link-3",
+      "from": {
+        "node": "input",
+        "port": "item"
+      },
+      "to": {
+        "node": "verifier",
+        "port": "target"
+      }
+    },
+    {
+      "id": "link-4",
+      "from": {
+        "node": "page",
+        "port": "found"
+      },
+      "to": {
+        "node": "reader",
+        "port": "documents"
+      }
+    },
+    {
+      "id": "link-5",
+      "from": {
+        "node": "page",
+        "port": "found"
+      },
+      "to": {
+        "node": "verifier",
+        "port": "documents"
+      }
+    },
+    {
+      "id": "link-6",
+      "from": {
+        "node": "page",
+        "port": "nothing"
+      },
+      "to": {
+        "node": "missing",
+        "port": "page"
+      }
+    },
+    {
+      "id": "link-7",
+      "from": {
+        "node": "reader",
+        "port": "evidence"
+      },
+      "to": {
+        "node": "verifier",
+        "port": "proposal"
+      }
+    },
+    {
+      "id": "link-8",
+      "from": {
+        "node": "reader",
+        "port": "unanswered"
+      },
+      "to": {
+        "node": "abstain",
+        "port": "gap"
+      }
+    },
+    {
+      "id": "link-9",
+      "from": {
+        "node": "verifier",
+        "port": "unanswered"
+      },
+      "to": {
+        "node": "abstain",
+        "port": "gap"
+      }
+    },
+    {
+      "id": "link-10",
+      "from": {
+        "node": "verifier",
+        "port": "evidence"
+      },
+      "to": {
+        "node": "scope",
+        "port": "record"
+      }
+    },
+    {
+      "id": "link-11",
+      "from": {
+        "node": "abstain",
+        "port": "result"
+      },
+      "to": {
+        "node": "output",
+        "port": "result"
+      }
+    },
+    {
+      "id": "link-12",
+      "from": {
+        "node": "missing",
+        "port": "result"
+      },
+      "to": {
+        "node": "output",
+        "port": "result"
+      }
+    },
+    {
+      "id": "scope-page",
+      "from": {
+        "node": "page",
+        "port": "found"
+      },
+      "to": {
+        "node": "scope",
+        "port": "documents"
+      }
+    },
+    {
+      "id": "scope-target",
+      "from": {
+        "node": "input",
+        "port": "item"
+      },
+      "to": {
+        "node": "scope",
+        "port": "target"
+      }
+    },
+    {
+      "id": "scope-result",
+      "from": {
+        "node": "scope",
+        "port": "result"
+      },
+      "to": {
+        "node": "output",
+        "port": "result"
+      }
+    }
+  ]
+}

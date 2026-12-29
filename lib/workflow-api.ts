@@ -21,6 +21,7 @@ import {
   portTypes,
 } from "./workflow-operations";
 import { testData, workflowServer } from "./workflow-server";
+import { verifiedCompanyOutputs } from "./workflow/company-review";
 import {
   digest,
   graphKey,
@@ -111,6 +112,8 @@ async function snapshot(
     run.status === "complete" && run.outputs?.incomplete
       ? portTypes.cohort.safeParse(run.outputs.incomplete).data
       : undefined;
+  const outcomes = await storage.outcomes(run.id);
+  const verified = await verifiedCompanyOutputs(storage, run, outcomes);
   return {
     id: run.id,
     dataMode: runDataMode(run.manifest?.dependencies?.data),
@@ -124,6 +127,14 @@ async function snapshot(
     ...(incomplete &&
       !incomplete.members.length && {
         incomplete: {
+          excluded: incomplete.excluded.map(
+            ({ accountId, name, rule, reason }) => ({
+              accountId,
+              name,
+              rule,
+              reason,
+            }),
+          ),
           held: incomplete.held.map(({ accountId, name, reason }) => ({
             accountId,
             name,
@@ -140,7 +151,7 @@ async function snapshot(
         "outcome" in value &&
         "scopeQuestion" in value &&
         isRecords(value)
-          ? [{ key, value }]
+          ? [{ key, value, verified: verified.has(key) }]
           : [],
       ),
       reviewedPackets: holds.flatMap(({ kind, decision, payload }) =>
@@ -153,9 +164,7 @@ async function snapshot(
       ),
     }),
     // Only a person's own data. Built-in values have their own views.
-    data: (await storage.outcomes(run.id)).filter(({ value }) =>
-      isRecords(value),
-    ),
+    data: outcomes.filter(({ value }) => isRecords(value)),
     holds: holds
       .filter((h) => !h.decision)
       .map(({ id, path, attempt, reason, choices, payload }) => ({

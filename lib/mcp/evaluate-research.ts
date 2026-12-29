@@ -68,6 +68,31 @@ export const evaluateResearchCasesInput = planResearchEvalInput.extend({
 type Result = Pick<Run, "id" | "graph" | "revision" | "status" | "outputs"> &
   Partial<Pick<Run, "manifest">>;
 
+// A deployment pin describes the run. Each scored record must also agree
+// about where its evidence came from. Unattributed results cannot prove live quality.
+function evaluationMode(run: Result, origins: readonly string[]) {
+  const pin = runDataMode(run.manifest?.dependencies?.data);
+  const modes = new Set(origins);
+  if (modes.size > 1)
+    throw Error(
+      "Mixed evidence origins. Evaluate each source mode separately.",
+    );
+  if (pin === "test" || modes.has("fixture")) return "test";
+  return pin === "live" && modes.has("live") ? "live" : "unknown";
+}
+
+const sourceRef = z.object({
+  origin: z.string().optional(),
+  url: z.string().nullish(),
+});
+
+function evidenceOrigin(value: unknown) {
+  const source = sourceRef.safeParse(value).data;
+  const hostname = source?.url && URL.parse(source.url)?.hostname;
+  if (isFixtureSource(source?.origin, hostname || undefined)) return "fixture";
+  return source?.origin === "live" ? "live" : "unknown";
+}
+
 function reviewedPacket(run: Result, holds: readonly Hold[]) {
   if (run.status !== "complete") throw Error("Research run must be complete");
   // A graph can rename its output ports. Match the actual review payload.
@@ -437,6 +462,10 @@ export async function evaluateResearchCases(
   );
   if (worksheetId !== worksheet.worksheetId)
     throw Error("Review worksheet changed. Prepare a fresh worksheet.");
+  const dataMode = evaluationMode(
+    run,
+    worksheet.cards.map((card) => card.document.origin),
+  );
   const gold = new Map(labels.map((l) => [l.caseId, l.expected]));
   if (
     gold.size !== labels.length ||
@@ -464,7 +493,7 @@ export async function evaluateResearchCases(
   });
   return {
     run: run.id,
-    dataMode: worksheet.dataMode,
+    dataMode,
     graph: run.graph,
     revision: run.revision,
     kind: worksheet.kind,
@@ -498,6 +527,19 @@ export function evaluateResearch(
   if (args.run !== run.id) throw Error("Mismatched research run");
   const { packet, review } = reviewedPacket(run, holds);
   const { visible, held } = indexPacket(packet, args.kind);
+  const origins = packet.companies.flatMap((company) =>
+    [...company.facts, ...company.counterevidence]
+      .filter((claim) => claim.kind === args.kind)
+      .flatMap(({ check, fact }) => {
+        const passage = z.object({ passage: z.unknown() }).safeParse(check)
+          .data?.passage;
+        const proposal = z.object({ evidence: z.unknown() }).safeParse(fact)
+          .data?.evidence;
+        const refs = [passage, proposal].filter((ref) => ref != null);
+        return refs.length ? refs.map(evidenceOrigin) : ["unknown"];
+      }),
+  );
+  const dataMode = evaluationMode(run, origins);
 
   const counts = {
     supported: 0,
@@ -550,7 +592,7 @@ export function evaluateResearch(
   });
   return {
     run: run.id,
-    dataMode: runDataMode(run.manifest?.dependencies?.data),
+    dataMode,
     graph: run.graph,
     revision: run.revision,
     packet: packet.id,

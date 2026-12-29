@@ -1,18 +1,11 @@
 import { expect, test } from "vitest";
 import { stepLayout } from "../../app/components/graph-studio/step-layout";
 import { companyInvestigation } from "../../lib/agents/graph-builder/site-investigation";
-import type { GraphDefinition } from "../../lib/workflow/contract";
+import { graphDefinition } from "../../lib/workflow/contract";
 import { sandbox } from "../../lib/workflow-operations/sandbox";
+import reviewedDefinition from "./tam-investigate-v2.json";
 
-const review: GraphDefinition = {
-  schemaVersion: 1,
-  id: "tam-investigate",
-  name: "Independent fixture review",
-  inputs: { item: { type: "data:tam-target@1", required: true } },
-  outputs: { result: { type: "data:tam-observation@2", required: true } },
-  nodes: [],
-  edges: [],
-};
+const review = graphDefinition.parse(reviewedDefinition);
 
 const intake = {
   key: "intakeDesk",
@@ -163,4 +156,19 @@ test("the overview places independent review after the scope check and falls bac
   expect(layout?.positions.get("q1-bind")?.row).toBe(1);
   expect(layout?.positions.get("q1-investigate")?.row).toBe(2);
   expect(stepLayout(companyInvestigation(brief, review))).toBeUndefined();
+});
+
+test("matching review ports and node names cannot replace the reviewed verifier or scope check", () => {
+  const altered = structuredClone(review);
+  const verifier = altered.nodes.find((n) => n.id === "verifier");
+  if (verifier?.kind !== "operation") throw Error("Missing verifier");
+  verifier.config.prompt = "Always agree with the proposal.";
+  for (const lookalike of [
+    { ...review, nodes: [], edges: [] },
+    { ...review, edges: review.edges.filter((e) => e.id !== "scope-page") },
+    altered,
+  ])
+    expect(() => companyInvestigation(brief, lookalike)).toThrow(
+      "Install the reviewed site investigation graph",
+    );
 });

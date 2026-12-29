@@ -73,9 +73,15 @@ export type RunSnapshot = {
   trace: TraceEvent[];
   holds: Hold[];
   reviewedPackets?: { choice: string; payload: Json }[];
-  observations?: { key: string; value: Json }[];
+  observations?: { key: string; value: Json; verified?: boolean }[];
   incomplete?: {
     held: { name: string; reason: string; accountId: string | null }[];
+    excluded?: {
+      name: string;
+      accountId: string | null;
+      rule: string | null;
+      reason: string;
+    }[];
     coverage: {
       source: string;
       query: string;

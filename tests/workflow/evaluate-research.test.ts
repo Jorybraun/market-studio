@@ -187,6 +187,37 @@ test("other claim kinds and unavailable sources stay unknown with null scores fo
   });
 });
 
+test("a run pin cannot promote a fixture citation or combine it with live claims", () => {
+  const manifest = {
+    graphs: {},
+    operations: {},
+    dependencies: { data: "live" },
+  };
+  const local = company(1, "supported");
+  local.claims[0].check = {
+    verdict: "supported",
+    passage: { origin: "live", url: "https://company.example/about" },
+  };
+  const live = company(2, "contradicted");
+  live.claims[0].check = {
+    verdict: "contradicted",
+    passage: { origin: "live", url: "https://company.invalid/operations" },
+  };
+  function evaluate(...companies: Company[]) {
+    const { run, hold } = result(...companies);
+    return evaluateResearch({ ...run, manifest }, [hold], args);
+  }
+  expect(evaluate(local).dataMode).toBe("test");
+  expect(evaluate(live).dataMode).toBe("live");
+  expect(evaluate(company(1, "supported")).dataMode).toBe("unknown");
+  expect(() => evaluate(local, live)).toThrow("Mixed evidence origins");
+  expect(() => evaluate(company(1, "supported"), live)).toThrow(
+    "Mixed evidence origins",
+  );
+  live.claims[0].fact = { evidence: { origin: "fixture" } };
+  expect(() => evaluate(live)).toThrow("Mixed evidence origins");
+});
+
 test("rejects overrides, duplicate labels and invalid inputs", () => {
   const { run, hold } = result(company(1, "supported"));
   for (const change of [

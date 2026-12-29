@@ -369,22 +369,41 @@ function Coverage({ held, coverage }: ListSummary) {
   );
 }
 
-function IncompleteList({ held, coverage }: ListSummary) {
+function IncompleteList({ held, excluded = [], coverage }: ListSummary) {
   const noMatches =
     !held.length &&
+    !excluded.length &&
     coverage.length > 0 &&
-    coverage.every((row) => row.status === "complete");
+    coverage.every((row) => row.status === "complete" && row.returned === 0);
   return (
     <section className="gs-hold" aria-label="Incomplete company list">
       <h4>
         {noMatches
           ? "No matches in the sources checked"
-          : "No companies reached packet review"}
+          : excluded.length && !held.length
+            ? "No companies met the criteria"
+            : "No companies reached packet review"}
       </h4>
       <p>
         This run covers only the selected searches and cannot estimate market
         size.
       </p>
+      {excluded.length > 0 && (
+        <>
+          <h4>Excluded companies · {excluded.length}</h4>
+          <ul className="gs-items" aria-label="Excluded companies">
+            {excluded.map(({ accountId, name, reason, rule }, i) => (
+              <li key={i}>
+                <p>
+                  {name || "Unnamed company"}
+                  {accountId && " · " + accountId}
+                  {rule && " · " + rule} · {reason}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <Coverage held={held} coverage={coverage} />
       {held.length > 0 && (
         <p>

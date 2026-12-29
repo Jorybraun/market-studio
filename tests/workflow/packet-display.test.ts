@@ -306,6 +306,26 @@ test("an incomplete list separates held companies and source gaps from a complet
   expect(empty).toContain("SIC codes");
   expect(empty).not.toContain("Check access");
 
+  const returned = [{ ...search, total: 1, returned: 1 }];
+  const excluded = show({
+    held: [],
+    excluded: [
+      {
+        accountId: "GB:00000021",
+        name: "Fictional Dairy",
+        rule: "Service area",
+        reason: "Outside selected region",
+      },
+    ],
+    coverage: returned,
+  });
+  expect(excluded).toContain("No companies met the criteria");
+  expect(excluded).toContain("1 of 1 returned");
+  expect(excluded).toContain("Fictional Dairy · GB:00000021");
+  expect(excluded).toContain("Service area · Outside selected region");
+  expect(excluded).not.toContain("No matches");
+  expect(show({ held: [], coverage: returned })).not.toContain("No matches");
+
   const unknown = show({ held: [], coverage: [] });
   expect(unknown).toContain("No source coverage recorded");
   expect(unknown).not.toContain("No matches");

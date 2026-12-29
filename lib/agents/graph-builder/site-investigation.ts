@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { graphDefinition, id, type GraphDefinition } from "../../workflow";
+import { isSiteReview, siteReview } from "../../workflow/company-review";
 import { researchModelRefs } from "../../workflow-operations/models";
 
 export const siteBrief = z.strictObject({
@@ -15,7 +16,7 @@ export const siteBrief = z.strictObject({
     ),
 });
 
-export const siteReview = { graph: "tam-investigate", revision: 2 };
+export { siteReview };
 export const companyBrief = z.strictObject({
   graph: siteBrief.shape.graph,
   company: siteBrief.shape.company,
@@ -93,10 +94,7 @@ export function siteInvestigation(
   review: GraphDefinition,
 ) {
   const { graph, company, question, pages } = siteBrief.parse(brief);
-  if (
-    review.inputs.item?.type !== target ||
-    review.outputs.result?.type !== report
-  )
+  if (!isSiteReview(review))
     throw Error(
       "Install the reviewed site investigation graph and its data types first.",
     );

@@ -20,9 +20,8 @@ export function companySummary(run: RunSnapshot, graph: GraphDefinition) {
   if (run.state !== "complete" || graph.id !== run.graph) return [];
   return Object.entries(graph.outputs).flatMap(([key, port]) => {
     if (port.type !== "data:tam-observation@2") return [];
-    const fields = record.safeParse(
-      run.observations?.find((r) => r.key === key)?.value,
-    ).data;
+    const observation = run.observations?.find((r) => r.key === key);
+    const fields = record.safeParse(observation?.value).data;
     const raw = fields?.scopeUrl?.value;
     const page = raw && URL.canParse(raw) ? new URL(raw) : null;
     const valid =
@@ -51,7 +50,12 @@ export function companySummary(run: RunSnapshot, graph: GraphDefinition) {
       process = cited("process"),
       clue = cited("clue");
     const match =
-      fields?.outcome?.value === "matched" && page && company && process && clue
+      observation?.verified === true &&
+      fields?.outcome?.value === "matched" &&
+      page &&
+      company &&
+      process &&
+      clue
         ? {
             company,
             process,
@@ -67,9 +71,11 @@ export function companySummary(run: RunSnapshot, graph: GraphDefinition) {
         question: fields?.scopeQuestion?.value,
         match,
         reason:
-          fields?.outcome?.value === "scopeMismatch"
-            ? "Check company and site attribution."
-            : "No verified passage. Review source coverage.",
+          fields?.outcome?.value === "matched"
+            ? "Unverified. The run does not establish an independent review of this passage."
+            : fields?.outcome?.value === "scopeMismatch"
+              ? "Check company and site attribution."
+              : "No verified passage. Review source coverage.",
       },
     ];
   });
