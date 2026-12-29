@@ -1,4 +1,5 @@
 import { marketPreset, initialPlan } from "./plans";
+import type { Collected } from "../../lib/ingest/collect";
 import type { Ingest } from "../../lib/ingest/store";
 
 export const hiring = {
@@ -13,6 +14,7 @@ export const hiring = {
 export function savePosting(
   ingest: Ingest,
   titles = ["Forward Deployed Engineer"],
+  posting = hiring,
 ) {
   const config = initialPlan();
   config.name = "Watched roles (fixture)";
@@ -21,7 +23,7 @@ export function savePosting(
     {
       id: "jobs",
       kind: "website",
-      seeds: [hiring.url],
+      seeds: [posting.url],
       depth: 0,
       pages: 1,
       path: "/",
@@ -35,32 +37,32 @@ export function savePosting(
   const jobs = titles.map((title) => ({
     "@type": "JobPosting",
     title,
-    hiringOrganization: { name: hiring.name },
-    datePosted: hiring.date,
-    description: hiring.quote,
+    hiringOrganization: { name: posting.name },
+    datePosted: posting.date,
+    description: posting.quote,
   }));
+  const page: Collected & { fixture: true } = {
+    fixture: true,
+    kind: "page",
+    url: posting.url,
+    title: "Careers",
+    publisher: "Example",
+    dated: null,
+    dateBasis: null,
+    text: posting.quote,
+    raw: Buffer.from(
+      '<script type="application/ld+json">' +
+        JSON.stringify(jobs) +
+        "</script>",
+    ),
+    receipt: { contentType: "text/html" },
+    companies: [],
+  };
   ingest.commit(run, 1, "jobs", {
     label: "Fixture",
     detail: {},
     state: { ...ingest.branches(run)[0].state, status: "complete" },
-    documents: [
-      {
-        kind: "page",
-        url: hiring.url,
-        title: "Careers",
-        publisher: "Example",
-        dated: null,
-        dateBasis: null,
-        text: hiring.quote,
-        raw: Buffer.from(
-          '<script type="application/ld+json">' +
-            JSON.stringify(jobs) +
-            "</script>",
-        ),
-        receipt: { contentType: "text/html" },
-        companies: [],
-      },
-    ],
+    documents: [page],
   });
   ingest.settle(run, 1);
   return run;

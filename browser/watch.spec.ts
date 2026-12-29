@@ -2,7 +2,10 @@ import { test, expect } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Store } from "../lib/store";
-import { Ingest } from "../lib/ingest/store";
+import {
+  preventAcquisition,
+  savedHistory,
+} from "../tests/ingest/browser-history";
 import { hiring, savePosting } from "../tests/ingest/watch-fixture";
 
 test("watch continues with the inspector closed; retries and review survive reload", async ({
@@ -85,17 +88,10 @@ test("a retired sandbox URL cannot open the live watch", async ({ page }) => {
 test("a scheduled hiring signal opens its original fixture receipt without starting a new run", async ({
   page,
 }, info) => {
-  test.skip(
-    !/^http:\/\/127\.0\.0\.1:\d+$/.test(
-      process.env.STUDIO_FIXTURE_ORIGIN ?? "",
-    ),
-    "Fixture workspace only",
-  );
+  const attempts = await preventAcquisition(page);
   const dir = info.config.webServer!.env!.STUDIO_DIRECTORY;
   const file = join(dir, "company-events.jsonl");
-  const store = new Store(join(dir, "workspace.sqlite3"));
-  const run = savePosting(new Ingest(store));
-  store.db.close();
+  const run = savedHistory(info, (ingest) => savePosting(ingest));
   const missing = JSON.stringify({
     ...hiring,
     number: "00123457",
@@ -149,6 +145,7 @@ test("a scheduled hiring signal opens its original fixture receipt without start
     inspector.getByText(/Could not identify the original posting/),
   ).toBeVisible();
   await expect(approach).toHaveCount(0);
+  expect(attempts).toEqual([]);
   const audit = new Store(join(dir, "workspace.sqlite3"));
   try {
     expect(audit.one("select max(id) id from ingest_runs")).toEqual({

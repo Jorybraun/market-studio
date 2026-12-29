@@ -2,9 +2,19 @@ import { initialPlan } from "../tests/ingest/plans";
 import { expect, test, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { createServer } from "node:http";
-import { open } from "../lib/ingest/collect";
-import { newSource, type IngestRun, type Plan } from "../lib/ingest/plan";
+import {
+  savedHistory,
+  preventAcquisition,
+} from "../tests/ingest/browser-history";
+import type { Ingest } from "../lib/ingest/store";
+import { companyNumbers } from "../lib/ingest/extract";
+import { open, type Collected } from "../lib/ingest/collect";
+import {
+  newSource,
+  requestLimit,
+  type IngestRun,
+  type Plan,
+} from "../lib/ingest/plan";
 
 test.use({ screenshot: "off" });
 
@@ -264,20 +274,106 @@ test("coverage_truth · incomplete history keeps gaps and paid sources disabled"
   expect(writes).toEqual([]);
 });
 
-// Run with STUDIO_FIXTURE_ORIGIN=http://127.0.0.1:4197 npm run browser -- browser/ingest.spec.ts
-// The Next worker and this test must share the loopback fixture setting.
+// Record explicit offline inputs using the same request ceilings, retry
+// epochs, document storage and journal as the read-only inspector.
+type SavedPage = {
+  url: string;
+  title: string;
+  text: string;
+  published_at?: string;
+};
+
+function recordSearch(
+  ingest: Ingest,
+  run: number,
+  id: string,
+  pages: SavedPage[] | "rate-limit",
+) {
+  const { version, epoch } = ingest.run(run);
+  const plan = ingest.version(version);
+  const source = plan.sources.find((s) => s.id === id);
+  if (source?.kind !== "search" || source.account)
+    throw Error("Expected a keyless search");
+  const query = source.queries[0];
+  const state = ingest.branches(run).find((b) => b.source === id)!.state;
+  const limit = requestLimit(plan, source);
+  const saved: (Collected & { fixture: true })[] = [];
+  ingest.reserve(run, id, limit);
+  if (state.retrySearch?.length) {
+    expect(state.retrySearch.shift()).toMatchObject({ query });
+  } else {
+    state.cursor = 1;
+  }
+  if (pages === "rate-limit") {
+    const reason = "search failed (context.dev returned HTTP 429)";
+    state.status = "failed";
+    state.missedSearch = [{ query, reason }];
+    state.skipped[reason] = 1;
+    state.issue = reason;
+  } else {
+    state.status = "complete";
+    state.sector = 1;
+    state.fetched = pages.length;
+    state.seen = state.done = pages.map((d) => d.url);
+    for (const { url, title, text, published_at } of pages) {
+      ingest.reserve(run, id, limit);
+      const publisher = new URL(url).hostname.replace(/^www\./, "");
+      const common = {
+        fixture: true as const,
+        url,
+        title,
+        publisher,
+        dated: published_at ? new Date(published_at).toISOString() : null,
+        dateBasis: published_at ? "Published date from search" : null,
+        receipt: { tool: "context.dev", query },
+      };
+      saved.push(
+        {
+          ...common,
+          kind: "result",
+          text: title,
+          raw: Buffer.from(title),
+          companies: [],
+        },
+        {
+          ...common,
+          kind: "page",
+          text,
+          raw: Buffer.from(text),
+          companies: companyNumbers(text).map((c) => ({
+            ...c,
+            name: publisher,
+            basis: "number on page",
+            status: "",
+            sic: "",
+            region: "",
+          })),
+        },
+      );
+    }
+  }
+  if (
+    !ingest.commit(run, epoch, id, {
+      state,
+      label: "Saved search (fixture)",
+      detail: { query },
+      documents: saved,
+    })
+  )
+    throw Error("Could not save offline history");
+}
+
+async function savePlan(page: Page) {
+  await button(page, "Save plan").click();
+  await expect(page.getByLabel("Allow search1 once")).toBeEnabled();
+  await expect(page).toHaveURL(/\?plan=\d+$/);
+  return Number(new URL(page.url()).searchParams.get("plan"));
+}
+
 test("research_unknowns_and_source_failures_are_visible · research_keyboard_and_phone_journey", async ({
   page,
-}) => {
-  const origin = process.env.STUDIO_FIXTURE_ORIGIN;
-  test.skip(
-    !origin,
-    "Set STUDIO_FIXTURE_ORIGIN to a free loopback port for the acquisition worker",
-  );
-  if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))
-    throw Error("Loopback fixture required");
-  const calls: string[] = [];
-  let failing = true;
+}, info) => {
+  const calls = await preventAcquisition(page);
   const documents = [
     {
       url: "https://www.juniper.example/process",
@@ -306,62 +402,59 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
       text: "Our office opened in Leeds in 2015.",
     },
   ];
-  const server = createServer(async (req, res) => {
-    let body = "";
-    for await (const chunk of req) body += chunk;
-    const input = JSON.parse(body || "{}");
-    calls.push(input.query ?? input.url ?? req.url);
-    res.setHeader("Content-Type", "application/json");
-    if (req.url === "/v1/search") {
-      if (input.query === "UK jobs" && failing) {
-        res.statusCode = 429;
-      }
-      return res.end(
-        JSON.stringify({ results: input.query === "UK jobs" ? [] : documents }),
-      );
-    }
-    const doc = documents.find((d) => d.url === input.url);
-    if (req.url === "/v1/web/scrape" && doc)
-      return res.end(
-        JSON.stringify({
-          url: doc.url,
-          markdown: { success: true, data: doc.text },
-        }),
-      );
-    res.statusCode = 404;
-    res.end();
-  });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(Number(new URL(origin).port), "127.0.0.1", resolve);
-  });
-  try {
-    await newSearch(page, "Keyless workflow");
-    await page.getByLabel(/Observable clues/).fill("build target lists\nteam");
-    await expect(page.getByText("Demo · fictional data")).toBeVisible();
-    await page.getByLabel(/Search queries/).fill("UK buy-side");
-    await page.getByLabel("Results per query").fill(String(documents.length));
-    await button(page, "Add search").click();
-    await page
-      .getByLabel(/Search queries/)
-      .last()
-      .fill("UK jobs");
-    await button(page, "Add website").click();
-    await page.getByLabel(/Website addresses/).fill(origin + "/unapproved");
-    await button(page, "Save plan").click();
+  await newSearch(page, "Keyless workflow");
+  await page.getByLabel(/Observable clues/).fill("build target lists\nteam");
+  await page.getByLabel(/Search queries/).fill("UK buy-side");
+  await page.getByLabel("Results per query").fill(String(documents.length));
+  await button(page, "Add search").click();
+  await page
+    .getByLabel(/Search queries/)
+    .last()
+    .fill("UK jobs");
+  await button(page, "Add website").click();
+  await page
+    .getByLabel(/Website addresses/)
+    .fill("https://unapproved.example/");
+
+  const version = await savePlan(page);
+  await test.step("A blocked preview consumes its one-time approval", async () => {
     const allow = page.getByLabel("Allow search1 once");
     await allow.check();
     await button(page, "Preview").click();
-    await expect(page.getByLabel("Preview results")).toContainText("Process");
+    await expect.poll(() => calls).toEqual(["preview"]);
     await expect(allow).not.toBeChecked();
     await expect(button(page, "Run")).toBeDisabled();
-    await allow.check();
-    await page.getByLabel("Allow search2 once").check();
-    await button(page, "Step").click();
-    await expect(page.getByRole("status")).toContainText("paused");
-    await button(page, "Resume").click();
-    const details = button(page, "Live trace");
-    const findings = button(page, "Results");
+    await expect(allow).toBeEnabled();
+    expect(calls.shift()).toBe("preview");
+  });
+  const run = savedHistory(info, (ingest) => {
+    const id = ingest.start(
+      version,
+      ["search1", "search2"],
+      false,
+      crypto.randomUUID(),
+    );
+    recordSearch(ingest, id, "search1", documents);
+    recordSearch(ingest, id, "search2", "rate-limit");
+    ingest.settle(id, 1);
+    return id;
+  });
+  await page.goto("/ingest?run=" + run);
+  const details = button(page, "Live trace");
+  const findings = button(page, "Results");
+  const firm = page.getByRole("article", {
+    name: "juniper.example",
+    exact: true,
+  });
+  const queue = page.getByRole("region", { name: "Review queue" });
+  const reviews = queue.getByLabel("Review status");
+  const passages = queue.getByLabel("Matched passages");
+  const sites = page.locator(".saved-evidence article");
+  const rules = page.getByLabel("Compare site rules");
+  const dialog = page.getByRole("dialog");
+  const openPacket = firm.getByRole("link", { name: "Open research packet" });
+
+  await test.step("Replay saved events and inspect each source gap", async () => {
     await expect(
       page.getByRole("heading", { name: "Research packet" }),
     ).toBeVisible();
@@ -380,19 +473,14 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     );
     await expect(page.getByLabel("search1 coverage")).toContainText("10 saved");
     await expect(page.getByText(/3 of 3 sources incomplete/)).toBeVisible();
-    const firm = page.getByRole("article", {
-      name: "juniper.example",
-      exact: true,
-    });
     await expect(page.getByText(/Run history ·/)).toBeVisible();
-    const readsBeforeReplay = calls.slice();
     await button(page, "Replay").click();
     await button(page, "Next").click();
     await expect(page.getByText(/Event 2 of/)).toBeVisible();
     await button(page, "Previous").click();
     await expect(page.getByText(/Event 1 of/)).toBeVisible();
     await button(page, "Exit replay").click();
-    expect(calls).toEqual(readsBeforeReplay);
+    expect(calls).toEqual([]);
     await findings.click();
     await expect(firm).toContainText("Our analysts");
     await expect(firm).toContainText("Matched “build target lists”");
@@ -405,12 +493,10 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
       );
     }
     await expect(firm).not.toContainText("Another team");
-    const queue = page.getByRole("region", { name: "Review queue" });
-    const reviews = queue.getByLabel("Review status");
-    const passages = queue.getByLabel("Matched passages");
-    const sites = page.locator(".saved-evidence article");
+  });
+
+  await test.step("Compare supporting, contrary and missing evidence by site", async () => {
     await expect(queue).toContainText("0 of 4 reviewed");
-    const captured = calls.slice();
     await reviews.selectOption("pending");
     for (const [group, site] of [
       ["unknown", "spruce.example"],
@@ -439,7 +525,6 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
       "aria-pressed",
       "true",
     );
-    const rules = page.getByLabel("Compare site rules");
     await expect(rules).toContainText("2 → 1 sites");
     await expect(rules).toContainText("Outside 2");
     await expect(rules).toContainText("Left 1");
@@ -469,15 +554,17 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await expect(
       firm.getByRole("link", { name: documents[0].url }),
     ).toBeVisible();
-    expect(calls).toEqual(captured);
+    expect(calls).toEqual([]);
     await rules.scrollIntoViewIfNeeded();
     await page.screenshot({
       path: test.info().outputPath("site-comparison.png"),
     });
+  });
+
+  await test.step("Open dated and undated receipts by keyboard and on a phone", async () => {
     const support = firm.getByRole("button", { name: /Our analysts/ });
     await support.focus();
     await page.keyboard.press("Enter");
-    const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("link")).toHaveAttribute(
       "href",
       documents[0].url,
@@ -518,8 +605,10 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
       documents[0].url,
     );
     await page.keyboard.press("Escape");
-    const before = calls.slice();
-    expect(before).toHaveLength(8);
+    expect(calls).toEqual([]);
+  });
+
+  await test.step("Recover the review filter after a failed packet read", async () => {
     await page.route(
       "**/research/saved/packet",
       (route) =>
@@ -542,7 +631,9 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await expect(firm).toContainText("Not reviewed");
     await expect(reviews).toHaveValue("pending");
     await expect(passages).toHaveValue("mixed");
-    const openPacket = firm.getByRole("link", { name: "Open research packet" });
+  });
+
+  await test.step("Save, correct and export a review, rejecting stale edits", async () => {
     await openPacket.click();
     await expect(
       page.getByRole("heading", { name: "juniper.example" }),
@@ -671,9 +762,17 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await reviews.selectOption("saved");
     await passages.selectOption("mixed");
     await page.setViewportSize({ width: 1360, height: 864 });
-    expect(calls).toEqual(before);
-    failing = false;
-    await button(page, "Retry search2").click();
+    expect(calls).toEqual([]);
+  });
+
+  await test.step("Keep earlier reviews visible after a saved retry changes the snapshot", async () => {
+    await expect(button(page, "Retry search2")).toBeEnabled();
+    savedHistory(info, (ingest) => {
+      ingest.control(run, "retry", ingest.run(run).epoch);
+      recordSearch(ingest, run, "search2", []);
+      ingest.settle(run, ingest.run(run).epoch);
+    });
+    await page.reload();
     await expect(button(page, "Retry search2")).toHaveCount(0);
     await details.click();
     await expect(page.getByLabel("search2 coverage")).toContainText(
@@ -698,15 +797,23 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await expect(page.getByText("stale", { exact: true })).toHaveCount(0);
     await page.getByRole("link", { name: /Search results/ }).click();
     await expect(firm).toContainText("Our analysts");
-    expect(calls).toEqual([...before, "UK jobs"]);
+    expect(calls).toEqual([]);
+  });
 
+  await test.step("Reopen the original after narrowing the saved plan", async () => {
     const original = await history(page).inputValue();
     await button(page, "Use this plan").click();
     await button(page, "Remove search2").click();
     await button(page, "Remove website1").click();
-    await button(page, "Save plan").click();
-    await allow.check();
-    await button(page, "Run").click();
+    const reduced = await savePlan(page);
+    expect(reduced).not.toEqual(version);
+    const cappedRun = savedHistory(info, (ingest) => {
+      const id = ingest.start(reduced, ["search1"], false, crypto.randomUUID());
+      recordSearch(ingest, id, "search1", documents);
+      ingest.settle(id, 1);
+      return id;
+    });
+    await page.goto("/ingest?run=" + cappedRun);
     await details.click();
     const capped = page.getByLabel("search1 coverage");
     await expect(capped).toContainText("10 saved");
@@ -716,10 +823,7 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     await expect(page.getByText(/1 of 1 sources incomplete/)).toBeVisible();
     await findings.click();
     await expect(firm).toContainText("Our analysts");
-    expect(calls.slice(before.length + 1)).toEqual([
-      "UK buy-side",
-      ...documents.map((doc) => doc.url),
-    ]);
+    expect(calls).toEqual([]);
     await history(page).selectOption(original);
     await details.click();
     await expect(page.getByLabel("website1 coverage")).toContainText(
@@ -727,10 +831,8 @@ test("research_unknowns_and_source_failures_are_visible · research_keyboard_and
     );
     await findings.click();
     await expect(firm).toContainText("Our analysts");
-    expect(calls).toHaveLength(before.length + 2 + documents.length);
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
+    expect(calls).toEqual([]);
+  });
 });
 
 test("stepping keeps history and source scope open for the same run", async ({
@@ -789,158 +891,142 @@ test("stepping keeps history and source scope open for the same run", async ({
   await expect(scope).toBeVisible();
 });
 
-test("a search agent rebuilds both queries and reads only its newly approved scope", async ({
+test("manual search card rebuilds both queries and submits only its newly approved scope", async ({
   page,
 }, info) => {
-  const origin = process.env.STUDIO_FIXTURE_ORIGIN;
-  test.skip(!origin, "Requires the acquisition fixture");
-  if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))
-    throw Error("Expected loopback");
-  const calls: string[] = [];
-  const url = "https://fictional-rollout.example/jobs";
-  const server = createServer(async (req, res) => {
-    let body = "";
-    for await (const chunk of req) body += chunk;
-    const data = JSON.parse(body);
-    calls.push(data.query ?? data.url);
-    res.setHeader("Content-Type", "application/json");
-    if (req.url === "/v1/search")
-      return res.end(
-        JSON.stringify({ results: [{ url, title: "Engineering roles" }] }),
-      );
-    if (req.url === "/v1/web/scrape" && data.url === url)
-      return res.end(
-        JSON.stringify({
-          url,
-          markdown: {
-            success: true,
-            data: "Our engineers work with customers and own deployment.",
-          },
-        }),
-      );
-    res.writeHead(404).end();
-  });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(Number(new URL(origin).port), "127.0.0.1", resolve);
-  });
-  try {
-    await page.goto("/ingest?new");
-    await button(page, "PIPEY · London hiring").click();
-    await expect(page.getByLabel("First segment")).toHaveValue(/London/);
+  const attempts = await preventAcquisition(page);
+  await newSearch(page, "Search scope");
+  await page.getByLabel(/Search queries/).fill("Public engineering roles");
+  await button(page, "Workflow").click();
+  // Build both neighbouring cards explicitly before checking the focused layout.
+  for (const name of [/Source planner/, /Identity & cohort/]) {
     await button(page, "Add card").click();
-    await button(page, "Search agent").click();
-    await page.getByLabel("Agent name").fill("Rollout roles");
-    const objective = page.getByLabel("Objective keywords");
-    await objective.fill("London engineers");
-    await page.getByLabel("Supporting terms").fill("customer launches");
-    await page.getByLabel("Contrary terms").fill("demo only");
-    const scope = page.getByRole("complementary");
-    await expect(scope.locator("ol li")).toHaveText([
-      "London engineers customer launches",
-      "London engineers demo only",
-    ]);
+    await page
+      .getByRole("group", { name: "Add card" })
+      .getByRole("button", { name })
+      .click();
     await button(page, "Done").click();
-    await button(page, "Review sources").click();
-    await button(page, "Save workflow").click();
-    const grant = page.getByLabel("Allow Rollout roles once");
-    await grant.check();
-    await page.locator('.react-flow__node[data-id="search2"]').click();
-    await objective.fill("London integration engineers");
-    const updated = [
-      "London integration engineers customer launches",
-      "London integration engineers demo only",
-    ];
-    await expect(scope.locator("ol li")).toHaveText(updated);
-    for (const id of ["source-planner", "search2", "identity"]) {
-      const card = page.locator(`.react-flow__node[data-id="${id}"]`);
-      await expect(card).toBeInViewport({ ratio: 0.99 });
-      expect((await card.boundingBox())!.width).toBeGreaterThan(210);
-    }
-    await page.screenshot({ path: info.outputPath("search-editor.png") });
-    await button(page, "Done").click();
-    await button(page, "Save workflow").click();
-    await expect(grant).not.toBeChecked();
-    await expect(button(page, "Run approved sources")).toBeDisabled();
-    await page.reload();
-    const review = scope
-      .locator("section")
-      .filter({ hasText: "Rollout roles" });
-    await expect(review.locator("li")).toHaveText(updated);
-    await expect(page.getByLabel("Allow search1 once")).not.toBeChecked();
-    await page.setViewportSize({ width: 390, height: 844 });
-    await grant.scrollIntoViewIfNeeded();
-    await page.screenshot({
-      path: info.outputPath("search-grant.png"),
-      fullPage: true,
-    });
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
-      ),
-    ).toBe(true);
-    expect(calls).toEqual([]);
-    await grant.check();
-    await button(page, "Run approved sources").click();
-    await expect(
-      page.getByRole("link", { name: "Open research packet" }),
-    ).toBeVisible();
-    expect(calls).toEqual([...updated, url]);
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+  await button(page, "Add card").click();
+  await button(page, "Search agent").click();
+  await page.getByLabel("Agent name").fill("Rollout roles");
+  const objective = page.getByLabel("Objective keywords");
+  await objective.fill("London engineers");
+  await page.getByLabel("Supporting terms").fill("customer launches");
+  await page.getByLabel("Contrary terms").fill("demo only");
+  const scope = page.getByRole("complementary");
+  await expect(scope.locator("ol li")).toHaveText([
+    "London engineers customer launches",
+    "London engineers demo only",
+  ]);
+  await button(page, "Done").click();
+  await button(page, "Save workflow").click();
+  const grant = page.getByLabel("Allow Rollout roles once");
+  await grant.check();
+  await page.locator('.react-flow__node[data-id="search2"]').click();
+  await objective.fill("London integration engineers");
+  const updated = [
+    "London integration engineers customer launches",
+    "London integration engineers demo only",
+  ];
+  await expect(scope.locator("ol li")).toHaveText(updated);
+  for (const id of ["source-planner", "search2", "identity"]) {
+    const card = page.locator(`.react-flow__node[data-id="${id}"]`);
+    await expect(card).toBeInViewport({ ratio: 0.99 });
+    expect((await card.boundingBox())!.width).toBeGreaterThan(210);
+  }
+  await page.screenshot({ path: info.outputPath("search-editor.png") });
+  await button(page, "Done").click();
+  await button(page, "Save workflow").click();
+  await expect(grant).not.toBeChecked();
+  await expect(button(page, "Run approved sources")).toBeDisabled();
+  await page.reload();
+  const review = scope.locator("section").filter({ hasText: "Rollout roles" });
+  await expect(review.locator("li")).toHaveText(updated);
+  await expect(page.getByLabel("Allow search1 once")).not.toBeChecked();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await grant.scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: info.outputPath("search-grant.png"),
+    fullPage: true,
+  });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  expect(attempts).toEqual([]);
+  await grant.check();
+  const version = Number(new URL(page.url()).searchParams.get("plan"));
+  // Capture the outbound approval boundary and abort before the local API.
+  const sent: unknown[] = [];
+  await page.route("**/api/ingest", (route) => {
+    const body = route.request().postDataJSON();
+    if (body.op !== "start") return route.fallback();
+    sent.push(body);
+    return route.abort();
+  });
+  await button(page, "Run approved sources").click();
+  await expect
+    .poll(() => sent)
+    .toEqual([
+      {
+        op: "start",
+        version,
+        allowed: ["search2"],
+        step: false,
+        nonce: expect.any(String),
+      },
+    ]);
+  await expect(grant).not.toBeChecked();
+  expect(attempts).toEqual([]);
 });
 
-test("a rate limit keeps the plan and requires fresh approval after the retry budget runs out", async ({
+test("a saved rate limit keeps the plan and requires fresh approval after the retry budget runs out", async ({
   page,
 }, info) => {
-  const origin = process.env.STUDIO_FIXTURE_ORIGIN;
-  test.skip(!origin, "Requires loopback acquisition fixture");
-  if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))
-    throw Error("Expected loopback");
-  const calls: string[] = [];
-  const server = createServer(async (req, res) => {
-    let body = "";
-    for await (const chunk of req) body += chunk;
-    calls.push(JSON.parse(body).query);
-    res.writeHead(429, { "Content-Type": "application/json" }).end("{}");
+  const calls = await preventAcquisition(page);
+  const query = "UK customs brokers";
+  await newSearch(page, "Quota recovery");
+  await page.getByLabel(/Search queries/).fill(query);
+  await page.getByLabel("Result pages to read").fill("0");
+  const version = await savePlan(page);
+  const grant = page.getByLabel("Allow search1 once");
+  const run = savedHistory(info, (ingest) => {
+    const id = ingest.start(version, ["search1"], false, crypto.randomUUID());
+    recordSearch(ingest, id, "search1", "rate-limit");
+    ingest.settle(id, 1);
+    return id;
   });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(Number(new URL(origin).port), "127.0.0.1", resolve);
+  await page.goto("/ingest?run=" + run);
+  await expect(page.getByText(/Web search hit a rate limit/)).toBeVisible();
+  const retry = button(page, "Retry search1");
+  await expect(retry).toBeEnabled();
+  await expect(page.getByText(/Run history ·/)).toHaveCount(0);
+  await button(page, "Live trace").click();
+  await expect(page.getByLabel("search1 coverage")).toContainText("HTTP 429");
+  await button(page, "Results").click();
+  expect(calls).toEqual([]);
+  savedHistory(info, (ingest) => {
+    ingest.control(run, "retry", ingest.run(run).epoch);
+    recordSearch(ingest, run, "search1", "rate-limit");
+    ingest.settle(run, ingest.run(run).epoch);
+    expect(ingest.branches(run)[0].requests).toBe(2);
+    expect(() => ingest.control(run, "retry", ingest.run(run).epoch)).toThrow(
+      "Nothing here can be retried safely",
+    );
   });
-  try {
-    const query = "UK customs brokers";
-    await newSearch(page, "Quota recovery");
-    await page.getByLabel(/Search queries/).fill(query);
-    await page.getByLabel("Result pages to read").fill("0");
-    await button(page, "Save plan").click();
-    const grant = page.getByLabel("Allow search1 once");
-    await grant.check();
-    await button(page, "Run").click();
-    await expect(page.getByText(/Web search hit a rate limit/)).toBeVisible();
-    const retry = button(page, "Retry search1");
-    await expect(retry).toBeEnabled();
-    await expect(page.getByText(/Run history ·/)).toHaveCount(0);
-    await button(page, "Live trace").click();
-    await expect(page.getByLabel("search1 coverage")).toContainText("HTTP 429");
-    await button(page, "Results").click();
-    expect(calls).toEqual([query]);
-    await retry.click();
-    await expect(page.getByText(/No requests left/)).toBeVisible();
-    await expect(retry).toHaveCount(0);
-    await page.reload();
-    await expect(page.getByText(/No requests left/)).toBeVisible();
-    await page.screenshot({ path: info.outputPath("rate-limit.png") });
-    await button(page, "Use this plan").click();
-    await expect(page.getByLabel(/Search queries/)).toHaveValue(query);
-    await expect(grant).not.toBeChecked();
-    await expect(button(page, "Run")).toBeDisabled();
-    expect(calls).toEqual([query, query]);
-  } finally {
-    server.closeAllConnections();
-    server.close();
-  }
+  await page.reload();
+  await expect(page.getByText(/No requests left/)).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText(/No requests left/)).toBeVisible();
+  await page.screenshot({ path: info.outputPath("rate-limit.png") });
+  await button(page, "Use this plan").click();
+  await expect(page.getByLabel(/Search queries/)).toHaveValue(query);
+  await expect(grant).not.toBeChecked();
+  await expect(button(page, "Run")).toBeDisabled();
+  expect(calls).toEqual([]);
 });
 
 test("the blank template opens on the live canvas with editable sources, handoffs and zero-network dry run", async ({
