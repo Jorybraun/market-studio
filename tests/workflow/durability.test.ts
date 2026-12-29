@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { z } from "zod";
 import type { Operation, OperationContext } from "../../lib/workflow/contract";
 import { startWorkers } from "../../lib/workflow/runner";
 import {
@@ -229,6 +230,48 @@ test("an unknown outcome is held, even if the operation hides the error", async 
   });
   expect(calls).toBe(2);
 });
+
+test.each([
+  { cents: 10, state: "blocked", attempts: 1 },
+  { cents: 16, state: "complete", attempts: 2 },
+])(
+  "a retry keeps an unknown reservation against the $cents cent card limit",
+  async ({ cents, state, attempts }) => {
+    let calls = 0;
+    const card = {
+      ...search(
+        async () => {
+          if (++calls === 1) throw Error("Unknown outcome");
+          return 9;
+        },
+        "read",
+        80_000,
+      ),
+      config: z.strictObject({ spendingLimitCents: z.int().default(cents) }),
+    };
+    const file = workspace();
+    const first = connect(file, catalogOf(card));
+    const id = await start(
+      first,
+      await save(first, one),
+      { in: 1 },
+      web(1_000_000),
+    );
+    const [hold] = await first.storage.holds(id);
+    expect(hold.kind).toBe("effect");
+    first.store.db.close();
+    const next = connect(file, catalogOf(card));
+    await next.storage.decide(hold.id, {
+      choice: "retry",
+      note: "Retry if budget allows",
+      by: "Ana",
+    });
+    await next.drain();
+    expect((await summary(next, id)).status).toBe(state);
+    expect(calls).toBe(attempts);
+    expect(await next.storage.effects(id)).toHaveLength(attempts);
+  },
+);
 
 test("a call that outlives its timeout is held", async () => {
   const session = connect(
