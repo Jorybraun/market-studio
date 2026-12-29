@@ -953,6 +953,14 @@ test("one goal builds editable cards and requires approval before packet review"
     await expect(page.locator(".planner-status")).toContainText(
       "Local rules · no model",
     );
+    const planner = page.getByRole("complementary", {
+      name: "Source planning",
+    });
+    await expect(
+      planner.getByRole("log", { name: "Planning history" }),
+    ).toContainText("No model or searches");
+    await expect(planner).not.toContainText(/\bEve\b/i);
+    await expect(button(page, "Request model suggestion")).toHaveCount(0);
     await button(page, "Draft with local rules").click();
     await expect(page.locator(".planner-status")).toContainText(
       "Drafted by Local rules · no model",
@@ -1171,6 +1179,12 @@ test("a company website needs approval and an edited profile guides the workflow
     await button(page, "Save & suggest industries").click();
     const ideas = page.locator(".company .chooser");
     await expect(ideas).toHaveCount(3, { timeout: 52000 });
+    await expect(page.locator(".company")).toContainText(
+      "The model suggested these markets",
+    );
+    await expect(page.locator(".company")).toContainText(
+      "draft searches with local rules",
+    );
     await page.screenshot({ path: info.outputPath("industries.png") });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(ideas.last()).toBeVisible();
@@ -1183,6 +1197,9 @@ test("a company website needs approval and an edited profile guides the workflow
     const alternative = await ideas.first().locator("small").last().innerText();
     await ideas.first().click();
     await expect(button(page, "Save workflow")).toBeVisible({ timeout: 52000 });
+    await expect(page.locator(".planner-status")).toContainText(
+      "Drafted by Local rules · no model",
+    );
     expect(prompts).toHaveLength(1);
     expect(prompts[0].company).toBe(company);
     expect(prompts[0].goal).toContain(market);
@@ -1512,7 +1529,7 @@ test("a first-customer interview builds testable phrases without a source run", 
   expect(ops).toEqual(["index", ...Array(6).fill("converse")]);
 });
 
-test("Eve offers the existing website reader inside an established chat", async ({
+test("source planning offers the existing website reader during an interview", async ({
   page,
 }) => {
   let reads = 0;
@@ -1575,7 +1592,7 @@ test("website approval remains available after skipping the guided questions", a
   await expect(button(page, "Read my website")).toBeVisible();
 });
 
-test("Build with Eve waits through clarification and failure before showing a draft", async ({
+test("a model suggestion needs clarification and a successful retry before a draft appears", async ({
   page,
 }, info) => {
   const model = "openai/gpt-6-luna";
@@ -1601,7 +1618,7 @@ test("Build with Eve waits through clarification and failure before showing a dr
       return route.fulfill({
         status: 400,
         json: {
-          error: "The planning agent could not finish. Retry or edit the goal.",
+          error: "The source planner could not finish. Retry or edit the goal.",
         },
       });
     const draft = initialPlan();
@@ -1667,14 +1684,16 @@ test("an unavailable planner offers manual editing without claiming a generated 
     }),
   );
   await page.goto("/ingest?new");
-  await expect(page.getByText(/Eve is unavailable/)).toBeVisible();
+  await expect(
+    page.getByText(/Source suggestions are unavailable/),
+  ).toBeVisible();
   await expect(page.locator("#goal")).toHaveCount(0);
   await expect(page.locator(".planner-status")).toContainText("Blank template");
   await page.locator('[data-id="market"]').click();
   await expect(page.getByLabel("Market question")).toBeEditable();
 });
 
-test("Eve and the source card share a Gateway choice, separate from draft history", async ({
+test("source suggestions and the source card share a Gateway choice, separate from draft history", async ({
   page,
 }, info) => {
   const luna = "openai/gpt-6-luna";
@@ -1708,6 +1727,12 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
   const model = page.getByLabel("Vercel AI Gateway model");
   const status = page.locator(".planner-status");
   await expect(status).toContainText(luna);
+  const panel = page.getByRole("complementary", { name: "Source planning" });
+  await expect(panel).toContainText(
+    "The selected model receives planning history",
+  );
+  await expect(panel).not.toContainText(/\bEve\b/i);
+  await expect(button(page, "Draft with local rules")).toHaveCount(0);
   await expect(model).toHaveValue("");
   await expect(model.locator("option:checked")).toContainText(luna);
   await page
@@ -1718,7 +1743,7 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
   await expect(planner).toHaveCount(0);
   await model.selectOption(sol);
   await button(page, "Review workflow").click();
-  await button(page, "Ask Eve").click();
+  await button(page, "Plan sources").click();
   await expect(model).toHaveValue(sol);
   await model.selectOption("");
   await expect(planner).toHaveCount(0);
@@ -1739,7 +1764,7 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
   await expect(page.locator("#goal")).toHaveValue(
     "Find fictional UK banks reviewing company documents",
   );
-  await button(page, "Send message").click();
+  await button(page, "Request model suggestion").click();
   await expect(
     page.getByRole("alert").filter({ hasText: "replace" }),
   ).toContainText("replace");
@@ -1748,7 +1773,7 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
   await page
     .locator("#goal")
     .fill("Find fictional UK banks reviewing company documents");
-  await button(page, "Send message").click();
+  await button(page, "Request model suggestion").click();
   await expect(status).toContainText("Drafted by Vercel AI Gateway · " + sol);
   await page.locator('.react-flow__node[data-id="source-planner"]').click();
   await expect(model).toHaveValue(sol);
@@ -1774,7 +1799,7 @@ test("Eve and the source card share a Gateway choice, separate from draft histor
   await page
     .getByLabel("What should we research?")
     .fill("Find fictional UK trade banks");
-  await button(page, "Send message").click();
+  await button(page, "Request model suggestion").click();
   await expect(status).toContainText("Drafted by Vercel AI Gateway · " + sol);
   expect(requests.at(-1)).toMatchObject({ op: "converse", model: sol });
 });
@@ -1793,12 +1818,14 @@ test("rejected goal stays editable without saving or starting a search", async (
   await expect(button(page, "Run approved sources")).toHaveCount(0);
 });
 
-test("manual setup keeps the canvas when reopening Eve", async ({ page }) => {
+test("manual setup keeps the canvas when reopening source planning", async ({
+  page,
+}) => {
   await page.goto("/ingest?new");
   await button(page, "Workflow options").click();
   await button(page, "Set up manually").click();
   await button(page, "Workflow").click();
-  await button(page, "Ask Eve").click();
+  await button(page, "Plan sources").click();
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
   await expect(page.locator("#goal")).toBeEditable();
 });
@@ -1975,7 +2002,7 @@ test("box-selected cards move together before release", async ({ page }) => {
 });
 
 for (const request of ["Add a website", "Check the website"])
-  test(`a URL reply to “${request}” goes to Eve instead of reading the seller website`, async ({
+  test(`a URL reply to “${request}” edits the plan without reading the seller website`, async ({
     page,
   }) => {
     const url = "https://freight.example/";
@@ -2025,7 +2052,7 @@ for (const request of ["Add a website", "Check the website"])
     expect(ops).toEqual(["index", "converse", "converse"]);
   });
 
-test("Eve asks, edits the shared canvas, opens a card and undoes without losing manual queries", async ({
+test("model suggestions clarify the goal, edit the shared canvas and support undo without losing manual queries", async ({
   page,
 }, info) => {
   const ops: string[] = [];
@@ -2094,8 +2121,12 @@ test("Eve asks, edits the shared canvas, opens a card and undoes without losing 
   await page.locator('[data-id="market"]').click();
   const drawer = page.locator(".card-inspector");
   const editor = drawer.locator(".inspector-scroll");
-  await expect(page.locator(".eve-heading")).toContainText("Define market");
-  await expect(page.locator(".eve-panel")).not.toContainText("search1");
+  await expect(page.locator(".source-planner-heading")).toContainText(
+    "Define market",
+  );
+  await expect(page.locator(".source-planner-panel")).not.toContainText(
+    "search1",
+  );
   await expect(drawer.locator(".handoff-box")).toContainText("Web search");
   const question = drawer.getByRole("textbox", { name: "Market question" });
   await expect(question).toBeInViewport({ ratio: 1 });
@@ -2107,11 +2138,11 @@ test("Eve asks, edits the shared canvas, opens a card and undoes without losing 
   expect((await drawer.boundingBox())!.width).toBe(330);
   expect((await editor.boundingBox())!.height).toBeGreaterThan(255);
   await page.screenshot({ path: info.outputPath("narrow.png") });
-  await button(page, "Eve options").click();
+  await button(page, "Planner options").click();
   await expect(button(page, "Edit company")).toBeVisible();
   await page.keyboard.press("Escape");
   await question.fill("Who checks customs paperwork?");
-  await expect(page.locator(".eve-selection")).toContainText(
+  await expect(page.locator(".source-planner-selection")).toContainText(
     "Who checks customs paperwork?",
   );
   await button(page, "Live trace").click();
@@ -2127,7 +2158,7 @@ test("Eve asks, edits the shared canvas, opens a card and undoes without losing 
   const queries = page.getByLabel(/Search queries/);
   await queries.fill("manual customs checks\nautomated customs clearance");
   await expect(page.locator("#goal")).toBeVisible();
-  await expect(page.locator(".eve-selection")).toContainText(
+  await expect(page.locator(".source-planner-selection")).toContainText(
     "manual customs checks",
   );
   await expect(page.locator(".card-inspector")).toContainText(

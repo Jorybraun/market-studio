@@ -5,10 +5,12 @@ import {
   checkGraph,
   graphDefinition,
   id,
+  operationKey,
   type GraphDefinition,
   type OperationCatalog,
 } from "../../workflow";
 import { requiredGrants } from "../../workflow/manifest";
+import { studyGoal } from "../../workflow/enrichment-study";
 import { market } from "../../workflow-operations/values";
 import { starterGraphs } from "../../workflow-templates";
 import { graphProposal } from "./proposal";
@@ -33,6 +35,7 @@ export const researchBrief = z.strictObject({
     .default("workflow_step"),
   maxPerIndustry: z.int().min(1).max(100).default(25),
   passagesPerCompany: z.int().min(1).max(3).default(1),
+  enrichment: studyGoal.optional(),
 });
 export type ResearchBrief = z.infer<typeof researchBrief>;
 
@@ -73,7 +76,9 @@ export function researchProposal(
       "Check labels for " +
         plan.evaluation.kind.replaceAll("_", " ") +
         " against an independently reviewed list. Measure process outcomes separately.",
-      "Apply creates three reusable graphs and edits this draft. Save and run are separate steps.",
+      "Apply creates " +
+        (subgraphs.length === 3 ? "three" : subgraphs.length) +
+        " reusable graphs and edits this draft. Save and run are separate steps.",
     ],
     subgraphs,
     changes: [
@@ -266,25 +271,24 @@ export function planResearch(
         port: port === "measured" ? "coverage" : "insufficient",
       },
     });
-  const definitions = [sources, discovery, research, root].map((g) =>
+  const extras = brief.enrichment
+    ? [addStudy(root, prefix, name, brief.enrichment, catalog, false)]
+    : [];
+  const definitions = [sources, discovery, research, ...extras, root].map((g) =>
     graphDefinition.parse(g),
   );
-  const library = definitions.map((definition) => ({
-    definition,
-    revision: 1,
-  }));
-  for (const definition of definitions) {
-    if (existing.includes(definition.id))
-      throw Error("Graph ID already in use: " + definition.id);
-    const problems = checkGraph(definition, library, catalog);
-    if (problems.length)
-      throw Error(definition.name + ": " + problems.join("\n"));
-  }
   return {
-    definitions,
-    root: root.id,
-    requiredGrants: requiredGrants(library, catalog),
+    ...validatePlan(definitions, catalog, existing),
     assumptions: [
+      ...(brief.enrichment
+        ? [
+            "A researcher and an independent critic may spend up to " +
+              brief.enrichment.rounds * 20 +
+              " cents across " +
+              brief.enrichment.rounds +
+              " rounds to propose tests. No proposed test is executed.",
+          ]
+        : []),
       "Active GB companies. The register search is capped at " +
         maxPerIndustry +
         " per industry. Observed coverage is not total market size.",
@@ -314,4 +318,123 @@ export function planResearch(
         "Record a confirmed operating problem separately from any public clue.",
     },
   };
+}
+
+function validatePlan(
+  definitions: GraphDefinition[],
+  catalog: OperationCatalog,
+  existing: readonly string[],
+) {
+  const library = definitions.map((definition) => ({
+    definition,
+    revision: 1,
+  }));
+  for (const definition of definitions) {
+    if (existing.includes(definition.id))
+      throw Error("Graph ID already in use: " + definition.id);
+    const problems = checkGraph(definition, library, catalog);
+    if (problems.length)
+      throw Error(definition.name + ": " + problems.join("\n"));
+  }
+  return {
+    definitions,
+    root: definitions.at(-1)!.id,
+    requiredGrants: requiredGrants(library, catalog),
+  };
+}
+
+const wire = (from: string, output: string, to: string, input: string) => ({
+  id: [from, output, to, input].join("-").toLowerCase(),
+  from: { node: from, port: output },
+  to: { node: to, port: input },
+});
+
+function addStudy(
+  root: GraphDefinition,
+  prefix: string,
+  market: string,
+  study: z.infer<typeof studyGoal>,
+  catalog: OperationCatalog,
+  standalone: boolean,
+) {
+  const body = prefix + "-experiments";
+  const type = "enrichment-study";
+  const card = (id: string, operation: string) => {
+    const spec = catalog.get(operationKey(operation, 1));
+    if (!spec) throw Error("Missing operation: " + operation);
+    return {
+      id,
+      kind: "operation",
+      operation,
+      revision: 1,
+      title: spec.title,
+      brief: spec.description,
+      config: structuredClone(spec.defaultConfig),
+    };
+  };
+  const measure = card("gaps", "measure-research-gaps");
+  root.nodes.push(
+    { ...measure, kind: "operation", config: { ...study, market, standalone } },
+    {
+      id: "improve",
+      kind: "loop",
+      title: "Design better enrichment tests",
+      brief: study.goal,
+      maxIterations: study.rounds,
+      body: { graph: body, revision: 1 },
+    },
+  );
+  if (!standalone)
+    for (const port of ["cohort", "unknown"])
+      root.edges.push(wire("gather", port, "gaps", "cohort"));
+  root.outputs.experiments = { type, required: standalone };
+  root.edges.push(
+    wire("gaps", "study", "improve", "state"),
+    wire("improve", "complete", "output", "experiments"),
+    wire("improve", "exhausted", "output", "experiments"),
+  );
+  return graphDefinition.parse({
+    schemaVersion: 1,
+    id: body,
+    name: market + " · test and challenge",
+    inputs: { state: { type, required: true } },
+    outputs: {
+      continue: { type, required: false },
+      complete: { type, required: false },
+    },
+    nodes: [
+      card("designer", "design-enrichment-test"),
+      card("critic", "challenge-enrichment-test"),
+    ],
+    edges: [
+      wire("input", "state", "designer", "study"),
+      wire("designer", "proposal", "critic", "proposal"),
+      wire("designer", "complete", "output", "complete"),
+      wire("critic", "next", "output", "continue"),
+      wire("critic", "complete", "output", "complete"),
+    ],
+  });
+}
+
+export const enrichmentBrief = studyGoal.extend({
+  prefix: id.max(48),
+  market: market.shape.name,
+});
+export function planEnrichment(
+  request: z.infer<typeof enrichmentBrief>,
+  catalog: OperationCatalog,
+  existing: readonly string[],
+) {
+  const { prefix, market, ...study } = enrichmentBrief.parse(request);
+  const root = graphDefinition.parse({
+    schemaVersion: 1,
+    id: prefix + "-study",
+    name: market + " · design research",
+    inputs: {},
+    outputs: {},
+    nodes: [],
+    edges: [],
+  });
+  const body = addStudy(root, prefix, market, study, catalog, true);
+  return validatePlan([body, graphDefinition.parse(root)], catalog, existing);
 }

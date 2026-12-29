@@ -505,7 +505,7 @@ export default function Studio() {
         <strong>Market Studio</strong>
         <span className="slash">/</span>
         <span className="workspace">Research workspace</span>
-        {hasCard && !open(r) && <a href="/ingest?new">Build with Eve</a>}
+        {hasCard && !open(r) && <a href="/ingest?new">Plan sources</a>}
         <select
           className="push"
           disabled={busy || !!open(r)}
@@ -644,7 +644,7 @@ export default function Studio() {
                   <a className="chooser" href="/ingest?new">
                     <Search size={18} />
                     <span>
-                      Build with Eve
+                      Plan sources
                       <small>Interview → test a buyer signal</small>
                     </span>
                     <ChevronRight size={15} />
@@ -667,7 +667,7 @@ export default function Studio() {
               ) : (
                 <>
                   <div className="line">
-                    <a href="/ingest?new">Build with Eve</a>
+                    <a href="/ingest?new">Plan sources</a>
                     <button onClick={() => showMenu(true)}>
                       <Plus size={16} />
                       Add card

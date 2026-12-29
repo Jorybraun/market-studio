@@ -68,7 +68,13 @@ Market Studio finds companies in a market, researches them with evidence, qualif
 6. Prefer evaluate_research_cases with the same run, kind, limit and worksheetId. Supply exactly one independently adjudicated label per card with caseId and expected (supported, contradicted or unknown). Use evaluate_research for independent company labels with accountId such as GB:00000001 only when one proposition represents the account. A supported negative statement still counts as supported. Missing or invalid checks are distinct from verifier abstentions.
 7. Precision compares supported predictions to decisive labels. Case recall covers all human-supported cards on the worksheet, including unchecked ones. Company recall counts every supported company label, including held and absent companies. A zero denominator gives null. Test operational impact separately with records of actual outcomes.
 
-## Investigate a company and its teams
+## Improve research across a market
+
+Use plan_research by default for lead generation. Supply enrichment with a goal, rounds (1–5) and optional lessons to inspect coverage across the discovered companies, design experiments and have a different model challenge each. For planning alone use plan_enrichment with prefix, market, goal, rounds and optional lessons. A standalone plan has no measured coverage. Save the definitions in order after review. Each run requires its own grants and model budget. Read experiments in get_run for the proposed fields, competing explanations, tests, critiques and stopping reason. A suggestion cannot authorize collection or change a verified finding.
+
+For evaluate_planning, supply an independent labeler reference and cases with run, acceptable first dimensions, stops and priority (acceptable first shortlist). Empty first or priority means none expected. Compare before and after runs in pairs only where the same company population, brief, grants and revision were used and one evidence condition changed. Labels must be fixed before seeing predictions. Report denominators and failed cases. Scores do not confer release approval.
+
+## Investigate a single company only when explicitly requested
 
 Use plan_company_research after identifying the operating company. Supply an unused graph ID, company and one to eight investigations. Each has a unique output key, a narrow question including the site or team, and one to five approved canonical HTTPS pages on one host. Ask separately about locations, ownership, handoffs, systems, exceptions and contrary evidence. A company website alone cannot prove a legal relationship, staff count or inefficiency.
 

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Capture project conversation"
+  short_description: "Save project conversations and track key decisions"
+  default_prompt: "Use $capture-project-conversation to save this conversation privately and update the project decision log and work orders."

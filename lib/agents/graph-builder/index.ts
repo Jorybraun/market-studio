@@ -62,6 +62,7 @@ const newPlan = z
 const newPlanSchema = z.toJSONSchema(newPlan, { io: "input" });
 const planning = [
   "Start an empty graph with exactly one of research or edit.",
+  "When the operator wants to improve enrichment across a market, set research.enrichment with the goal, 1 to 5 rounds and prior measured lessons. This appends a designer and independent critic. For planning only, use edit with measure-research-gaps in standalone mode and a loop of design-enrichment-test and challenge-enrichment-test. Choose specialists and their tools for the requested goal. A test plan never grants access.",
   "For an active GB company list with one evidence question, prefer research. Return a narrow falsifiable question, market name, relevant five-digit UK SIC codes, region (null for all GB), clues, against, supportingQuery, contraryQuery, kind and maxPerIndustry.",
   "Leave passagesPerCompany at 1 unless the operator asks for deeper research. Use 2 to check both sides or 3 for additional context. Supply distinct search phrases that identify different claims. A keyword match never settles the question.",
   "Use a question about a handoff or observable process. Search separately for an existing solution or conflicting account. Use workflow_step for a process, service_offering for what a company sells. Keep searches at most 200 characters.",

@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-test("employer evidence opens inside the workflow without polling or discarding Eve's draft", async ({
+test("employer evidence opens inside the workflow without polling or discarding an unsent source plan", async ({
   page,
 }) => {
   const calls: string[] = [];
@@ -13,7 +13,9 @@ test("employer evidence opens inside the workflow without polling or discarding 
   await draft.fill("Keep my unsent notes");
   await page.getByRole("button", { name: "Employers", exact: true }).click();
   await expect(page.locator(".study-canvas")).toBeVisible();
-  await expect(page.getByLabel("Eve chat")).toBeVisible();
+  await expect(
+    page.getByRole("complementary", { name: "Source planning" }),
+  ).toBeVisible();
   await expect(draft).toHaveValue("Keep my unsent notes");
   const panel = page.getByRole("complementary", { name: "Employer evidence" });
   await expect(

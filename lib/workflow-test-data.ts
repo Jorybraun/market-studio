@@ -3,6 +3,7 @@ import type { Ingest } from "./ingest/store";
 import { agentVersion, type ResearchModel } from "./research";
 import type { Store } from "./store";
 import type { GraphDefinition } from "./workflow";
+import type { StudyState } from "./workflow/enrichment-study";
 import type { AgentModel, OperationDependencies } from "./workflow-operations";
 import type { Documents } from "./workflow-operations/values";
 import { researchModelKey } from "./workflow-operations/dependencies";
@@ -139,6 +140,64 @@ const hasTextField = (
   name: string,
 ) => output?.fields.some((f) => f.kind === "text" && f.name === name);
 
+// An offline protocol fixture. Its choices test the graph, not model quality.
+function testDesign(
+  brief: StudyState,
+  tools: { kind: string; result: { contrary?: number; both?: number } }[],
+) {
+  const inspect = (kind: string) => ({ action: "inspect", kind });
+  if (!tools.length) return inspect("workflow_step");
+  const evidence = tools[0].result;
+  const previous = brief.history.at(-1);
+  const revise = previous?.review.verdict === "revise";
+  const alternative = (evidence.contrary ?? 0) + (evidence.both ?? 0) > 0;
+  const kind = revise
+    ? previous.proposal.kind
+    : brief.history.length
+      ? "service_offering"
+      : alternative
+        ? "existing_solution"
+        : "staffing_role";
+  if (!tools.some((t) => t.kind === kind)) return inspect(kind);
+  const owner = kind === "staffing_role";
+  const customer = kind === "service_offering";
+  return {
+    action: "propose",
+    proposal: {
+      kind,
+      question: customer
+        ? "Which channel owns the customer order?"
+        : owner
+          ? "Who is responsible for resolving exceptions?"
+          : "Which handoffs already have an integration?",
+      source: owner ? "job posting" : "company publication",
+      field: customer
+        ? "Seller of record"
+        : owner
+          ? "Team responsible for exceptions"
+          : "Named integration and rollout date",
+      identityCheck:
+        revise || customer
+          ? "Confirm the exact registration number, operating site and publication date."
+          : "Check the company name.",
+      rationale: customer
+        ? "The distributor may handle changes."
+        : owner
+          ? "Find the team responsible before inferring a gap."
+          : "Contrary evidence warrants a check for existing automation.",
+      alternative: customer
+        ? "An intermediary owns this channel."
+        : "A separate service provider may own the task.",
+      disproof: customer
+        ? "The terms identify a different contracting party."
+        : "A current contract assigns the work to another team.",
+      experiment:
+        "On ten held-out companies, compare verified fields with and without the additional source and check every entity match.",
+      metric: "verified coverage",
+    },
+  };
+}
+
 // Searches when it may, then quotes the first line of each document it has.
 const testAgent: AgentModel = {
   version: {
@@ -151,7 +210,14 @@ const testAgent: AgentModel = {
   },
   worstCost: () => 0,
   complete: async ({ input }) => {
-    const { inputs, history, outputs, tools, allowedPages } = JSON.parse(input);
+    const { inputs, history, outputs, tools, allowedPages, role, brief } =
+      JSON.parse(input);
+    if (role === "designer")
+      return {
+        text: JSON.stringify(testDesign(brief, tools)),
+        costMicros: 0,
+        receipt: "fixture-designer",
+      };
     const given = [
       ...Object.values(inputs),
       ...history,
@@ -239,7 +305,24 @@ const testVerifier: AgentModel = {
   version: { ...testAgent.version, model: researchModelRefs.verifier },
   worstCost: () => 0,
   complete: async ({ input }) => {
-    const { inputs, outputs } = JSON.parse(input);
+    const { inputs, outputs, role, proposal: test } = JSON.parse(input);
+    if (role === "critic")
+      return {
+        text: JSON.stringify(
+          test.identityCheck.includes("registration number")
+            ? {
+                verdict: "shortlist",
+                reason: "Review the matched sample before adding a source.",
+              }
+            : {
+                verdict: "revise",
+                reason:
+                  "Names alone can mix sites. Check the registration number, site and date.",
+              },
+        ),
+        costMicros: 0,
+        receipt: "fixture-critic",
+      };
     const page = inputs.documents?.documents?.[0] as
       | Documents["documents"][number]
       | undefined;

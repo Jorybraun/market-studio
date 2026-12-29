@@ -53,7 +53,7 @@ it("manual sources keep their limits while added agents share a request budget",
   mixed.sources.push({ ...agent, id: "search3" });
   expect(() => validateWorkflow(mixed)).toThrow(/request limit/);
 });
-it("Eve proposes a bounded search agent and revises both searches without changing other sources", async () => {
+it("a source plan proposes a bounded search agent and revises both searches without changing other sources", async () => {
   const original = initialPlan();
   const turn = await converse(
     {
@@ -586,6 +586,7 @@ it.each([
   "Could you take a quick look at our new website?",
   "Could you look at our French website?",
   "Please check our new company website",
+  // Older messages may address the retired planner by name.
   "Eve, please check our site",
 ])(
   "asks for a website address without counting %s as an interview answer",
@@ -693,6 +694,8 @@ it.each([undefined, "pipey" as const])(
         preset && marketPreset(preset),
       );
       expect(body.messages[0].content).toContain("without an interview");
+      expect(body.messages[0].content).toContain("Propose a source plan");
+      expect(body.messages[0].content).not.toMatch(/\bEve\b/i);
       expect(draft?.brief).toMatchObject({
         planner: "managed-agent-v1",
         plannerModel: "fictional",
@@ -763,6 +766,7 @@ it("carries interview context into a managed planner, surfaces failure, and vali
     expect(fetcher).toHaveBeenCalledTimes(3);
     const body = JSON.parse(String(fetcher.mock.calls[2][1]?.body));
     expect(body.messages[0].content).toContain("first customer");
+    expect(body.messages[0].content).not.toMatch(/\bEve\b/i);
     const { goal, seller } = JSON.parse(body.messages[1].content);
     expect(seller).toBe(first.company);
     expect(JSON.parse(goal)).toMatchObject({

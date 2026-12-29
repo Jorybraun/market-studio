@@ -1,7 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { planResearch, researchBrief } from "../agents/graph-builder/research";
+import { evaluatePlanning, evaluatePlanningInput } from "./evaluate-planning";
+import {
+  enrichmentBrief,
+  planEnrichment,
+  planResearch,
+  researchBrief,
+} from "../agents/graph-builder/research";
 import {
   companyBrief,
   companyInvestigation,
@@ -323,7 +329,7 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
     "plan_research",
     {
       description:
-        "Turn a GB market and a falsifiable question into four editable graphs in save order. Includes counterevidence, limits and evaluation guidance. No saves, grants or provider calls.",
+        "Draft editable graphs to find and research a market of companies. Include enrichment to have a researcher and critic design new tests using actual coverage. No saves, grants or provider calls.",
       inputSchema: researchBrief,
       annotations: reads,
     },
@@ -331,6 +337,23 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
       text(
         planResearch(
           brief,
+          server.catalog,
+          (await storage.graphs()).map((g) => g.graph),
+        ),
+      ),
+  );
+  mcp.registerTool(
+    "plan_enrichment",
+    {
+      description:
+        "Design a planning-only graph for a market, a research improvement goal and optional prior lessons. Its agents propose and challenge tests without collecting data. Use plan_research with enrichment for measured coverage.",
+      inputSchema: enrichmentBrief,
+      annotations: reads,
+    },
+    async (args) =>
+      text(
+        planEnrichment(
+          args,
           server.catalog,
           (await storage.graphs()).map((g) => g.graph),
         ),
@@ -366,6 +389,16 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
         next: "Inspect the exact URLs and the pinned review graph before saving. Preflight and check the total run budget. A matched observation still needs human review.",
       });
     },
+  );
+  mcp.registerTool(
+    "evaluate_planning",
+    {
+      description:
+        "Compare saved enrichment studies against independent labels for first proposals, shortlisted dimensions and stops. Pairs require the same pinned market and one changed evidence condition. No model calls, grants or promotions.",
+      inputSchema: evaluatePlanningInput,
+      annotations: reads,
+    },
+    async (args) => text(await evaluatePlanning(storage, args)),
   );
   mcp.registerTool(
     "plan_research_eval",

@@ -24,6 +24,70 @@ It uses real public data and real model calls. Fixtures exist only for determini
 | PIP-320 | 09 · Prove the real end-to-end research workflow                |
 | PIP-321 | 10 · Validate candidate signals against verified later outcomes |
 
+## Research system work orders
+
+[Decision log and evaluation contract](product/RESEARCH_SYSTEM.md) · 29 December 2026. These are local work orders under the existing delivery slices. They describe acceptance criteria, not completed work or new Linear issue numbers.
+
+| Work order | Responsible role | Scope and acceptance |
+| --- | --- | --- |
+| RS-01 · Plan a market | Eve planner · G4, G8 | A conversation and MCP can produce editable, validated, pinned graphs. Compare genuinely different assignments for two unseen markets. No implicit save, run or grant. |
+| RS-02 · Account for every lead | Identity specialist · 03 | Resolve, exclude or hold every discovered candidate. Report source coverage separately from the intended TAM. A wrong-site fixture cannot merge accounts. |
+| RS-03 · Investigate each company | Industry researcher · G6, 04 | Choose tools and bounded subtasks for customers, sites, teams, systems and operational handoffs. Different evidence changes the next action. A register-only lead retains an explicit gap. |
+| RS-04 · Challenge findings | Evidence verifier · 06 | Recheck dated citations, counterevidence and source independence. Reject a wrong entity or an unsupported personal inference. Keep proposals separate from facts. |
+| RS-05 · Design better tests | Enrichment designer and independent critic · G6 | Inspect gaps, propose a field, source, join and falsifier, review and revise or stop. Test error, duplicate, abstention, budget, maximum rounds and offline replay. Plans confer no authority. |
+| RS-06 · Keep account history | CRM implementer · G3, 08 | Search reviewed lists and open the same legal account across runs inside Studio. Preserve dates, conflicting findings, provenance and source links. Keep ambiguous and fixture identities separate. |
+| RS-07 · Evaluate agents | Independent evaluator · 07, G7 | Freeze paired cases and score action quality, citation accuracy, coverage, abstention, cost and replay. Block promotion on a guardrail failure even if a metric improves. |
+| RS-08 · Verify a release | Integration and release owner · G7, H1 | Verify the local journey, failure recovery, exact revision, open gaps, migration impact, rollback and smoke plan. Separate local, provider and deployed evidence. No deployment under the local goal. |
+| RS-09 · Build a dynamic view | Analytics owner · G3, G4, G8 | Eve proposes a dashboard over reviewed data. Save its definition, refresh or replay, reconcile distinct counts including unknowns, and drill into companies and cited evidence. Keep live and fixture views separate. |
+| RS-10 · Give specialists reusable skills | Agent designer · G4, G6 | Expose a versioned skill catalogue to Eve and MCP. Inspect purpose, tools, evidence requirements, stop conditions and evaluation. A new brief can select a different combination. Skills cannot grant new permissions. |
+| RS-11 · Wake Eve and dispatch tasks | Orchestration owner · G1, G6, G7 | From an approved goal and changed evidence, queue visible work against a pinned graph. Check stale leases, duplicate triggers, cancellation, budget stops, review and idle behaviour. Preserve decisions across restarts. |
+
+RS-07 defines the evaluation cases before acceptance of each change. RS-08 collects independent review and only prepares a release after the scoped checks pass. Each role is a work assignment, not a claim that a separate worker is currently running.
+
+### Two-day integration queue
+
+The December 29 operator decision supersedes the LangGraph instructions in G1, G4 and the hosting ticket. [ADR 0002](docs/adr/0002-eve-and-saved-work.md) defines the boundary. The Vercel Eve implementation chat owns the primary source changes. The advising chat owns coordination, scoped secondary changes, review and bottom-up integration. Roles below are assignments. The state records what has actually happened. All rows require local synthetic verification, and any provider or deployed evidence must be identified separately.
+
+| Assignment | Owner and scope | Acceptance | Initial state on 29 December |
+| --- | --- | --- | --- |
+| 01 · Runtime audit | Runtime reviewer · G1, G6 | Identify runner, resume, replay and checkpoint dependencies | Static review returned |
+| 02 · Source planning | Source planner specialist · RS-13 | Preserve manual planning, label model use, remove false attribution | Local unit tests passed, integrated browser run recorded under RS-12 |
+| 03 · Recovery | Execution owner · RS-12 | Retire LangGraph, retain durable outcomes and restart without duplicate calls | 32 local checks and 60 browser tests passed on the integrated runtime |
+| 04 · Framework | Eve integrator · RS-13 | Demonstrate an official framework turn and a registered tool | Local synthetic smoke passed, editor connection pending |
+| 05 · Tool contracts | Tool designer · G4, G8 | Expose scoped inspect, propose and validate operations via conversation and MCP | Queued after 04 |
+| 06 · Canvas | Studio editor · G3 | Edit specialist goals, inputs, outputs and subgraphs, save and reopen a revision | Queued after 05 |
+| 07 · Delegation | Specialist designer · RS-01, RS-10 | A new brief changes the assigned roles or tools for a justified reason | Queued after 05 |
+| 08 · Market coverage | Discovery researcher · RS-02 | Start without an account list, record every resolution, exclusion and hold | Queued after 05 |
+| 09 · Operations | Company researcher · RS-03 | See dated customer, site, team, system and handoff evidence by company | Queued after 08 |
+| 10 · Evidence | Independent verifier · RS-04 | Reject a wrong-site claim and surface disproof and unanswered questions | Queued after 09 |
+| 11 · Improvement | Experiment designer · RS-05 | Propose, criticize and stop bounded experiments without executing them | Local pilot awaits Eve |
+| 12 · Identity and memory | Account owner · RS-14 | A seller correction persists, unauthorized attachment access fails | Queued after 04 |
+| 13 · CRM | Record designer · RS-06 | Open reviewed history and list membership across revisions | Local projection awaits integration |
+| 14 · Analytics | Analytics designer · RS-09 | Reconcile a dashboard with underlying eligible records, including unknowns | Queued after 13 |
+| 15 · Task queue | Schedule owner · RS-11 | Redelivery, cancellation and no-change wakes have no duplicate effects | Queued after 07 |
+| 16 · Evals | Evaluation owner · RS-07 | Score held-out cases, changed evidence, explicit abstention and replay | Synthetic evaluator awaiting integration |
+| 17 · Permissions | Boundary reviewer · G6 | Prove denied tools, budget, tenant and review checks before effects | Queue per slice |
+| 18 · Spec review | Product reviewer · RS-08 | Walk the operator journey against the decision log, flag missing links | Review found provenance, metric and exclusion issues |
+| 19 · Standards review | Quality reviewer · RS-08 | Verify current head, regression checks, compatibility and recovery | Queue per slice |
+| 20 · Integration | Merge coordinator · RS-15 | Check dependency order, reviewed heads, CI, conflicts and merged results | Active in the advising chat |
+
+**Scope for new orders**
+
+- **RS-12 · Execution.** The implementation owner edits `lib/workflow/`, `package.json`, `package-lock.json`, `tests/workflow/` and any direct runtime imports. Remove the compiler dependency and preserve graph contracts, leases, replay and the journal. Exercise a collected failure beside a hold, then reopen and resume.
+- **RS-13 · Vercel Eve.** The implementation owner edits the official agent definition, tool and skill files, package and build configuration, G4 and G8 paths, workflow model wiring, Studio canvas and associated tests. The secondary planner owner covers `app/components/research/`, `app/ingest/page.tsx`, discovery and results links and styles, `lib/agents/source-planner/workflow.ts`, `lib/ingest/ops.ts`, corresponding tests and operator instructions. No custom fallback may claim to be Eve.
+- **RS-14 · Account context.** The account owner edits identity and storage contracts, authenticated API and Studio record views, additive migrations and tests. Separate approved business context from prospect relationships. Prove that a modified browser workspace ID cannot select another account. An external memory service remains unapproved.
+- **RS-15 · Integration.** The advising chat owns `AGENTS.md`, this queue, `product/RESEARCH_SYSTEM.md`, `docs/adr/` and the integration stack. Coordinate one writer per file. Recheck the head after every merge and never publish a disconnected prototype.
+
+**Stack checklist**
+
+- [ ] Establish a reviewed base from the existing local research work, primary and secondary surfaces, and corrected project instructions. Preserve existing history.
+- [ ] Remove LangGraph and exercise the saved Studio pilots, holds, budgets and replay.
+- [ ] Route Studio and MCP through the official Eve framework, then integrate visible specialists and graph editing.
+- [ ] Integrate account memory, prospect history and evidence-linked analytics in Studio.
+- [ ] Exercise the whole system on unfamiliar cases and controlled evidence changes. Record current-head checks, review decisions, CI links, release gaps and rollback.
+
+The merge owner updates the checklist and records actual PR links as heads become eligible. A local commit is not a GitHub merge. An unrun check remains open.
+
 ### Ticket 02a · First hour
 
 Start from a question, not a CSV. Existing CSV discovery is a separate regression baseline. The integration owner wires the ingestion API, worker and route; the operator owner edits `app/ingest/page.tsx`, ingestion styles and `browser/ingest.spec.ts`. The foundation owner handles Ticket 02 below.

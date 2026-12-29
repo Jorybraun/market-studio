@@ -318,6 +318,61 @@ test("a missing run link leaves an editable workspace without starting a replace
   expect(operations).not.toContain("start");
 });
 
+test("an enrichment goal exposes editable specialists and links the reviewed company history to its run", async ({
+  page,
+}) => {
+  await open(page, "market-plan");
+  await page.getByRole("button", { name: "New graph" }).click();
+  await page.getByRole("button", { name: "Search criteria" }).click();
+  const brief = page.getByRole("region", { name: "Research brief" });
+  await brief
+    .getByLabel("Enrichment goal")
+    .fill("Which sources would resolve an unknown handoff?");
+  await brief.getByRole("button", { name: "Preview plan" }).click();
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await page.getByRole("button", { name: "Save r2", exact: true }).click();
+  await expect(page.getByLabel("Save state")).toContainText("Saved r2");
+  await page.getByRole("tab", { name: "Agents", exact: true }).click();
+  const cards = page.getByRole("region", { name: "Agent cards" });
+  await expect(cards).toContainText("Independent research critic");
+  await cards.getByRole("button", { name: /Enrichment researcher/ }).click();
+  await expect(
+    page
+      .getByLabel("Step details")
+      .getByRole("heading", { name: "Enrichment researcher", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: /Ice cream makers · review the evidence/ })
+    .first()
+    .click();
+  await run(page);
+  const link = page.getByRole("button", { name: "Link exact numbers" });
+  const packet = page.getByLabel("Companies to review");
+  await expect(link.or(packet)).toBeVisible({ timeout: 12000 });
+  if (await link.isVisible()) await link.click();
+  await expect(packet).toContainText("Drift Ice Cream");
+  await page.getByRole("button", { name: /^approved$/i }).click();
+  const plans = page.getByRole("region", { name: "Enrichment experiments" });
+  await expect(plans).toContainText("3 reviewed");
+  await expect(plans).toContainText("3 companies");
+  await expect(plans).toContainText("Named integration");
+  await page.getByRole("button", { name: "Companies", exact: true }).click();
+  await page.getByLabel("Search company history").fill("Drift");
+  const history = page.getByRole("region", {
+    name: "Company history",
+    exact: true,
+  });
+  await expect(history).toContainText("Drift Ice Cream");
+  await expect(history).toContainText("amended orders by hand");
+  await history
+    .getByRole("button", { name: /Open run/ })
+    .first()
+    .click();
+  await expect(plans).toContainText("3 reviewed");
+  await page.reload();
+  await expect(plans).toContainText("3 reviewed");
+});
+
 test("a region with no fixture matches shows source coverage, not a confirmed empty market", async ({
   page,
 }) => {

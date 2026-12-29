@@ -20,6 +20,7 @@ import {
   type OperationDependencies,
 } from "./dependencies";
 import { savedEvidence } from "./evidence";
+import { enrichmentStudyOperations } from "./investigator";
 import { choices } from "./routing";
 import { digest, type Claim, type Company } from "./values";
 
@@ -608,5 +609,12 @@ export function agentOperations(dependencies: OperationDependencies) {
         };
       },
     });
-  return [decide, read(1), verify(1), read(2), verify(2)];
+  return [
+    decide,
+    read(1),
+    verify(1),
+    read(2),
+    verify(2),
+    ...enrichmentStudyOperations(dependencies),
+  ];
 }

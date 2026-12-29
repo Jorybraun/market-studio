@@ -774,6 +774,35 @@
   color: var(--ink);
   border-color: var(--ink);
 }
+.gs .gs-roster-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 12px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.gs-roster-card strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.gs-roster-card strong svg {
+  flex: none;
+}
+.gs-roster-card strong svg:last-child {
+  margin-left: auto;
+}
+.gs-roster-card span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
 .gs-config,
 .gs-form,
 .gs-trace {
@@ -1192,4 +1221,37 @@
 
 .gs-crumbs[hidden] {
   display: none;
+}
+.gs .gs-accounts {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  margin: 0;
+  width: 100%;
+  height: auto;
+  flex: 1;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.gs .gs-accounts select {
+  max-width: min(48vw, 480px);
+}
+.gs .gs-accounts .gs-account-counts {
+  margin-bottom: 16px;
+}
+.gs-accounts .gs-account-claim {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .gs .gs-accounts {
+    display: block;
+  }
+  .gs .gs-accounts select {
+    max-width: 100%;
+    width: 100%;
+  }
+  .gs .gs-accounts .gs-research-tools {
+    flex-wrap: wrap;
+  }
 }

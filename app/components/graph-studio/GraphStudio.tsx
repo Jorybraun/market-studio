@@ -9,6 +9,9 @@ import type {
 } from "../../../lib/workflow/contract";
 import type { DataDefinition, SavedData } from "../../../lib/workflow/data";
 import { AddStep, type Container } from "./AddStep";
+import { AccountHistory } from "./AccountHistory";
+import { AgentRoster } from "./AgentRoster";
+import type { AccountEntry } from "./account-history";
 import { errorText, send } from "./client";
 import { Config } from "./Config";
 import { EveBar } from "./EveBar";
@@ -51,12 +54,14 @@ const isRun = (part: string) => /^(pass|item):/.test(part);
 
 export function GraphStudio() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [accounts, setAccounts] = useState<AccountEntry[] | null>(null);
+  const [fetching, setFetching] = useState(false);
   const [histories, setHistories] = useState<Record<string, History>>({});
   const [issues, setIssues] = useState<Record<string, Issue[]>>({});
   const [root, setRoot] = useState("market-plan");
   const [trail, setTrail] = useState<Crumb[]>([]);
   const [selected, setSelected] = useState<Selection>(null);
-  const [tab, setTab] = useState<"config" | "trace">("config");
+  const [tab, setTab] = useState<"config" | "agents" | "trace">("config");
   const [drawer, setDrawer] = useState(true);
   const [runId, setRunId] = useState<string | null>(null);
   const [viewing, setViewing] = useState(false);
@@ -403,6 +408,32 @@ export function GraphStudio() {
     if (run && run.graph !== root) setRoot(run.graph);
     setTrail((t) => t.map(({ node }) => ({ node })));
     setViewing(false);
+  };
+  const openAccounts = async (id?: string) => {
+    setFetching(true);
+    setNotice(null);
+    try {
+      if (!id) {
+        setAccounts(await send<AccountEntry[]>({ op: "accounts" }));
+        return;
+      }
+      const snapshot =
+        workspace.runs.find((r) => r.id === id) ??
+        (await send<RunSnapshot>({ op: "snapshot", run: id }));
+      if (!workspace.revisions[graphKey(snapshot.graph, snapshot.revision)])
+        throw Error("This run’s graph revision is unavailable.");
+      go(snapshot.graph);
+      setRun(snapshot);
+      setRunId(id);
+      setTab("trace");
+      setDrawer(true);
+      setViewing(true);
+      setAccounts(null);
+    } catch (error) {
+      fail(error);
+    } finally {
+      setFetching(false);
+    }
   };
 
   const store = async (draft: Draft, before?: SavedGraph) => {
@@ -791,6 +822,27 @@ export function GraphStudio() {
       ? "Connection"
       : definition.name;
 
+  if (accounts)
+    return (
+      <main className="gs">
+        <header className="gs-top">
+          <button disabled={fetching} onClick={() => setAccounts(null)}>
+            Back to graph
+          </button>
+          <button disabled={fetching} onClick={() => openAccounts()}>
+            Refresh lists
+          </button>
+          {fetching && <small role="status">Loading…</small>}
+          {notice && <span role="alert">{notice.text}</span>}
+        </header>
+        <AccountHistory
+          entries={accounts}
+          openRun={(id) => {
+            if (!fetching) void openAccounts(id);
+          }}
+        />
+      </main>
+    );
   return (
     <main className="gs">
       <header className="gs-top">
@@ -807,6 +859,9 @@ export function GraphStudio() {
         </select>
         <button onClick={() => createGraph("plan")}>
           <Plus size={14} /> New graph
+        </button>
+        <button disabled={fetching} onClick={() => openAccounts()}>
+          {fetching ? "Loading…" : "Companies"}
         </button>
         <span className="gs-state" role="status" aria-label="Save state">
           {viewing && run
@@ -1088,13 +1143,36 @@ export function GraphStudio() {
               </button>
               <button
                 role="tab"
+                aria-selected={tab === "agents"}
+                onClick={() => setTab("agents")}
+              >
+                Agents
+              </button>
+              <button
+                role="tab"
                 aria-selected={tab === "trace"}
                 onClick={() => setTab("trace")}
               >
                 Live trace
               </button>
             </div>
-            {tab === "config" ? (
+            {tab === "agents" ? (
+              <AgentRoster
+                graph={definition}
+                workspace={workspace}
+                viewing={viewing}
+                resolve={(id, revision) =>
+                  viewing
+                    ? workspace.revisions[graphKey(id, revision)]
+                    : draftOf(id)?.definition
+                }
+                open={(path, id) => {
+                  setTrail([...trail, ...path.map((node) => ({ node }))]);
+                  setSelected({ type: "node", id });
+                  setTab("config");
+                }}
+              />
+            ) : tab === "config" ? (
               <Config
                 definition={definition}
                 context={workspace}

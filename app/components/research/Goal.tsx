@@ -2,7 +2,6 @@ import {
   ArrowRight,
   Workflow,
   ArrowUp,
-  Sparkles,
   Building2,
   Undo2,
   Ellipsis,
@@ -159,7 +158,7 @@ export function Goal({
       ? fresh
         ? "Draft with local rules"
         : "Send to local rules"
-      : "Send message";
+      : "Request model suggestion";
 
   async function readPage(approvedPage: string) {
     setPending("Reading your website…");
@@ -213,7 +212,7 @@ export function Goal({
     return (
       <section className="goal company">
         <span className="line eyebrow">
-          <Workflow size={15} /> Eve /{" "}
+          <Workflow size={15} /> Source planning /{" "}
           {draft ? "Your company" : "Possible markets"}
         </span>
         {gateway && <GatewayModel {...gateway} disabled={locked} />}
@@ -274,8 +273,10 @@ export function Goal({
             <h2>Which market should we investigate?</h2>
             <span>{profile?.description}</span>
             <small>
-              Based on {profile?.site || "your company description"}. These are
-              hypotheses, not search results. Choose one to review the searches.
+              The model suggested these markets based on{" "}
+              {profile?.site || "your company description"}. Choose a hypothesis
+              to draft searches with local rules. You can review and edit them
+              before running.
             </small>
             {ideas.map((idea) => (
               <button
@@ -314,7 +315,7 @@ export function Goal({
               </button>
             ))}
             <div className="line wrap">
-              <button onClick={reset}>Back to chat</button>
+              <button onClick={reset}>Back to planner</button>
               <button
                 onClick={() => {
                   setIdeas([]);
@@ -354,16 +355,16 @@ export function Goal({
     </>
   );
   return (
-    <div className="eve">
-      <div className="line eve-heading">
-        <Sparkles size={16} />
-        <strong>Eve</strong>
+    <div className="source-planner">
+      <div className="line source-planner-heading">
+        <Workflow size={16} />
+        <strong>Source planning</strong>
         {focus ? (
           <>
             <ChevronRight size={13} />
             <button
               type="button"
-              className="quiet eve-focus"
+              className="quiet source-planner-focus"
               disabled={locked}
               onClick={() => open(focus)}
               title={focusLabel}
@@ -373,15 +374,15 @@ export function Goal({
             <button
               type="button"
               className="quiet push"
-              aria-label="Eve options"
-              title="Company and chat options"
-              popoverTarget="eve-options"
+              aria-label="Planner options"
+              title="Company and planning options"
+              popoverTarget="source-planner-options"
             >
               <Ellipsis size={17} />
             </button>
             <div
               popover="auto"
-              id="eve-options"
+              id="source-planner-options"
               className="card-picker"
               onClick={(e) => {
                 if ((e.target as Element).closest("button"))
@@ -391,7 +392,7 @@ export function Goal({
               {companyTools}
               {!!messages.length && (
                 <button disabled={locked} onClick={clear}>
-                  Clear chat
+                  Clear history
                 </button>
               )}
             </div>
@@ -399,18 +400,18 @@ export function Goal({
         ) : (
           messages.length > 0 && (
             <button className="push quiet" disabled={locked} onClick={clear}>
-              Clear chat
+              Clear history
             </button>
           )
         )}
       </div>
-      <Conversation className="thread" aria-label="Conversation with Eve">
+      <Conversation className="thread" aria-label="Planning history">
         <ConversationContent className="turns">
           {unavailable && (
             <p>
               {busy
                 ? "Checking planner…"
-                : "Eve is unavailable. You can still edit the cards manually."}
+                : "Source suggestions are unavailable. You can still edit the cards manually."}
             </p>
           )}
           {!unavailable &&
@@ -445,7 +446,7 @@ export function Goal({
                         )
                       }
                     >
-                      {model && "Ask Eve: "}PIPEY · London hiring
+                      {model && "Draft with model · "}PIPEY · London hiring
                     </button>
                     <button
                       disabled={locked || !!value.trim()}
@@ -457,7 +458,7 @@ export function Goal({
                         )
                       }
                     >
-                      {model && "Ask Eve: "}UK buy-side advisory
+                      {model && "Draft with model · "}UK buy-side advisory
                     </button>
                   </div>
                 </MessageContent>
@@ -468,7 +469,7 @@ export function Goal({
               <MessageContent>
                 <strong>Find your first customer</strong>
                 <p>
-                  Let’s turn your offer into a signal you can check on public
+                  Describe your offer to draft a signal you can check on public
                   company pages.
                 </p>
                 {profile && <p>Using your saved company description.</p>}
@@ -477,7 +478,11 @@ export function Goal({
             </Message>
           )}
           {focus && (
-            <div className="eve-selection" key={focus} title={focusDetail}>
+            <div
+              className="source-planner-selection"
+              key={focus}
+              title={focusDetail}
+            >
               {focusDetail}
             </div>
           )}
@@ -502,7 +507,7 @@ export function Goal({
           )}
           {drafting && (
             <span role="status">
-              {local ? "Applying local rules…" : "Waiting for Eve’s response…"}
+              {local ? "Applying local rules…" : "Preparing a suggestion…"}
             </span>
           )}
           {!busy && (review || undo) && (
@@ -599,7 +604,7 @@ export function Goal({
                 proposed
                   ? local
                     ? "Or name a different buyer…"
-                    : "Or tell Eve what to change…"
+                    : "Or describe what to change…"
                   : interview
                     ? "Your answer…"
                     : local
@@ -609,9 +614,9 @@ export function Goal({
                           ? "Set buyer to Head of Engineering"
                           : "Open criteria"
                       : focus
-                        ? "Ask Eve to edit this card…"
+                        ? "Describe a change to this card…"
                         : messages.length
-                          ? "Ask Eve to change a card…"
+                          ? "Describe a change to a card…"
                           : "What do you sell, and to whom?"
               }
               onChange={(e) => {
@@ -638,7 +643,7 @@ export function Goal({
           </div>
           <small>
             {model
-              ? "The selected model receives chat, public workflow details and your company profile."
+              ? "The selected model receives planning history, public workflow details and your company profile."
               : !fresh
                 ? hasThesis
                   ? "Try “Why this market?” or “What would disprove this?”"
