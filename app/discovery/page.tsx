@@ -490,7 +490,7 @@ export default function Studio() {
         {hasCard && !open(r) && <a href="/ingest?new">Plan sources</a>}
         <select
           className="push"
-          disabled={busy || !!open(r)}
+          disabled={!ready || busy || !!open(r)}
           aria-label="Saved workflows"
           value={version}
           onChange={(e) => {

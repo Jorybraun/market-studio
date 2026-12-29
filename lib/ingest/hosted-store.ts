@@ -10,7 +10,12 @@ import {
   type Step,
 } from "./collect";
 import { checkReviewedPlan, checkRetry, startApproval } from "./approval";
-import { mentions } from "./extract";
+import {
+  listedDocument,
+  listingSql,
+  readCapture,
+  type ListedCapture,
+} from "./capture-reader";
 import { Budget, fixtureOrigin, Skip } from "./net";
 import {
   hasRetryBudget,
@@ -541,36 +546,16 @@ export class HostedIngest {
   async documents(run: number): Promise<DocumentRow[]> {
     const d = await this.version((await this.run(run)).version);
     return (
-      await this.s.many<Omit<DocumentRow, "mentions"> & { text: string }>(
-        'select id,source,kind,url,title,publisher,dated,basis as "dateBasis",observed,change,raw hash,origin,text from ingest_documents where run=? order by id',
+      await this.s.many<ListedCapture>(
+        listingSql(this.s.dialect === "postgres"),
         run,
       )
-    ).map(({ text, ...r }) => ({
-      ...r,
-      mentions: mentions(text, d.brief.clues, d.brief.against),
-    }));
+    ).map((row) => listedDocument(row, d.brief));
   }
   async detail(id: number): Promise<DocumentDetail> {
-    const r = await this.s.one<
-      Omit<DocumentRow, "mentions"> & {
-        text: string;
-        run: number;
-        receipt: string;
-        body: Uint8Array;
-      }
-    >(
-      'select d.id,run,source,kind,url,title,publisher,dated,basis as "dateBasis",observed,change,raw hash,origin,text,receipt,b.body from ingest_documents d join ingest_blobs b on b.hash=d.raw where d.id=?',
-      id,
-    );
-    if (!r) throw Error("Unknown document");
-    const { body, run, receipt, ...rest } = r;
-    const d = await this.version((await this.run(run)).version);
-    return {
-      ...rest,
-      receipt: JSON.parse(receipt),
-      raw: Buffer.from(body).toString("utf8").slice(0, 200000),
-      mentions: mentions(r.text, d.brief.clues, d.brief.against),
-    };
+    const saved = await readCapture(this.s, id);
+    if (!saved) throw Error("Unknown document");
+    return saved.document;
   }
   async companies(run: number): Promise<Company[]> {
     const rows = await this.s.many<Company>(

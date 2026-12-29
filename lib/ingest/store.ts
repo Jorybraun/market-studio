@@ -9,7 +9,12 @@ import {
   type Step,
 } from "./collect";
 import { checkReviewedPlan, checkRetry, startApproval } from "./approval";
-import { mentions } from "./extract";
+import {
+  listedDocument,
+  listingSql,
+  readCapture,
+  type ListedCapture,
+} from "./capture-reader";
 import { Budget, fixtureOrigin, Skip } from "./net";
 import {
   hasRetryBudget,
@@ -588,35 +593,13 @@ export class Ingest {
   documents(run: number): DocumentRow[] {
     const d = this.version(this.run(run).version);
     return this.s
-      .many<
-        Omit<DocumentRow, "mentions"> & { text: string }
-      >("select id,source,kind,url,title,publisher,dated,basis dateBasis,observed,change,raw hash,origin,text from ingest_documents where run=? order by id", run)
-      .map(({ text, ...r }) => ({
-        ...r,
-        mentions: mentions(text, d.brief.clues, d.brief.against),
-      }));
+      .many<ListedCapture>(listingSql(false), run)
+      .map((row) => listedDocument(row, d.brief));
   }
   detail(id: number): DocumentDetail {
-    const r = this.s.one<
-      Omit<DocumentRow, "mentions"> & {
-        text: string;
-        run: number;
-        receipt: string;
-        body: Uint8Array;
-      }
-    >(
-      "select d.id,run,source,kind,url,title,publisher,dated,basis dateBasis,observed,change,raw hash,origin,text,receipt,b.body from ingest_documents d join ingest_blobs b on b.hash=d.raw where d.id=?",
-      id,
-    );
-    if (!r) throw Error("Unknown document");
-    const { body, run, receipt, ...rest } = r;
-    const d = this.version(this.run(run).version);
-    return {
-      ...rest,
-      receipt: JSON.parse(receipt),
-      raw: Buffer.from(body).toString("utf8").slice(0, 200000),
-      mentions: mentions(r.text, d.brief.clues, d.brief.against),
-    };
+    const saved = readCapture(this.s, id);
+    if (!saved) throw Error("Unknown document");
+    return saved.document;
   }
   companies(run: number): Company[] {
     const rows = this.s.many<Company>(
