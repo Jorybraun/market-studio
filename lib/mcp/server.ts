@@ -715,7 +715,7 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
     "inspect_run",
     {
       description:
-        "Read structural status and recorded attempts per operation card. effects covers the entire run. Give node to prioritize a root card or activityPath to prioritize nested activity using item:* or pass:*. Omitted cards and unattributed attempts are separate. Active runs can change. Handoffs are sender reports. No delivery or accuracy verification, payloads or execution.",
+        "Read structural status and recorded attempts per operation card. effects covers the entire run. Give node to prioritize a root card or activityPath to prioritize nested activity using item:* or pass:*. incoming counts direct source exits per recorded receiving step, even for skipped cards. An emitted exit does not prove input use. Check omittedIncoming and omittedCards. Active runs can change. Handoffs are sender reports. No delivery or accuracy verification, payloads or execution.",
       inputSchema: z.strictObject({
         run: z.string().min(1).max(80),
         node: id.optional(),

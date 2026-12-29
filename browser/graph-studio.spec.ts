@@ -2637,6 +2637,8 @@ test("Studio and HTTP MCP check expected exits, show a counterexample and leave 
     .filter({ hasText: "Extra check" });
   await skipped.locator("summary").click();
   await expect(skipped).toContainText("Never started");
+  await expect(skipped).toContainText("route.other → source");
+  await expect(skipped).toContainText("0 emitted · 1 other exit");
   await expect(skipped).not.toContainText("Highest card attempt");
   await expect(skipped).toContainText("1 skipped");
   await history.getByRole("button", { name: "Close history" }).click();
@@ -3471,6 +3473,26 @@ test("a blank canvas becomes an editable connected agent graph with typed handof
     await expect(row).toContainText("Highest card attempt 1 · 0 call retries");
   }
   await expect(activity).not.toContainText("linen.example");
+  const receiving = readers.filter({ hasText: "Comparison reader" });
+  await expect(receiving).toContainText("reader-1.observed → source1");
+  await expect(receiving).toContainText("1 emitted · 0 other exit");
+  expect(beforeActivity.activity.cards).toContainEqual(
+    expect.objectContaining({
+      path: ["compare"],
+      incoming: [
+        {
+          from: "reader-1",
+          port: "observed",
+          input: "source1",
+          emitted: 1,
+          otherExit: 0,
+          sourceSkipped: 0,
+          unresolved: 0,
+        },
+      ],
+      omittedIncoming: 0,
+    }),
+  );
   if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1") {
     await activity.scrollIntoViewIfNeeded();
     await page.screenshot({
@@ -3483,9 +3505,8 @@ test("a blank canvas becomes an editable connected agent graph with typed handof
     await activity.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
   ).toBe(true);
   await page.setViewportSize({ width: 1360, height: 864 });
-  await readers
-    .filter({ hasText: "Dispatch reader" })
-    .getByRole("button", { name: "Open recorded card" })
+  await receiving
+    .getByRole("button", { name: "Open upstream card · reader-1" })
     .click();
   await expect(
     page.getByRole("region", { name: "Data: observed" }),

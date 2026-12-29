@@ -10,7 +10,11 @@ export const activityPath = z
   .min(1)
   .max(32);
 
-type Observation = Pick<TraceEvent, "sequence" | "attempt" | "status" | "path">;
+type Observation = Pick<
+  TraceEvent,
+  "sequence" | "attempt" | "status" | "path"
+> &
+  Partial<Pick<TraceEvent, "port">>;
 type Effects = {
   modelCalls: number;
   sourceReads: number;
@@ -89,7 +93,74 @@ type Card = {
   maxAttempt: number;
   retries: number;
   effects: Effects;
+  incoming: Incoming[];
+  omittedIncoming: number;
 };
+
+type Incoming = {
+  from: string;
+  port: string;
+  input: string;
+  emitted: number;
+  otherExit: number;
+  sourceSkipped: number;
+  unresolved: number;
+};
+
+// This is a trace of the source port for each recorded receiving invocation.
+// A sibling may emit even if another required input causes the receiver to
+// skip. Neither a read by the receiver nor a claim's provenance follows.
+function incomingRoutes(
+  graph: GraphDefinition,
+  card: Card,
+  receivers: Observation[],
+  recorded: Map<string, Observation>,
+) {
+  const operations = new Set(
+    graph.nodes.filter((n) => n.kind === "operation").map((n) => n.id),
+  );
+  const wiredPorts = new Map<string, Set<string>>();
+  for (const { from } of graph.edges) {
+    const ports = wiredPorts.get(from.node) ?? new Set<string>();
+    ports.add(from.port);
+    wiredPorts.set(from.node, ports);
+  }
+  const edges = graph.edges.filter(
+    ({ from, to }) => to.node === card.path.at(-1) && operations.has(from.node),
+  );
+  // Bound work before joining potentially large batches.
+  card.omittedIncoming = Math.max(0, edges.length - 8);
+  for (const { from, to } of edges.slice(0, 8)) {
+    const counts: Incoming = {
+      from: from.node,
+      port: from.port,
+      input: to.port,
+      emitted: 0,
+      otherExit: 0,
+      sourceSkipped: 0,
+      unresolved: 0,
+    };
+    for (const receiver of receivers) {
+      // Join on the concrete parent, including the exact item and pass.
+      // Only the declared endpoints and counts leave this function.
+      const source = recorded.get(
+        JSON.stringify([...receiver.path.slice(0, -1), from.node]),
+      );
+      if (!source || source.sequence >= receiver.sequence) counts.unresolved++;
+      else if (source.status === "skipped" && source.port === null)
+        counts.sourceSkipped++;
+      else if (
+        source.status !== "complete" ||
+        !source.port ||
+        !wiredPorts.get(from.node)?.has(source.port)
+      )
+        counts.unresolved++;
+      else if (source.port === from.port) counts.emitted++;
+      else counts.otherExit++;
+    }
+    card.incoming.push(counts);
+  }
+}
 
 // A parent never inherits its child's effects. Follow the specific body at
 // every occurrence, including when two different parents use the same graph.
@@ -107,6 +178,7 @@ function locate(pins: Pins, concrete: readonly string[]) {
       const key = graph.id + "@" + revision + "/" + node.id;
       if (!/^[a-f0-9]{64}$/.test(pins.manifest.operations[key] ?? "")) return;
       return {
+        definition: graph,
         path,
         graph: graph.id,
         revision,
@@ -168,13 +240,22 @@ export function cardActivity(
   }
   const cards = new Map<string, Card>();
   const byInvocation = new Map<string, Card>();
+  const recorded = new Map<string, Observation>();
+  const instances = new Map<
+    Card,
+    { graph: GraphDefinition; events: Observation[] }
+  >();
   for (const [key, event] of latest) {
     if (tied.has(key)) continue;
-    const pin = locate(pins, event.path);
-    if (!pin) continue;
+    const location = locate(pins, event.path);
+    if (!location) continue;
+    const { definition, ...pin } = location;
+    recorded.set(key, event);
     const group = JSON.stringify(pin.path);
-    const card = cards.get(group) ?? {
+    const card: Card = cards.get(group) ?? {
       ...pin,
+      incoming: [],
+      omittedIncoming: 0,
       invocations: 0,
       skipped: 0,
       maxAttempt: 0,
@@ -188,6 +269,12 @@ export function cardActivity(
       byInvocation.set(key, card);
     }
     cards.set(group, card);
+    const batch = instances.get(card) ?? {
+      graph: definition,
+      events: [] as Observation[],
+    };
+    batch.events.push(event);
+    instances.set(card, batch);
   }
   // Join before masking keys. An orphan from one item cannot borrow the
   // identity of another, even when their grouped paths are identical.
@@ -214,7 +301,16 @@ export function cardActivity(
   // Keep counting all remaining effects, even if a single path is too deep.
   let available = 11000;
   for (const row of rows) {
-    const bytes = Buffer.byteLength(JSON.stringify(row)) + 1;
+    const size = () => Buffer.byteLength(JSON.stringify(row)) + 1;
+    if (visible.length < 40 && size() <= available) {
+      const batch = instances.get(row)!;
+      incomingRoutes(batch.graph, row, batch.events, recorded);
+      while (row.incoming.length && size() > available) {
+        row.incoming.pop();
+        row.omittedIncoming++;
+      }
+    }
+    const bytes = size();
     if (visible.length < 40 && bytes <= available) {
       visible.push(row);
       available -= bytes;
@@ -224,7 +320,7 @@ export function cardActivity(
   }
   return {
     scope:
-      "Operation attempts grouped across items and passes, including retries. Limits can stop a card before a journal entry. Dispatch, delivery and evidence quality are unverified.",
+      "Operation attempts grouped across items and passes, including retries. Incoming counts describe direct operation exits per recorded receiving step, even when skipped. Limits can stop a card before a journal entry. Input use, delivery and evidence quality are unverified.",
     cards: visible,
     omittedCards: rows.length - visible.length,
     omitted,
