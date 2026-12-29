@@ -97,6 +97,7 @@ async function smoke(options: {
     const child = spawn(process.execPath, ["scripts/smoke.mjs"], {
       cwd: process.cwd(),
       env: {
+        NODE_ENV: "test",
         STUDIO_SMOKE_URL: "http://127.0.0.1:" + address.port,
         STUDIO_ACCESS_TOKEN: "a".repeat(32),
         VERCEL_AUTOMATION_BYPASS_SECRET: "test-bypass-secret",
