@@ -1,8 +1,10 @@
 // Opt-in Playwright fixture. Exercises Eve's tool protocol on a synthetic
-// workspace. It can only create or revise one fictional market question.
+// workspace. Its behavior depends on the types on the canvas. This file is
+// loaded only by an explicitly enabled test server.
 import { mockModel } from "eve/evals";
 import { z } from "zod";
-import { graphDefinition } from "../../workflow/contract";
+import { researchModelRefs } from "../../workflow-operations/models";
+import { graphDefinition, type GraphDefinition } from "../../workflow/contract";
 import type { GraphBuilderModel } from ".";
 
 export const simulatedPlanner: GraphBuilderModel = () =>
@@ -20,12 +22,30 @@ export const simulatedPlanner: GraphBuilderModel = () =>
         return call("propose_workflow", { draft: checked.data.draft });
       const graph = graphDefinition.safeParse(toolResults[0].output);
       if (
+        graph.success &&
+        toolResults.length === 1 &&
+        graph.data.inputs.item?.type === "company" &&
+        graph.data.outputs.result?.type === "company" &&
+        graph.data.nodes.some(
+          (n) => n.kind === "operation" && n.operation === "verify-facts",
+        )
+      ) {
+        const { goal } = z
+          .object({ goal: z.string() })
+          .parse(JSON.parse(lastUserMessage ?? "{}"));
+        return call(
+          "validate_workflow",
+          simulatedSpecialists(graph.data, goal),
+        );
+      }
+      if (
         !graph.success ||
         toolResults.length > 1 ||
         graph.data.nodes.length > 1
       )
         return call("abstain", {
-          reason: "This simulation only edits one market question.",
+          reason:
+            "This simulation edits a market question or adds a handoff to a company investigation.",
         });
       const existing = graph.data.nodes[0];
       if (
@@ -83,3 +103,86 @@ export const simulatedPlanner: GraphBuilderModel = () =>
       });
     },
   });
+
+// This model reply only splices the existing company output into two cards.
+// The previous reader, verifier, company type and discovery plan stay intact.
+function simulatedSpecialists(graph: GraphDefinition, goal: string) {
+  const card = (
+    id: string,
+    title: string,
+    prompt: string,
+    routes: string[],
+  ) => ({
+    type: "addNode",
+    node: {
+      id,
+      title,
+      kind: "operation",
+      operation: "company-specialist",
+      revision: 1,
+      config: {
+        name: id,
+        goal,
+        prompt,
+        assumptions: ["Frequency is unknown."],
+        stopConditions: ["Abstain when no checked source is available."],
+        model: researchModelRefs.reader,
+        tools: [
+          "inspect_evidence",
+          "inspect_contrary",
+          id === "reviewer" ? "inspect_handoff" : "inspect_coverage",
+        ],
+        choices: routes.map((route) => ({
+          route,
+          meaning:
+            route === "exceptions"
+              ? "Check a competing explanation."
+              : "Inspect the documented handoff.",
+        })),
+        maxSteps: 5,
+        spendingLimitCents: 20,
+      },
+    },
+  });
+  const ending = graph.edges.filter(
+    (e) => e.to.node === "output" && e.to.port === "result",
+  );
+  const connect = (node: string, port: string, to: string) => ({
+    type: "connect",
+    edge: {
+      id: node + "-" + port + "-route",
+      from: { node, port },
+      to: { node: to, port: to === "output" ? "result" : "company" },
+    },
+  });
+  return {
+    summary: "Simulated handoff with two editable Eve specialists",
+    assumptions: [
+      "Fictional records and a scripted model. Check every proposed route.",
+    ],
+    subgraphs: [],
+    changes: [
+      card(
+        "triage",
+        "Process triage",
+        "Compare the reported process with the alternative explanation.",
+        ["manual", "exceptions"],
+      ),
+      card(
+        "reviewer",
+        "Exception reviewer",
+        "Check the previous handoff and identify the next independent source.",
+        ["review"],
+      ),
+      ...ending.flatMap((edge) => [
+        { type: "disconnect", id: edge.id },
+        connect(edge.from.node, edge.from.port, "triage"),
+      ]),
+      connect("triage", "manual", "output"),
+      connect("triage", "exceptions", "reviewer"),
+      connect("triage", "unknown", "output"),
+      connect("reviewer", "review", "output"),
+      connect("reviewer", "unknown", "output"),
+    ],
+  };
+}

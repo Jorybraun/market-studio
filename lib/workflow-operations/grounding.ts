@@ -46,3 +46,15 @@ export function citations(value: Json): Evidence[] {
     ? Object.values(value).flatMap(citations)
     : [];
 }
+
+// A value the agent worked out must still point at what it worked from.
+export function uncited(value: Json): string | undefined {
+  const rows = Array.isArray(value)
+    ? value.map((row) => (row as { value: Json }).value)
+    : [value];
+  for (const row of rows)
+    for (const [name, field] of Object.entries(
+      row as Record<string, { value: Json; evidence: Json[] }>,
+    ))
+      if (field.value !== null && !field.evidence.length) return name;
+}

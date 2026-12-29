@@ -1214,3 +1214,90 @@ test("scripted Eve edits a draft from conversation and MCP without treating a ty
   );
   expect(JSON.parse(await call("get_graph", { graph: id }))).toEqual(saved);
 });
+
+test("a scripted Eve specialist handoff is editable, reviewed and replayed on a pinned market", async ({
+  page,
+  baseURL,
+}) => {
+  const call = await agent(baseURL);
+  const { definitions } = JSON.parse(
+    await call("plan_research", {
+      prefix: "dispatch-" + crypto.randomUUID().slice(0, 8),
+      name: "Fictional dispatch check",
+      question: "What changes between order intake and packing?",
+      industries: ["10520"],
+      region: null,
+      clues: ["amended orders by hand"],
+      against: ["automatically sync revised orders"],
+      supportingQuery: "order amendments phone cutoff",
+      contraryQuery: "wholesale order amendment portal",
+      kind: "workflow_step",
+    }),
+  );
+  const [sources, discovery, body, root] = definitions;
+  for (const definition of [sources, discovery, body])
+    await call("save_graph", { definition, baseRevision: 0 });
+  await open(page, body.id);
+  const eve = page.getByRole("region", { name: "Eve", exact: true });
+  await eve
+    .getByRole("textbox")
+    .fill("Test a handoff against the current order evidence.");
+  await eve.getByRole("textbox").press("Enter");
+  await expect(eve).toContainText(
+    "Simulated handoff with two editable Eve specialists",
+  );
+  await eve.getByRole("button", { name: "Apply", exact: true }).click();
+  const agents = page.getByRole("tab", { name: "Agents", exact: true });
+  await agents.click();
+  const cards = page.getByRole("region", { name: "Agent cards" });
+  await expect(cards).toContainText("Process triage");
+  await expect(cards).toContainText("inspect_contrary");
+  await cards.getByRole("button", { name: /Exception reviewer/ }).click();
+  const step = page.getByLabel("Step details");
+  await step
+    .getByRole("textbox", { name: "goal", exact: true })
+    .fill("Find who owns exceptions at the packing station.", {
+      timeout: 5000,
+    });
+  await expect(step.getByLabel("inspect_handoff")).toBeChecked();
+  await expect(
+    step.getByRole("textbox", { name: "stop conditions 1", exact: true }),
+  ).toHaveValue(/Abstain/);
+  await page.getByRole("button", { name: "Save r2", exact: true }).click();
+  await expect(page.getByLabel("Save state")).toContainText("Saved r2");
+  const updated = JSON.parse(
+    await call("get_graph", { graph: body.id, revision: 2 }),
+  );
+  expect(
+    updated.definition.nodes.find((n: { id: string }) => n.id === "reviewer")
+      .config.goal,
+  ).toContain("packing station");
+  root.nodes.find((n: { kind: string }) => n.kind === "foreach").body.revision =
+    2;
+  await call("save_graph", { definition: root, baseRevision: 0 });
+  await open(page, root.id);
+  await run(page);
+  const link = page.getByRole("button", { name: "Link exact numbers" });
+  const packet = page.getByLabel("Companies to review");
+  await expect(link.or(packet)).toBeVisible({ timeout: 15000 });
+  if (await link.isVisible()) await link.click();
+  await expect(packet).toContainText("Drift Ice Cream", { timeout: 18000 });
+  await page.getByRole("button", { name: /^approved$/i }).click();
+  await expect(page.getByLabel("Reviewed companies")).toBeVisible();
+  await agents.click();
+  const handoffs = cards.getByRole("region", { name: "Specialist handoffs" });
+  await expect(handoffs).toContainText(/Drift Ice Cream.*manual/i);
+  await expect(handoffs).toContainText(/Summit Scoops.*Abstained/);
+  const exception = handoffs
+    .locator("details")
+    .filter({ hasText: /Glacier Kitchen.*reviewer/i });
+  await exception.locator("summary").click();
+  await expect(exception).toContainText("automatically sync revised orders");
+  await expect(exception).toContainText("Check which exceptions");
+  await expect(exception).toContainText("Fixture");
+  const completed = JSON.parse(await call("list_runs")).find(
+    (r: { graph: string }) => r.graph === root.id,
+  );
+  const replay = JSON.parse(await call("replay_run", { run: completed.run }));
+  expect(replay).toMatchObject({ status: "same", changes: [], missing: [] });
+});

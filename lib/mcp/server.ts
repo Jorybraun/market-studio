@@ -698,6 +698,53 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
     },
   );
   mcp.registerTool(
+    "replay_run",
+    {
+      description:
+        "Check a completed run against its pinned graph and journal offline. Changed paths and missing receipts use item numbers scoped to this response. Open Studio to review the underlying evidence.",
+      inputSchema: { run: z.string().min(1).max(100) },
+      annotations: reads,
+    },
+    async ({ run: id }) => {
+      const saved = await storage.run(id);
+      if (!saved || saved.status !== "complete")
+        throw Error("Choose a completed run");
+      const { status, changes, missing } = await server.workflow
+        .replay(id)
+        .catch(() => {
+          throw Error("Replay failed. Inspect the recorded run in Studio.");
+        });
+      // A foreach key can be a URL or a passage. Preserve correlation within
+      // this response only, including repeated keys under different parents.
+      const aliases = new Map<string, number>();
+      const route = (path: string[]) =>
+        path.map((segment, index) => {
+          if (!segment.startsWith("item:")) return segment;
+          const key = JSON.stringify(path.slice(0, index + 1));
+          if (!aliases.has(key)) aliases.set(key, aliases.size + 1);
+          return "item:" + aliases.get(key);
+        });
+      return text({
+        run: id,
+        graph: saved.graph,
+        revision: saved.revision,
+        status,
+        changes: changes.map(({ path, before, after }) => ({
+          path: route(path),
+          before,
+          after,
+        })),
+        missing: missing.map(({ path, reason }) => ({
+          path: route(path),
+          reason:
+            reason === "No decision was recorded for this review"
+              ? "Missing review decision"
+              : "Missing recorded result",
+        })),
+      });
+    },
+  );
+  mcp.registerTool(
     "stop_run",
     {
       description: "Stop a run for good.",

@@ -14,6 +14,7 @@ import { createOperationCatalog } from "../../lib/workflow-operations";
 import { researchModelRefs } from "../../lib/workflow-operations/models";
 import { starterGraphs } from "../../lib/workflow-templates";
 import { testDependencies } from "../../lib/workflow-test-data";
+import { graph as fixtureGraph, op, port } from "./fixture";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -55,6 +56,73 @@ async function setup(fixture = false) {
   }
   return { client, preflight, store, storage, workflow, dependencies };
 }
+
+test("MCP replay correlates changed items without exposing keys, outputs or effect text", async () => {
+  const { client, workflow } = await setup();
+  const ref = await workflow.save(
+    fixtureGraph(
+      "replay",
+      {},
+      { result: port("market") },
+      [
+        op("brief", "define-market", {
+          name: "Advisers",
+          question: "Which firms fit?",
+          jurisdiction: "GB",
+          industries: ["70229"],
+        }),
+      ],
+      ["brief.market > output.result"],
+    ),
+    0,
+  );
+  const run = await workflow.start({
+    ...ref,
+    event: { id: "replay", type: "fixture" },
+    inputs: {},
+  });
+  const replay = vi.spyOn(workflow, "replay");
+  const call = () =>
+    client.callTool({ name: "replay_run", arguments: { run: run.id } });
+  expect((await call()).isError).toBe(true);
+  expect(replay).not.toHaveBeenCalled();
+  await workflow.work();
+  expect((await call()).isError).toBeFalsy();
+  const first = ["each", "item:https://fixture.example/private-item", "read"];
+  const second = ["each", "item:private-quote", "read"];
+  replay.mockResolvedValue({
+    status: "incomplete",
+    outputs: { secret: "private-output" },
+    changes: [first, second].map((path) => ({
+      path,
+      before: "found",
+      after: null,
+    })),
+    missing: [
+      { path: second, reason: 'No result was recorded for "private-effect"' },
+      { path: first, reason: "No decision was recorded for this review" },
+    ],
+  });
+  const result = await call();
+  expect(result.isError).toBeFalsy();
+  const [{ text }] = result.content as { text: string }[];
+  expect(text).not.toMatch(/private-|fixture\.example/);
+  expect(JSON.parse(text)).toMatchObject({
+    status: "incomplete",
+    changes: [
+      { path: ["each", "item:1", "read"], before: "found", after: null },
+      { path: ["each", "item:2", "read"] },
+    ],
+    missing: [
+      { path: ["each", "item:2", "read"], reason: "Missing recorded result" },
+      { path: ["each", "item:1", "read"], reason: "Missing review decision" },
+    ],
+  });
+  replay.mockRejectedValueOnce(Error("private-error"));
+  const failed = await call();
+  expect(failed.isError).toBe(true);
+  expect(JSON.stringify(failed.content)).not.toContain("private-error");
+});
 
 test("preflight refuses an absent revision without creating a graph", async () => {
   const { client, storage, preflight } = await setup();

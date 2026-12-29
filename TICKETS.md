@@ -53,16 +53,16 @@ The December 29 operator decision supersedes the LangGraph instructions in G1, G
 | 01 · Runtime audit | Runtime reviewer · G1, G6 | Identify runner, resume, replay and checkpoint dependencies | Static review returned |
 | 02 · Source planning | Source planner specialist · RS-13 | Preserve manual planning, label model use, remove false attribution | Local unit tests passed, integrated browser run recorded under RS-12 |
 | 03 · Recovery | Execution owner · RS-12 | Retire LangGraph, retain durable outcomes and restart without duplicate calls | 32 local checks and 60 browser tests passed on the integrated runtime |
-| 04 · Framework | Eve integrator · RS-13 | Demonstrate an official framework turn and a registered tool | Local synthetic smoke passed, editor connection pending |
-| 05 · Tool contracts | Tool designer · G4, G8 | Expose scoped inspect, propose and validate operations via conversation and MCP | Queued after 04 |
-| 06 · Canvas | Studio editor · G3 | Edit specialist goals, inputs, outputs and subgraphs, save and reopen a revision | Queued after 05 |
-| 07 · Delegation | Specialist designer · RS-01, RS-10 | A new brief changes the assigned roles or tools for a justified reason | Queued after 05 |
+| 04 · Framework | Eve integrator · RS-13 | Demonstrate an official framework turn and a registered tool | Planner merged in #77, synthetic model |
+| 05 · Tool contracts | Tool designer · G4, G8 | Expose scoped inspect, propose and validate operations via conversation and MCP | Merged in #77, no live provider check |
+| 06 · Canvas | Studio editor · G3 | Edit specialist goals, inputs, outputs and subgraphs, save and reopen a revision | Editor merged, specialist journey in review |
+| 07 · Delegation | Specialist designer · RS-01, RS-10 | A new brief changes the assigned roles or tools for a justified reason | Paired scripted cases passing locally, independent labels pending |
 | 08 · Market coverage | Discovery researcher · RS-02 | Start without an account list, record every resolution, exclusion and hold | Queued after 05 |
 | 09 · Operations | Company researcher · RS-03 | See dated customer, site, team, system and handoff evidence by company | Queued after 08 |
 | 10 · Evidence | Independent verifier · RS-04 | Reject a wrong-site claim and surface disproof and unanswered questions | Queued after 09 |
 | 11 · Improvement | Experiment designer · RS-05 | Propose, criticize and stop bounded experiments without executing them | Local pilot awaits Eve |
-| 12 · Identity and memory | Account owner · RS-14 | A seller correction persists, unauthorized attachment access fails | Queued after 04 |
-| 13 · CRM | Record designer · RS-06 | Open reviewed history and list membership across revisions | Local projection awaits integration |
+| 12 · Identity and memory | Account owner · RS-14 | A seller correction persists, unauthorized attachment access fails | Static authority review complete, persistence pending |
+| 13 · CRM | Record designer · RS-06 | Open reviewed history and list membership across revisions | Company history merged in #75, cross-list membership pending |
 | 14 · Analytics | Analytics designer · RS-09 | Reconcile a dashboard with underlying eligible records, including unknowns | Queued after 13 |
 | 15 · Task queue | Schedule owner · RS-11 | Redelivery, cancellation and no-change wakes have no duplicate effects | Queued after 07 |
 | 16 · Evals | Evaluation owner · RS-07 | Score held-out cases, changed evidence, explicit abstention and replay | Synthetic evaluator awaiting integration |
@@ -80,13 +80,24 @@ The December 29 operator decision supersedes the LangGraph instructions in G1, G
 
 **Stack checklist**
 
-- [ ] Establish a reviewed base from the existing local research work, primary and secondary surfaces, and corrected project instructions. Preserve existing history.
-- [ ] Remove LangGraph and exercise the saved Studio pilots, holds, budgets and replay.
+- [x] Establish a reviewed base from the existing local research work, primary and secondary surfaces, and corrected project instructions. Preserve existing history.
+- [x] Remove LangGraph and exercise the saved Studio pilots, holds, budgets and replay.
 - [ ] Route Studio and MCP through the official Eve framework, then integrate visible specialists and graph editing.
 - [ ] Integrate account memory, prospect history and evidence-linked analytics in Studio.
 - [ ] Exercise the whole system on unfamiliar cases and controlled evidence changes. Record current-head checks, review decisions, CI links, release gaps and rollback.
 
 The merge owner updates the checklist and records actual PR links as heads become eligible. A local commit is not a GitHub merge. An unrun check remains open.
+
+**29 December integration record**
+
+| Step | Reviewed head and GitHub Quality | Verified merge on main |
+| --- | --- | --- |
+| [Market lists and scoped research](https://github.com/Jorybraun/market-studio/pull/74) | [6b24dc9](https://github.com/Jorybraun/market-studio/actions/runs/52490755544) | `b974728` |
+| [Company history, editable specialists and evaluation](https://github.com/Jorybraun/market-studio/pull/75) | [1683820](https://github.com/Jorybraun/market-studio/actions/runs/52490771842) | `116ba88` |
+| [Journal recovery and LangGraph removal](https://github.com/Jorybraun/market-studio/pull/76) | [f8ba837](https://github.com/Jorybraun/market-studio/actions/runs/52490782575) | `17ca75d` |
+| [Vercel Eve in Studio and MCP](https://github.com/Jorybraun/market-studio/pull/77) | [2c6d3e2](https://github.com/Jorybraun/market-studio/actions/runs/52490792011) | `aed7f8d` |
+
+The merge owner checked the two parents and compared each merged tree with the reviewed head. Each comparison was identical. In a separate local upgrade test a worker at `1683820` wrote a nested hold and checkpoint rows to a synthetic SQLite workspace. A second process at `f8ba837` resumed the same workspace, retained those rows, finished and replayed with zero repeat calls. Keep the pre-upgrade workspace and code revision together for rollback. Hosted data recovery, independent model quality and deployment remain unverified.
 
 ### Ticket 02a · First hour
 
