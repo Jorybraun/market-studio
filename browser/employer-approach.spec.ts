@@ -1,5 +1,8 @@
-import { marketPreset, initialPlan } from "../tests/ingest/plans";
-import { createServer } from "node:http";
+import { hiring, savePosting } from "../tests/ingest/watch-fixture";
+import {
+  preventAcquisition,
+  savedHistory,
+} from "../tests/ingest/browser-history";
 import { test, expect } from "@playwright/test";
 
 test("review, approve and log a manual approach against a saved fixture receipt", async ({
@@ -7,35 +10,11 @@ test("review, approve and log a manual approach against a saved fixture receipt"
   request,
   baseURL,
 }, info) => {
-  const origin = process.env.STUDIO_FIXTURE_ORIGIN;
-  test.skip(!origin, "Requires loopback acquisition fixture");
-  if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || !baseURL)
-    throw Error("Expected loopback");
+  if (!baseURL) throw Error("Local browser origin missing");
+  const attempts = await preventAcquisition(page);
   const today = new Date().toISOString().slice(0, 10);
   const description =
     "You’ll write integration code and own the rollout with customers.";
-  const server = createServer((req, res) => {
-    if (req.url === "/robots.txt")
-      return res
-        .writeHead(200, { "Content-Type": "text/plain" })
-        .end("User-agent: *\nAllow: /\n");
-    res.writeHead(200, { "Content-Type": "text/html" }).end(
-      "<title>Northwind careers</title><p>" +
-        description +
-        '</p><script type="application/ld+json">' +
-        JSON.stringify({
-          "@type": "JobPosting",
-          title: "Forward Deployed Engineer",
-          hiringOrganization: { name: "Northwind" },
-          jobLocation: {
-            address: { addressLocality: "London", addressCountry: "GB" },
-          },
-          datePosted: today,
-          description,
-        }) +
-        "</script>",
-    );
-  });
   const post = async (data: object) => {
     const result = await request.post("/api/ingest", {
       headers: { Origin: baseURL },
@@ -44,52 +23,15 @@ test("review, approve and log a manual approach against a saved fixture receipt"
     expect(result.ok(), await result.text()).toBeTruthy();
     return result.json();
   };
-  const pipey = marketPreset("pipey");
-  const config = initialPlan();
-  config.name = "PIPEY · London hires (fixture)";
-  config.brief = {
-    ...config.brief,
-    question: pipey.goal,
-    thesis: pipey.thesis,
-    clues: pipey.proposal.clues,
-    against: [pipey.proposal.against],
-  };
-  config.sources = [
-    {
-      kind: "website",
-      id: "careers",
-      path: "/",
-      depth: 0,
-      pages: 1,
-      seeds: [origin + "/careers"],
-    },
-  ];
-  const index = await post({ op: "index" });
-  expect(index.fixture).toBe(true);
-  const expected =
-    index.versions.find((v: { name: string }) => v.name === config.name)
-      ?.revision ?? 0;
-  const version = await post({ op: "save", config, expected });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(Number(new URL(origin).port), "127.0.0.1", resolve);
-  });
-  let run: number;
-  try {
-    run = await post({
-      op: "start",
-      version,
-      allowed: ["careers"],
-      step: false,
-      nonce: crypto.randomUUID(),
+  const { id: run, version } = savedHistory(info, (ingest) => {
+    const id = savePosting(ingest, undefined, {
+      ...hiring,
+      url: "https://jobs.example.test/approach",
+      date: today,
+      quote: description,
     });
-    await expect
-      .poll(async () => (await post({ op: "index" })).runs[0].status)
-      .toMatch(/^(complete|partial)$/);
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
-  // The source is offline for the entire inspector journey.
+    return ingest.run(id);
+  });
   await page.goto("/ingest?run=" + run);
   const employers = page.getByRole("region", {
     name: "Job evidence from this run",
@@ -166,4 +108,5 @@ test("review, approve and log a manual approach against a saved fixture receipt"
   expect(
     await post({ op: "templates", version, command: { action: "view" } }),
   ).toMatchObject({ templates: [], evidence: [], attempts: 0 });
+  expect(attempts).toEqual([]);
 });
