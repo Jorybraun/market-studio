@@ -3,6 +3,7 @@ import {
   industryDescription,
   lookupIndustries,
 } from "../agents/graph-builder/market-catalogue";
+import { previousPreview } from "../agents/graph-builder/proposal";
 import { skillCatalogue } from "../agents/eve-skills";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -346,23 +347,23 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
     "ask_eve",
     {
       description:
-        "Use the Studio Eve agent to propose a checked workflow or revise a draft, including reusable subgraphs. Requires model.call and can spend up to $1 on planning. No saves, research runs or grants.",
+        "Use the Studio Eve agent to propose a checked workflow or revise a draft, including reusable subgraphs. To revise before applying, keep the original definition and send previous with only baseDigest and proposal from the last reply. Requires model.call and can spend up to $1 on planning. No saves, research runs or grants.",
       inputSchema: z.strictObject({
         goal: z.string().trim().min(3).max(500),
         definition: graphDefinition,
         selected: id.optional(),
+        previous: previousPreview.optional(),
       }),
     },
-    async ({ goal, definition, selected }, extra) => {
+    async ({ goal, definition, selected, previous }, extra) => {
       if (!allowedGrants().includes("model.call"))
         throw Error("Eve planning requires the model.call grant");
-      if (selected && !definition.nodes.some((n) => n.id === selected))
-        throw Error("Choose a step in the draft");
       return text(
         await handle(
           server,
           {
             op: "propose",
+            previous,
             goal,
             definition,
             selected,

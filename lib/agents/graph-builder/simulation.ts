@@ -5,6 +5,8 @@ import { mockModel } from "eve/evals";
 import { z } from "zod";
 import { researchModelRefs } from "../../workflow-operations/models";
 import { graphDefinition, type GraphDefinition } from "../../workflow/contract";
+import type { AgentGraph } from "./agent-graph";
+import { graphProposal } from "./proposal";
 import type { GraphBuilderModel } from ".";
 
 export const simulatedPlanner: GraphBuilderModel = () =>
@@ -20,7 +22,86 @@ export const simulatedPlanner: GraphBuilderModel = () =>
         .safeParse(toolResults.at(-1)?.output);
       if (checked.success)
         return call("propose_workflow", { draft: checked.data.draft });
+      const request = z
+        .object({ goal: z.string(), revising: z.boolean().optional() })
+        .parse(JSON.parse(lastUserMessage ?? "{}"));
+      if (request.revising) {
+        if (toolResults.length === 1)
+          return call("inspect_workflow", { previous: true });
+        const prior = graphProposal.safeParse(toolResults[1].output);
+        if (prior.success && toolResults.length === 2) {
+          const cards = prior.data.changes.flatMap((c) =>
+            c.type === "addNode" &&
+            c.node.kind === "operation" &&
+            c.node.operation === "company-specialist"
+              ? [c.node]
+              : [],
+          );
+          const agents = prior.data.changes.flatMap((c) =>
+            c.type === "addNode" &&
+            c.node.kind === "operation" &&
+            c.node.operation === "agent"
+              ? [c.node]
+              : [],
+          );
+          if (agents.length) {
+            agents[0].config.goal = request.goal;
+            return call("validate_workflow", {
+              ...prior.data,
+              summary: "Simulated revision of the first agent’s goal",
+            });
+          }
+          const reviewer = cards.find(
+            (n) =>
+              Array.isArray(n.config.tools) &&
+              n.config.tools.includes("inspect_handoff"),
+          );
+          if (reviewer) {
+            reviewer.config.goal = request.goal;
+            return call("validate_workflow", {
+              ...prior.data,
+              summary: "Simulated revision of the handoff reviewer’s goal",
+            });
+          }
+        }
+        return call("abstain", {
+          reason:
+            "This simulation can only revise the goal of a proposed handoff reviewer.",
+        });
+      }
       const graph = graphDefinition.safeParse(toolResults[0].output);
+      if (toolResults.at(-1)?.name === "compose_agent_graph") {
+        const composed = z
+          .object({ proposal: graphProposal })
+          .safeParse(toolResults.at(-1)?.output);
+        if (composed.success)
+          return call("validate_workflow", composed.data.proposal);
+        return call("abstain", {
+          reason: "Check the fixture pages and handoffs.",
+        });
+      }
+      if (
+        graph.success &&
+        !graph.data.nodes.length &&
+        toolResults.length === 1
+      ) {
+        const pages = [
+          ...new Set(
+            request.goal.match(
+              /https:\/\/[a-z0-9.-]+\.example\/[a-z0-9/-]*/gi,
+            ) ?? [],
+          ),
+        ];
+        if (pages.length > 3)
+          return call("abstain", {
+            reason: "Supply at most three fictional pages to the simulation.",
+          });
+        if (pages.length >= 2)
+          return call(
+            "compose_agent_graph",
+            pageTeam(graph.data.id, request.goal, pages),
+          );
+      }
       if (graph.success && toolResults.length === 1) {
         const loop = graph.data.nodes.find((n) => n.kind === "loop");
         if (
@@ -247,5 +328,76 @@ function simulatedSpecialists(graph: GraphDefinition, goal: string) {
       connect("reviewer", "review", "output"),
       connect("reviewer", "unknown", "output"),
     ],
+  };
+}
+
+// Offline model reply for operator testing. Read the supplied fixture pages
+// independently, then inspect the final page with the previous records.
+function pageTeam(graph: string, goal: string, pages: string[]): AgentGraph {
+  const record = "proof-" + graph.slice(-45);
+  return {
+    name:
+      pages.length === 2
+        ? "Check a process handoff"
+        : "Compare three process records",
+    summary: "Simulated agent graph from supplied pages",
+    assumptions: [
+      "Synthetic model and sources. Each reader quotes its page. This fixture does not verify business claims.",
+    ],
+    data: [
+      {
+        id: record,
+        name: pages.length === 2 ? "Process evidence" : "Comparison evidence",
+        description: "A cited statement from a fictional page.",
+        fields: ["company", "process", "clue"].map((name) => ({
+          name,
+          kind: "text" as const,
+          description: "A quoted observation.",
+        })),
+      },
+    ],
+    agents: pages.map((page, i) => {
+      const final = i === pages.length - 1;
+      const label = new URL(page).pathname.slice(1).replaceAll("-", " ");
+      return {
+        id: final ? "compare" : "reader-" + (i + 1),
+        title: final
+          ? "Comparison reader"
+          : (label
+              ? label[0].toUpperCase() + label.slice(1)
+              : "Source " + (i + 1)) + " reader",
+        goal: final
+          ? goal
+          : "Identify the published process and responsible team on " + page,
+        prompt: final
+          ? "Check a separate page against the incoming records. Cite its stated process without inferring a private problem."
+          : "Read the assigned page and quote the relevant process.",
+        model: researchModelRefs.reader,
+        tools: ["read-page" as const],
+        allowedPages: [page],
+        sites: [new URL(page).hostname],
+        assumptions: [
+          "A process description is a lead for independent review.",
+        ],
+        stopConditions: [
+          "Stop if the account or process cannot be attributed.",
+        ],
+        spendingLimitCents: 10,
+        maxSteps: 3,
+        routes: [
+          {
+            name: final ? "finding" : "observed",
+            record,
+            when: "the source states a process",
+            targets: [
+              {
+                agent: final ? "output" : "compare",
+                input: final ? "finding" : "source" + (i + 1),
+              },
+            ],
+          },
+        ],
+      };
+    }),
   };
 }

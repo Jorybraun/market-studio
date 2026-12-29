@@ -1,6 +1,9 @@
 "use client";
 import {
   Background,
+  BaseEdge,
+  type EdgeProps,
+  getSmoothStepPath,
   Controls,
   Handle,
   Panel,
@@ -34,6 +37,9 @@ import type {
 import {
   bodyOf,
   operationOf,
+  nativeCard,
+  teamCanvas,
+  typeLabel,
   portsOf,
   titleOf,
   words,
@@ -56,6 +62,9 @@ type CardData = {
   boundary: boolean;
   overview?: boolean;
   agents?: ReturnType<typeof nestedAgents>;
+  assignment?: { tools: string[]; steps: number; cap: number };
+  types?: Record<string, string>;
+  team?: boolean;
 };
 type Card = Node<CardData, "card">;
 
@@ -182,6 +191,8 @@ function CardView({ data, selected }: NodeProps<Card>) {
   return (
     <article
       className="gs-card"
+      data-agent={data.assignment ? "true" : undefined}
+      data-roster={data.team ? "true" : undefined}
       data-status={data.status}
       data-mark={data.mark}
       data-boundary={data.boundary || undefined}
@@ -204,7 +215,20 @@ function CardView({ data, selected }: NodeProps<Card>) {
         )}
       </header>
       <h3>{data.title}</h3>
-      {data.line && <p>{data.line}</p>}
+      {data.line && <p title={data.line}>{data.line}</p>}
+      {data.assignment && (
+        <div className="gs-card-authority">
+          <span title={data.assignment.tools.join(" · ")}>
+            {data.assignment.tools.length
+              ? data.assignment.tools.join(" · ")
+              : "Inputs only"}
+          </span>
+          <span>
+            {data.assignment.steps} steps · $
+            {(data.assignment.cap / 100).toFixed(2)}
+          </span>
+        </div>
+      )}
       <AgentLink data={data} />
       {data.open && !data.agents && (
         <button className="gs-open nodrag" onClick={data.open}>
@@ -223,6 +247,7 @@ function CardView({ data, selected }: NodeProps<Card>) {
               />
               {words(name)}
               {!port.required && <em> optional</em>}
+              {data.types && <small>{data.types[port.type]}</small>}
             </span>
           ))}
         </div>
@@ -230,6 +255,7 @@ function CardView({ data, selected }: NodeProps<Card>) {
           {Object.entries(outputs).map(([name, port]) => (
             <span key={name} title={`${name}: ${port.type}`}>
               {words(name)}
+              {data.types && <small>{data.types[port.type]}</small>}
               <Handle
                 type="source"
                 position={Position.Right}
@@ -244,6 +270,68 @@ function CardView({ data, selected }: NodeProps<Card>) {
   );
 }
 const nodeTypes = { card: CardView };
+
+// A direct return can skip several agents. For a left-to-right layout, take
+// it outside those cards instead of drawing through their typed ports.
+function ReturnEdge(props: EdgeProps) {
+  const {
+    id,
+    sourceX: x,
+    sourceY: y,
+    targetX: tx,
+    targetY: ty,
+    data,
+    style,
+  } = props;
+  const lane = data?.lane;
+  if (typeof lane !== "number" || tx - x < 90) {
+    return (
+      <BaseEdge id={id} path={getSmoothStepPath(props)[0]} style={style} />
+    );
+  }
+  const offset = typeof data?.offset === "number" ? data.offset : 16;
+  const left = x + offset,
+    right = tx - offset;
+  const first = Math.sign(lane - y) * Math.min(7, Math.abs(lane - y) / 2);
+  const last = Math.sign(ty - lane) * Math.min(7, Math.abs(ty - lane) / 2);
+  const path = [
+    "M",
+    x,
+    y,
+    "H",
+    left - 7,
+    "Q",
+    left,
+    y,
+    left,
+    y + first,
+    "V",
+    lane - first,
+    "Q",
+    left,
+    lane,
+    left + 7,
+    lane,
+    "H",
+    right - 7,
+    "Q",
+    right,
+    lane,
+    right,
+    lane + last,
+    "V",
+    ty - last,
+    "Q",
+    right,
+    ty,
+    right + 7,
+    ty,
+    "H",
+    tx,
+  ].join(" ");
+  return <BaseEdge id={id} path={path} style={style} />;
+}
+const edgeTypes = { return: ReturnEdge };
 
 function configLine(config: Record<string, unknown>): string {
   return Object.entries(config)
@@ -260,6 +348,20 @@ function configLine(config: Record<string, unknown>): string {
 function describe(node: GraphNode, context: Context) {
   if (node.kind === "operation") {
     const operation = operationOf(node, context);
+    if (nativeCard(node)) {
+      const c = node.config;
+      const specialist = node.operation === "company-specialist";
+      return {
+        kind: specialist ? "Eve specialist" : "Eve agent",
+        icon: "agent" as const,
+        line: String(c.goal ?? node.brief),
+        assignment: {
+          tools: Array.isArray(c.tools) ? c.tools.map(String) : [],
+          steps: Number(c.maxSteps ?? (specialist ? 5 : 6)),
+          cap: Number(c.spendingLimitCents ?? (specialist ? 20 : 10)),
+        },
+      };
+    }
     const kinds = {
       pure: ["Function", "function"],
       read: ["Source", "source"],
@@ -334,6 +436,7 @@ export function GraphCanvas(props: Props) {
   const steps = useMemo(
     () =>
       locked &&
+      !teamCanvas(definition) &&
       !marks.removed.size &&
       (marks.nodes.size === definition.nodes.length ||
         definition.nodes.some(
@@ -359,7 +462,11 @@ export function GraphCanvas(props: Props) {
   }, [definition.edges, events]);
 
   const nodes = useMemo<Card[]>(() => {
-    const ids = ["input", ...definition.nodes.map((n) => n.id)];
+    const team = teamCanvas(definition);
+    const ids = [
+      ...(team ? [] : ["input"]),
+      ...definition.nodes.map((n) => n.id),
+    ];
     if (Object.keys(definition.outputs).length) ids.push("output");
     return ids.map((id) => {
       const node = definition.nodes.find((n) => n.id === id);
@@ -370,6 +477,16 @@ export function GraphCanvas(props: Props) {
             icon: "port" as const,
             line: "",
           };
+      const ports = portsOf(id, definition, context.ports);
+      const types =
+        team || (node && nativeCard(node))
+          ? Object.fromEntries(
+              [
+                ...Object.values(ports.inputs),
+                ...Object.values(ports.outputs),
+              ].map(({ type }) => [type, typeLabel(type, context)]),
+            )
+          : undefined;
       const event = events?.[id];
       const arrived =
         id === "input" ||
@@ -387,8 +504,13 @@ export function GraphCanvas(props: Props) {
           ...about,
           agents: node && nestedAgents(node, context),
           title: titleOf(id, definition),
-          ports: portsOf(id, definition, context.ports),
-          line: event?.summary || about.line,
+          ports,
+          types,
+          team,
+          line:
+            node && nativeCard(node)
+              ? about.line
+              : event?.summary || about.line,
           status: events
             ? node
               ? (event?.status ?? "planned")
@@ -427,9 +549,45 @@ export function GraphCanvas(props: Props) {
         const out = portsOf(e.from.node, definition, context.ports).outputs;
         const into = portsOf(e.to.node, definition, context.ports).inputs;
         if (!out[e.from.port] || !into[e.to.port]) return [];
+        const team = teamCanvas(definition);
+        const start = layout[e.from.node],
+          end = layout[e.to.node];
+        const between =
+          team && e.to.node === "output" && start && end
+            ? definition.nodes.filter(
+                (n) =>
+                  layout[n.id]?.x > start.x + 100 &&
+                  layout[n.id]?.x < end.x - 100,
+              )
+            : [];
+        const index = Object.keys(into).indexOf(e.to.port);
+        const margin = 24 + 10 * (index % 5);
+        const lane = between.length
+          ? start.y <= end.y
+            ? Math.min(start.y, ...between.map((n) => layout[n.id].y)) - margin
+            : Math.max(
+                ...[e.from.node, ...between.map((n) => n.id)].map(
+                  (id) => layout[id].y + (measured[id]?.height ?? 220),
+                ),
+              ) + margin
+          : undefined;
         return {
           id: e.id,
-          type: "smoothstep",
+          type: lane === undefined ? "smoothstep" : "return",
+          ...(lane !== undefined && {
+            data: { lane, offset: 13 + (index % 4) * 5 },
+          }),
+          ...(team &&
+            e.from.port === "unanswered" &&
+            !taken.has(e.id) && { style: { strokeDasharray: "5 4" } }),
+          ...(team &&
+            e.to.node !== "output" && {
+              label: words(e.from.port),
+              labelStyle: { fontSize: 12, fontWeight: 550 },
+              labelBgStyle: { fill: "var(--card)", stroke: "var(--line)" },
+              labelBgPadding: [6, 3] as [number, number],
+              labelBgBorderRadius: 5,
+            }),
           source: e.from.node,
           sourceHandle: e.from.port,
           target: e.to.node,
@@ -446,7 +604,16 @@ export function GraphCanvas(props: Props) {
                 : undefined,
         };
       }),
-    [context.ports, definition, locked, marks, selected, taken],
+    [
+      context.ports,
+      definition,
+      locked,
+      marks,
+      selected,
+      taken,
+      layout,
+      measured,
+    ],
   );
 
   const overview = steps && !wiring;
@@ -497,6 +664,7 @@ export function GraphCanvas(props: Props) {
       nodes={shown}
       edges={paths}
       nodeTypes={nodeTypes}
+      edgeTypes={edgeTypes}
       onInit={props.onReady}
       fitView
       fitViewOptions={{

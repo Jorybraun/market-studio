@@ -1,4 +1,4 @@
-export const guideVersion = 14;
+export const guideVersion = 15;
 
 // What an agent must know to build a good graph without reading this repository.
 export const guide = `# Market Studio builder guide, version ${guideVersion}
@@ -69,7 +69,7 @@ Use ask_eve to propose a dashboard on a graph. Choose coverage, contradictions, 
 
 ## Ask Eve to compose or revise a workflow
 
-Use ask_eve with a goal and the current graph definition. For a new workflow supply an empty definition with an unused ID, empty nodes and edges, and empty input and output maps. For a change use get_graph first and pass the selected node ID when relevant. The server checks model.call permission before any model call. One proposal can cost up to $1. Eve can inspect the catalog, inspect saved revisions, compose typed specialists and nested graphs, and submit a checked preview or abstain. Review the assumptions, data, subgraphs and root preview. Save only after approval, in dependency order. Starting a run requires its own grants.
+Use ask_eve with a goal and the current graph definition. For a new workflow supply an empty definition with an unused ID, empty nodes and edges, and empty input and output maps. For a change use get_graph first and pass the selected node ID when relevant. The server checks model.call permission before any model call. One proposal can cost up to $1. Eve can inspect the catalog, inspect saved revisions, compose typed specialists and nested graphs, and submit a checked preview or abstain. Review the assumptions, data, subgraphs and root preview. For another turn before applying, keep the original definition and supply previous with just baseDigest and proposal from the last reply. Each turn has its own planning budget. Eve checks a complete replacement and cannot apply the prior patch. Save only after approval, in dependency order. Starting a run requires its own grants.
 
 ## From a conversation to a reviewed market
 

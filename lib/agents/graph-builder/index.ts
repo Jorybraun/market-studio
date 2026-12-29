@@ -25,6 +25,7 @@ export async function buildGraph(
         goal: request.goal,
         graph: request.current.definition.id,
         selected: request.selected ?? null,
+        ...(request.previous && { revising: true }),
       }),
       { signal: request.signal },
     );

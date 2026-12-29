@@ -17,6 +17,7 @@ const strings = (value: Json | undefined) =>
 type OperationNode = Extract<GraphNode, { kind: "operation" }>;
 function assignment(
   graph: string,
+  definition: GraphDefinition,
   node: OperationNode,
   catalog: OperationCatalog,
 ) {
@@ -28,20 +29,45 @@ function assignment(
     Json
   >;
   const generic = node.operation === "agent";
-  const outputs = generic ? c.outputs : c.choices;
-  const routes = Array.isArray(outputs)
-    ? outputs.flatMap((output) => {
-        if (!output || typeof output !== "object" || Array.isArray(output))
-          return [];
-        if (
-          generic &&
-          typeof output.name === "string" &&
-          typeof output.type === "string"
+  const fields = (value: Json | undefined) =>
+    Array.isArray(value)
+      ? value.filter(
+          (v): v is Record<string, Json> =>
+            !!v && typeof v === "object" && !Array.isArray(v),
         )
-          return [output.name + " (" + output.type + ")"];
-        return typeof output.route === "string" ? [output.route] : [];
-      })
-    : [];
+      : [];
+  const inputs = generic
+    ? fields(c.inputs).map((input) => ({
+        name: String(input.name),
+        type: String(input.type),
+        required: input.required !== false,
+      }))
+    : [{ name: "company", type: "company", required: true }];
+  const fallback = generic ? "unanswered" : "unknown";
+  // Follow the actual wires, including fan-out and exits. Never infer a
+  // recipient from a route label or a specialist's description of its work.
+  const outputs = fields(generic ? c.outputs : c.choices).map((output) => ({
+    port: String(generic ? output.name : output.route),
+    type: generic ? String(output.type) : "company",
+    meaning: typeof output.meaning === "string" ? output.meaning : "",
+  }));
+  const handoffs = [
+    ...outputs,
+    { port: fallback, type: generic ? "unanswered" : "company", meaning: "" },
+  ].map((out) => ({
+    ...out,
+    targets: definition.edges.flatMap(({ from, to }) => {
+      if (from.node !== node.id || from.port !== out.port) return [];
+      const target = definition.nodes.find((n) => n.id === to.node);
+      return [
+        {
+          node: to.node,
+          port: to.port,
+          title: target?.title ?? "Graph output",
+        },
+      ];
+    }),
+  }));
   return {
     graph,
     step: node.id,
@@ -52,7 +78,15 @@ function assignment(
     pages: strings(c.allowedPages),
     tools: strings(c.tools),
     skills: strings(c.skills),
-    routes: [...routes, generic ? "unanswered" : "unknown"],
+    inputs,
+    assumptions: strings(c.assumptions),
+    handoffs,
+    routes: [
+      ...outputs.map((output) =>
+        generic ? output.port + " (" + output.type + ")" : output.port,
+      ),
+      fallback,
+    ],
     stopConditions: strings(c.stopConditions),
     maxSteps: typeof c.maxSteps === "number" ? c.maxSteps : null,
     spendingLimitCents:
@@ -119,7 +153,7 @@ export function reviewMarketDraft(
         n.operation === "company-specialist" ||
         (n.operation === "agent" && n.revision >= 3)
       )
-        roles.push(assignment(ref, n, catalog));
+        roles.push(assignment(ref, g, n, catalog));
     }
   }
   visit(root, root.id);

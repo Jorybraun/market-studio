@@ -126,6 +126,14 @@ Record integration issues in the project’s coordination channel. Run one heavy
 
 **RS-05 and RS-08.** In local Studio the operator checks for changes, chooses a goal and cap, and reviews both source runs before planning. Use the saved run grant to display the cap. Keep the approval references out of the model input. Repeated delivery must find the original task after a restart, cancellation or subsequent approval. The designer and critic can recommend a test. They cannot run it. Hosted activation requires a separate check for durable dispatch, recovery after a lost acknowledgement, and cancellation of a waiting workflow.
 
+### 29 December · The agent graph is the product
+
+**RS-01, RS-05 and RS-13 · Studio and MCP owners.** Start with a blank canvas. Eve or an MCP client can create and inspect individual agents, configure their goals, tools and typed ports, and connect, replace or remove edges. Show those same editable cards on the canvas. Keep nested graphs available. An edge identifies an allowed handoff. It does not require an agent to take it. A fixed sequence with different prompts does not satisfy this decision.
+
+**RS-07 · Evaluation owner.** Build a connected team one card at a time, reopen the graph and edit one route without replacing unrelated work. Run the same revision against supporting, contrary and missing evidence. Check which agents actually ran, the returned evidence, skipped branches, abstention and replay. Separate scripted conformance from independent judgment. Refuse stale edits and leave incomplete drafts outside the execution path.
+
+**Runtime question.** The earlier implementation compiled saved graphs with LangGraph. The subsequent replacement still runs Studio graphs. Evaluate either engine against the same observable agent behavior. Reconsidering the engine does not by itself select a migration.
+
 ### Keeping the record current
 
 Append dated decisions when a new instruction changes the intended behaviour or acceptance test. Link the work order and mark superseded decisions. Keep proposals, implementation status and measured results distinct. Record the decision without storing private transcripts, credentials or source exports in the repository.
