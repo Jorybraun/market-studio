@@ -85,11 +85,21 @@ it.skipIf(process.env.STUDIO_LOCAL_RELEASE_TEST !== "1")(
         expect(versions.rows.map((r) => r.version)).toEqual(
           listHostedMigrations().map((m) => m.version),
         );
+        const role = await admin.query(`
+          select tableowner = 'fixture_writer' as owner,
+                 has_table_privilege('fixture_writer', 'workflow_runs', 'INSERT') as writable
+          from pg_tables where schemaname='public' and tablename='workflow_runs'
+        `);
+        expect(role.rows).toEqual([{ owner: false, writable: false }]);
         for (const table of [
           "workflow_graphs",
+          "workflow_graph_drafts",
           "workflow_runs",
+          "workflow_jobs",
           "workflow_builder_calls",
           "workflow_effects",
+          "studio_spend",
+          "ingest_runs",
         ]) {
           expect(
             (await admin.query("select 1 from " + table + " limit 1")).rowCount,

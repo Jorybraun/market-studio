@@ -33,4 +33,4 @@ jobs:
         run: |
           export PATH="$(pg_config --bindir):$PATH"
           initdb --version
-          npx vitest run --maxWorkers=1 tests/*-postgres.test.ts tests/postgres-workflow.test.ts tests/hosted-smoke.test.ts
+          node_modules/.bin/vitest run --maxWorkers=1 tests/*-postgres.test.ts tests/postgres-workflow.test.ts tests/hosted-smoke.test.ts
