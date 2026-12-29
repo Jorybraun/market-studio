@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { readCapture } from "../ingest/capture-reader";
 import type { ReadSource } from "../enrichment";
 import type { HostedIngest } from "../ingest/hosted-store";
 import type { Ingest } from "../ingest/store";
@@ -21,40 +21,23 @@ export async function savedEvidence(
   ingest: EvidenceIngest,
   id: number,
 ): Promise<EvidenceSnapshot> {
-  const row = await ingest.s.one<{
-    run: number;
-    text: string;
-    textHash: string;
-    hash: string;
-    body: Uint8Array;
-  }>(
-    'select d.run,d.text,d.text_hash as "textHash",d.raw hash,b.body from ingest_documents d join ingest_blobs b on b.hash=d.raw where d.id=?',
-    id,
-  );
-  if (
-    !row ||
-    sha256(row.text) !== row.textHash ||
-    createHash("sha256").update(row.body).digest("hex") !== row.hash
-  )
-    throw Error("Missing or altered saved evidence: " + id);
-  const document = await ingest.detail(id);
-  const { version } = await ingest.run(row.run);
-  const branch = (await ingest.branches(row.run)).find(
+  const saved = await readCapture(ingest.s, id);
+  if (!saved) throw Error("Missing or altered saved evidence: " + id);
+  const { run, document } = saved;
+  const branch = (await ingest.branches(run)).find(
     (b) => b.source === document.source,
   );
-  const connectorRevision = (await connectorMap(ingest, row.run))[
-    document.source
-  ];
+  const connectorRevision = (await connectorMap(ingest, run))[document.source];
   if (!branch || !connectorRevision)
     throw Error("No source grant for evidence");
   return {
     document,
-    run: row.run,
+    run,
     receiptId: sha256(JSON.stringify(document.receipt)),
-    sourceRevision: (await ingest.version(version)).revision,
+    sourceRevision: saved.sourceRevision,
     connectorRevision,
     normalizationVersion: 1,
-    textHash: row.textHash,
+    textHash: saved.textHash,
     coverage: branch.state.status,
     permitted: branch.state.status !== "not allowed",
   };

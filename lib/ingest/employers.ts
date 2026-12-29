@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { matchesBody } from "./capture-reader";
 import { decode, html, mentions } from "./extract";
 import {
   keywords,
@@ -402,11 +402,7 @@ export function employerResults(
     const seen = new Set<string>();
     for (const row of rows) {
       const doc = row as Saved;
-      if (
-        !doc.body ||
-        createHash("sha256").update(doc.body).digest("hex") !== doc.hash
-      )
-        throw Error("Altered job evidence");
+      if (!matchesBody(doc.body, doc.hash)) throw Error("Altered job evidence");
       for (const vacancy of vacancies(doc, source.kind === "website")) {
         const key = JSON.stringify([
           vacancy.kind,

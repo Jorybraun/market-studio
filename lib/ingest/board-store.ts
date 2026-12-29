@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { matchesBody } from "./capture-reader";
 import {
   boardKey,
   boards,
@@ -320,7 +321,7 @@ export class BoardStore {
       "select packet,body from board_receipts join ingest_blobs using(hash) where id=?",
       receipt.id,
     );
-    if (!row || !row.packet || hash(row.body) !== receipt.hash)
+    if (!row || !row.packet || !matchesBody(row.body, receipt.hash))
       throw Error("Missing or altered board");
     return row;
   }
