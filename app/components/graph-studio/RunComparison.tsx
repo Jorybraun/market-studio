@@ -34,7 +34,7 @@ function States({ rows }: { rows: RunComparison["routes"][number]["before"] }) {
 }
 
 function Changes({ report, title }: { report: RunComparison; title: Title }) {
-  const { before, after, routes, cards, wiringChanged } = report;
+  const { before, after, routes, cards, wiringChanged, grantChanges } = report;
   const partial =
     report.partial || before.omittedGroups > 0 || after.omittedGroups > 0;
   function names(path: string[], left: boolean, right: boolean) {
@@ -60,6 +60,23 @@ function Changes({ report, title }: { report: RunComparison; title: Title }) {
       </dl>
       {report.runtimePinsChanged && (
         <p>Recorded operations or dependencies changed.</p>
+      )}
+      {!grantChanges ? (
+        <p>Recorded grants and spending limits unavailable for comparison.</p>
+      ) : Object.values(grantChanges).some(Boolean) ? (
+        <div>
+          <h4>Recorded permissions changed</h4>
+          <p>
+            Grants added {grantChanges.added} · removed {grantChanges.removed}
+          </p>
+          <p>
+            Limits raised {grantChanges.limitsRaised} · lowered{" "}
+            {grantChanges.limitsLowered}
+          </p>
+          <small>Includes unused grants. Limits apply to shared grants.</small>
+        </div>
+      ) : (
+        <p>Recorded grants and spending limits unchanged.</p>
       )}
       <div>
         <h4>Root graph</h4>

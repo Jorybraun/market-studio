@@ -2,6 +2,7 @@
 import { useState } from "react";
 import type { RunHistory } from "../../../lib/workflow/run-inspection";
 import { errorText, send } from "./client";
+import { RunEvaluation } from "./RunEvaluation";
 import { words } from "./model";
 import { CompareRuns, type RecordedRun } from "./RunComparison";
 
@@ -105,7 +106,16 @@ export function HistoryPanel({
         history.graph === run.graph &&
         history.revision === run.revision &&
         history.mode === run.dataMode && (
-          <CompareRuns current={run} runs={runs} title={title} />
+          <>
+            <CompareRuns current={run} runs={runs} title={title} />
+            {history.routeChoices && (
+              <RunEvaluation
+                run={run}
+                choices={history.routeChoices}
+                title={title}
+              />
+            )}
+          </>
         )}
       {outputOrigins.length > 0 && (
         <>
