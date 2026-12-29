@@ -47,7 +47,7 @@ const market = {
   kind: "operation" as const,
   operation: "define-market",
   revision: 1,
-  config: { industries: ["Dental practice activities"] },
+  config: { industries: ["86230"] },
 };
 const wire = {
   id: "market-out",
@@ -56,7 +56,7 @@ const wire = {
 };
 const proposal = {
   summary: "Define the market",
-  assumptions: ["UK only"],
+  assumptions: ["SIC 86230 covers dental practices in the GB register."],
   subgraphs: [] as GraphDefinition[],
   changes: [
     { type: "addNode", node: market },
@@ -95,6 +95,8 @@ function scripted(...values: Record<string, unknown>[]) {
         tools: tools.map((t) => t.name),
         results: toolResults.map((t) => t.output),
       });
+      if (!toolResults.length)
+        return call("lookup_industries", { terms: ["dental practice"] });
       const checked = z
         .object({ valid: z.literal(true), draft: z.string() })
         .safeParse(toolResults.at(-1)?.output);
@@ -148,10 +150,12 @@ test("official Eve inspects a saved workflow and composes a validated, nested ma
             steps: [{ operation: "define-market", revision: 1 }],
           });
         case 3:
-          return call("validate_workflow", root);
+          return call("lookup_industries", { terms: ["86230"] });
         case 4:
+          return call("validate_workflow", root);
+        case 5:
           return call("propose_workflow", {
-            draft: z.object({ draft: z.string() }).parse(toolResults[3].output)
+            draft: z.object({ draft: z.string() }).parse(toolResults[4].output)
               .draft,
           });
         default:
@@ -172,12 +176,13 @@ test("official Eve inspects a saved workflow and composes a validated, nested ma
       nodes: [{ kind: "subgraph", body: { graph: "discover", revision: 1 } }],
     },
   });
-  expect(seen).toHaveLength(5);
+  expect(seen).toHaveLength(6);
   expect(seen[0]).toEqual([
     "abstain",
     "inspect_operations",
     "inspect_workflow",
     "list_capabilities",
+    "lookup_industries",
     "propose_workflow",
     "validate_workflow",
   ]);
@@ -208,6 +213,15 @@ test("eve_proposes_a_previewed_patch_without_running_or_changing_the_graph", asy
     baseRevision: 4,
     preview: { nodes: [{ id: "market" }], edges: [{ id: "market-out" }] },
   });
+  expect(result).toMatchObject({
+    marketReview: {
+      roles: [],
+      omissions: expect.arrayContaining([
+        "Find companies from the market.",
+        "Return the findings for human review.",
+      ]),
+    },
+  });
   expect(empty).toEqual(before);
   expect(run).not.toHaveBeenCalled();
 });
@@ -218,7 +232,7 @@ test("eve_repairs_a_proposal_the_compiler_rejects", async () => {
     proposal,
   );
   expect((await buildGraph(request(), model)).status).toBe("proposed");
-  expect(seen[1].results).toEqual([
+  expect(seen[2].results.slice(-1)).toEqual([
     { valid: false, problems: ["Output market is not connected"] },
   ]);
 });
@@ -324,4 +338,123 @@ test("eve knows which step the operator selected", async () => {
     preview: { nodes: [{ title: "Revised" }] },
   });
   expect(current.nodes[0].title).toBe("Dental clinics");
+});
+
+test("unknown industry labels give Eve an empty result and an opportunity to abstain, never a default market", async () => {
+  const model: GraphBuilderModel = () =>
+    mockModel(({ toolResults }) => {
+      if (!toolResults.length)
+        return call("lookup_industries", {
+          terms: ["fictional spacetime freight"],
+        });
+      expect(toolResults[0].output).toEqual({
+        jurisdiction: "GB",
+        matches: [],
+        total: 0,
+        next: null,
+      });
+      return call("abstain", {
+        reason: "Confirm the registry and supported industry before searching.",
+      });
+    });
+  expect(await buildGraph(request(), model)).toEqual({
+    status: "rejected",
+    problems: ["Confirm the registry and supported industry before searching."],
+  });
+  expect(run).not.toHaveBeenCalled();
+});
+
+test("a missing catalogue match cannot license an unrelated valid SIC, and a bounded repair must state the classification assumption", async () => {
+  const seen: unknown[] = [];
+  const model: GraphBuilderModel = () =>
+    mockModel(({ toolResults }) => {
+      const last = toolResults.at(-1)?.output;
+      if (last) seen.push(last);
+      switch (toolResults.length) {
+        case 0:
+          return call("lookup_industries", { terms: ["orbital freight"] });
+        case 1:
+          return call("validate_workflow", proposal);
+        case 2:
+          return call("lookup_industries", { terms: ["86230"] });
+        case 3:
+          return call("validate_workflow", { ...proposal, assumptions: [] });
+        case 4:
+          return call("validate_workflow", proposal);
+        default:
+          return call("propose_workflow", {
+            draft: z.object({ draft: z.string() }).parse(last).draft,
+          });
+      }
+    });
+  const response = await buildGraph(
+    request({ goal: "Find dental practices with SIC 86230" }),
+    model,
+  );
+  expect(seen[1]).toMatchObject({
+    valid: false,
+    problems: [expect.stringContaining("lookup_industries match")],
+  });
+  expect(seen[3]).toMatchObject({
+    valid: false,
+    problems: [expect.stringContaining("classification assumption")],
+  });
+  expect(response).toMatchObject({
+    status: "proposed",
+    marketReview: {
+      sectors: [{ code: "86230", label: "Dental practice activities" }],
+    },
+  });
+});
+test("a native draft cannot smuggle an uninspected sector through a reusable body", async () => {
+  const child = {
+    ...empty,
+    id: "body",
+    nodes: [{ ...market, config: { industries: ["70229"] } }],
+    edges: [wire],
+  };
+  const result = await buildGraph(
+    request(),
+    scripted({ ...proposal, subgraphs: [child] }).model,
+  );
+  expect(result).toMatchObject({
+    status: "rejected",
+    problems: expect.arrayContaining([
+      expect.stringContaining("lookup_industries match for SIC 70229"),
+    ]),
+  });
+});
+test("ordinary edits preserve a historical classification but changing its code requires a new lookup", async () => {
+  const current = applyPatch(empty, [
+    { type: "addNode", node: market },
+    { type: "connect", edge: wire },
+  ]);
+  const args = request({ current: { revision: 7, definition: current } });
+  const edit =
+    (node: typeof market): GraphBuilderModel =>
+    () =>
+      mockModel(({ toolResults }) => {
+        if (!toolResults.length)
+          return call("validate_workflow", {
+            ...proposal,
+            assumptions: [],
+            changes: [{ type: "replaceNode", node }],
+          });
+        const last = toolResults[0].output as { draft?: string };
+        return last.draft
+          ? call("propose_workflow", { draft: last.draft })
+          : "Stop";
+      });
+  expect(
+    (await buildGraph(args, edit({ ...market, title: "Existing sector" })))
+      .status,
+  ).toBe("proposed");
+  expect(
+    (
+      await buildGraph(
+        args,
+        edit({ ...market, config: { industries: ["38320"] } }),
+      )
+    ).status,
+  ).toBe("rejected");
 });

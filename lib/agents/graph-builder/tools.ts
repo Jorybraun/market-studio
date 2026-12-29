@@ -1,3 +1,10 @@
+import { reviewMarketDraft } from "./market-review";
+import {
+  classificationProblems,
+  industryQuery,
+  industryDescription,
+  lookupIndustries,
+} from "./market-catalogue";
 import { skillCatalogue } from "../eve-skills";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
@@ -6,6 +13,7 @@ import { findGraph } from "../../workflow/graph";
 import { digest } from "../../workflow/json";
 import { graphProposal } from "./proposal";
 import {
+  draftGraphs,
   validateProposal,
   type BuildRequest,
   type BuildResult,
@@ -29,12 +37,23 @@ function bounded<T>(value: T) {
 // No storage, provider, network, credentials, approval or execution handles.
 export function studioTools(request: BuildRequest, draft: StudioDraft) {
   const { current, library, catalog, signal } = request;
+  const seenCodes = new Set<string>();
   const ref = z.strictObject({ graph: id, revision: z.int().positive() });
   const contract = z.strictObject({
     operation: id,
     revision: z.int().positive(),
   });
   return {
+    lookup_industries: defineTool({
+      description: industryDescription,
+      inputSchema: industryQuery,
+      execute(input) {
+        signal.throwIfAborted();
+        const result = lookupIndustries(input);
+        for (const match of result.matches) seenCodes.add(match.code);
+        return result;
+      },
+    }),
     inspect_workflow: defineTool({
       description:
         "Inspect the editable graph or an exact saved body. Omit saved for the current draft. Use node to read just one card.",
@@ -70,6 +89,7 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
         signal.throwIfAborted();
         return bounded({
           skills: skillCatalogue,
+          models: request.models ?? { specialists: [], facts: [] },
           operations: [...catalog.values()].map(
             ({ id, revision, title, effect }) => ({
               id,
@@ -116,7 +136,18 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
                 io: "input",
                 unrepresentable: "any",
               }),
-              defaultConfig: o.defaultConfig,
+              // Manual editor examples are not the operator's research scope.
+              ...([
+                "define-market",
+                "define-sources",
+                "plan-sources",
+                "read-facts",
+              ].includes(operation)
+                ? {
+                    configuration:
+                      "Choose from the brief, lookup_industries and list_capabilities. No sample scope supplied.",
+                  }
+                : { defaultConfig: o.defaultConfig }),
               ports: o.ports(o.config.parse(o.defaultConfig)),
               grants: o.grants,
             };
@@ -131,11 +162,26 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
       execute(proposal) {
         signal.throwIfAborted();
         draft.valid = undefined;
-        const { problems, preview } = validateProposal(request, proposal);
+        const {
+          problems,
+          preview,
+          graphs,
+          library: combined,
+        } = validateProposal(request, proposal);
+        if (preview && !problems.length)
+          problems.push(
+            ...classificationProblems(
+              draftGraphs(current.definition, library),
+              graphs,
+              proposal.assumptions,
+              seenCodes,
+            ),
+          );
         draft.problems = problems.slice(0, 20);
         if (!preview || problems.length)
           return { valid: false, problems: draft.problems };
         const token = digest(proposal).slice(0, 16);
+        const marketReview = reviewMarketDraft(preview, combined, catalog);
         draft.valid = {
           token,
           result: {
@@ -143,11 +189,13 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
             baseRevision: current.revision,
             proposal,
             preview,
+            ...(marketReview && { marketReview }),
           },
         };
         return {
           valid: true,
           draft: token,
+          ...(marketReview && { marketOmissions: marketReview.omissions }),
           steps: preview.nodes.map((n) => n.id),
           outputs: preview.outputs,
           subgraphs: proposal.subgraphs.map((s) => s.id),

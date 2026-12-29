@@ -34,7 +34,8 @@ const museum = {
   site: "West gallery",
   actor: "Registrars",
   action: "rekey condition forms",
-  contrary: "a shared loan ledger imports the signed form",
+  contrary:
+    "registrars do not rekey condition forms because the shared loan ledger imports the signed form",
   next: "Check whether the registrar rekeys a lender signature.",
   alternative: "Check who reconciles failed imports at the west gallery.",
 };
@@ -47,7 +48,8 @@ const recycler = {
   site: "North yard",
   actor: "Scale operators",
   action: "reweigh rejected loads",
-  contrary: "weighbridge records already flow into credit notes",
+  contrary:
+    "scale operators do not reweigh rejected loads because weighbridge records already flow into credit notes",
   next: "Check the weighbridge log against the disputed load.",
   alternative: "Check who signs off an amended credit.",
 };
@@ -65,7 +67,7 @@ const empty = graph("working", {}, {}, [], []);
 const agentName = "synthetic/research";
 const controller = () => new AbortController().signal;
 
-function scriptedPlan(b: Brief, skilled = false) {
+function scriptedPlan(b: Brief, skilled = false, industry = b.industry) {
   const specialist = (
     name: string,
     goal: string,
@@ -112,8 +114,9 @@ function scriptedPlan(b: Brief, skilled = false) {
           specialist("exceptions", b.alternative, ["check"], true),
         ]
       : [
-          specialist("weights", b.question, ["reconcile"]),
+          specialist("weights", b.question, ["reconcile", "dispute"]),
           specialist("credits", b.next, ["review"], true),
+          specialist("signoff", b.alternative, ["challenge"], true),
         ],
     b === museum
       ? [
@@ -129,6 +132,9 @@ function scriptedPlan(b: Brief, skilled = false) {
       : [
           "input.company > weights.company",
           "weights.reconcile > credits.company",
+          "weights.dispute > signoff.company",
+          "signoff.challenge > output.result",
+          "signoff.unknown > output.result",
           "weights.unknown > output.result",
           "credits.review > output.result",
           "credits.unknown > output.result",
@@ -191,7 +197,7 @@ function scriptedPlan(b: Brief, skilled = false) {
         name: b.market,
         question: b.question,
         jurisdiction: "GB",
-        industries: [b.industry],
+        industries: [industry],
       }),
       op("register", "discover-companies", { maxPerIndustry: 8 }),
       op("search", "define-sources", {
@@ -254,7 +260,13 @@ function scriptedPlan(b: Brief, skilled = false) {
   );
   return {
     summary: b.question,
-    assumptions: ["Review ambiguous registrations."],
+    assumptions: [
+      "SIC " +
+        industry +
+        " is a candidate class for " +
+        b.market +
+        ". Review ambiguous registrations.",
+    ],
     subgraphs: [investigation, read],
     changes: [
       { type: "rename", name: b.market },
@@ -498,32 +510,75 @@ async function exercise(
   };
   const catalog = createOperationCatalog(deps);
   const session = connect(file, catalog, { dependencies: { data: "test" } });
+  const terms = [b === museum ? "museum" : "recovery sorted materials"];
+  const goal =
+    b.market +
+    " in Great Britain. " +
+    b.question +
+    " Investigate the " +
+    b.site +
+    " scope without a lead list.";
   const models = {
     missing: [],
     graphBuilderModel: () =>
-      mockModel(({ toolResults }) => {
+      mockModel(({ lastUserMessage, toolResults }) => {
         calls.planner++;
+        expect(JSON.parse(lastUserMessage!).goal).toBe(goal);
         switch (toolResults.length) {
           case 0:
             return call("inspect_workflow");
           case 1:
             return call("list_capabilities");
           case 2:
+            expect(toolResults[1].output).toMatchObject({
+              skills: skillCatalogue,
+              models: {
+                specialists: [agentName],
+                facts: [
+                  { name: "reader", kind: "workflow_step", role: "reader" },
+                  { name: "checker", kind: "workflow_step", role: "verifier" },
+                ],
+              },
+            });
+            return call("lookup_industries", { terms });
+          case 3:
             return call("inspect_operations", {
               steps: [
                 { operation: "company-specialist", revision: skilled ? 2 : 1 },
+                { operation: "define-market", revision: 1 },
+                { operation: "define-sources", revision: 1 },
+                { operation: "read-facts", revision: 2 },
               ],
             });
-          case 3:
-            if (skilled)
-              expect(toolResults[1].output).toMatchObject({
-                skills: skillCatalogue,
-              });
-            return call("validate_workflow", scriptedPlan(b, skilled));
           case 4: {
+            const { matches } = z
+              .object({
+                matches: z.array(
+                  z.object({ code: z.string(), label: z.string() }),
+                ),
+              })
+              .parse(toolResults[2].output);
+            const exact = matches.find((m) => m.code === b.industry);
+            if (!exact)
+              return call("abstain", {
+                reason: "Check the registry coverage for this market.",
+              });
+            const contracts = JSON.stringify(toolResults[3].output);
+            expect(contracts).toContain("company-specialist");
+            expect(contracts).not.toContain("70229");
+            expect(contracts).not.toContain("acquisition search");
+            return call(
+              "validate_workflow",
+              scriptedPlan(b, skilled, exact.code),
+            );
+          }
+          case 5: {
+            expect(toolResults[4].output).toMatchObject({
+              marketOmissions: [],
+            });
             const checked = z
               .object({ draft: z.string() })
-              .safeParse(toolResults[3].output);
+              .safeParse(toolResults[4].output);
             return checked.success
               ? call("propose_workflow", { draft: checked.data.draft })
               : "Stop";
@@ -541,6 +596,11 @@ async function exercise(
     try {
       await mcp.connect(far);
       await client.connect(near);
+      const search = await client.callTool({
+        name: "lookup_industries",
+        arguments: { terms },
+      });
+      expect(JSON.stringify(search.content)).toContain(b.industry);
       if (skilled) {
         const result = await client.callTool({
           name: "list_research_skills",
@@ -553,7 +613,7 @@ async function exercise(
       }
       const result = await client.callTool({
         name: "ask_eve",
-        arguments: { goal: b.question, definition: empty },
+        arguments: { goal, definition: empty },
       });
       const [{ text }] = z
         .array(z.object({ text: z.string() }))
@@ -572,7 +632,7 @@ async function exercise(
           server,
           {
             op: "propose",
-            goal: b.question,
+            goal,
             workspace: crypto.randomUUID(),
             definition: empty,
             layout: {},
@@ -580,8 +640,14 @@ async function exercise(
           controller(),
         )) as Proposal);
   expect(proposal.source).toBe("simulation");
+  expect(proposal.preview.inputs).toEqual({});
+  expect(proposal.marketReview).toMatchObject({
+    market: true,
+    sectors: [{ code: b.industry }],
+    omissions: [],
+  });
   expect(await session.storage.graphs()).toEqual([]);
-  expect(calls).toMatchObject({ planner: 5, registry: 0, source: 0, turns: 0 });
+  expect(calls).toMatchObject({ planner: 6, registry: 0, source: 0, turns: 0 });
   const ref = await save(
     session,
     ...proposal.proposal.subgraphs,
@@ -705,6 +771,7 @@ async function exercise(
     return portTypes.company.parse(result.outputs?.result);
   }
   return {
+    proposal,
     packet,
     loads,
     paths,
@@ -865,3 +932,102 @@ test("procedures cannot grant tools or spend and are pinned separately from lega
     expect(pin).toBe(digest({ skill, content: procedureText(skill) }));
   }
 });
+
+// Expected routes are held outside the simulated planner. These exercise
+// framework conformance, never an estimate of independent provider accuracy.
+const assignments = [
+  {
+    brief: museum,
+    lead: "registrar",
+    initial: "intake",
+    revised: "exceptions",
+    route: "exceptions",
+    skill: "automation-v1",
+  },
+  {
+    brief: recycler,
+    lead: "weights",
+    initial: "credits",
+    revised: "signoff",
+    route: "dispute",
+    skill: "handoff-v1",
+  },
+];
+type Trial = Awaited<ReturnType<typeof exercise>>;
+function actionChange(
+  before: Trial,
+  after: Trial,
+  expected: (typeof assignments)[number],
+) {
+  const { lead, initial, revised, route } = expected;
+  const a = before.packet.companies[0],
+    b = after.packet.companies[0];
+  const prior = a.decisions[lead],
+    next = b.decisions[lead];
+  const ran = (t: Trial, role: string) =>
+    t.paths.includes("each/item:" + a.accountId + "/assign/" + role);
+  return (
+    a.accountId === b.accountId &&
+    !!prior?.choice &&
+    next?.choice === route &&
+    prior.choice !== next.choice &&
+    ran(before, initial) &&
+    !ran(after, initial) &&
+    !ran(before, revised) &&
+    ran(after, revised) &&
+    !!b.decisions[revised]?.choice &&
+    prior.evidence.some((id) => a.facts.some((c) => c.id === id)) &&
+    next.evidence.some((id) => b.counterevidence.some((c) => c.id === id)) &&
+    prior.nextCheck !== next.nextCheck
+  );
+}
+test.each(assignments)(
+  "a controlled passage change in $lead reaches the expected second specialist with checked evidence, never on wording alone",
+  async (expected) => {
+    const { brief, lead, initial, revised, skill } = expected;
+    const before = await exercise(brief, false, "skills");
+    const after = await exercise(brief, true, "skills");
+    expect(before.proposal.preview).toEqual(after.proposal.preview);
+    expect(before.proposal.proposal.subgraphs).toEqual(
+      after.proposal.proposal.subgraphs,
+    );
+    expect(before.proposal.marketReview?.roles.map((r) => r.step)).toEqual([
+      lead,
+      initial,
+      revised,
+    ]);
+    expect(before.proposal.marketReview?.roles[0]).toMatchObject({
+      skills: expect.arrayContaining([skill]),
+      site: brief.site,
+      goal: brief.question,
+      spendingLimitCents: 10,
+    });
+    expect(actionChange(before, after, expected)).toBe(true);
+    expect(after.packet.companies[0].decisions[lead].nextCheck).toBe(
+      brief.alternative,
+    );
+    for (const row of [before, after]) {
+      for (const company of row.packet.companies.slice(1)) {
+        expect(company.decisions[lead].choice).toBeNull();
+        expect(company.decisions[revised]).toBeUndefined();
+        expect(company.decisions[initial]).toBeUndefined();
+      }
+    }
+    const rephrased = structuredClone(before.packet);
+    rephrased.companies[0].decisions[lead].nextCheck = brief.alternative;
+    rephrased.companies[0].decisions[lead].reason =
+      "A different description of the same observation.";
+    expect(
+      actionChange(before, { ...before, packet: rephrased }, expected),
+    ).toBe(false);
+    expect(
+      actionChange(before, { ...after, paths: before.paths }, expected),
+    ).toBe(false);
+    const uncited = structuredClone(after.packet);
+    uncited.companies[0].decisions[lead].evidence = [];
+    expect(actionChange(before, { ...after, packet: uncited }, expected)).toBe(
+      false,
+    );
+  },
+  30000,
+);
