@@ -1046,6 +1046,196 @@ test("same-type card outputs become separate graph outputs", async ({
   ).toContainText("title: Analyst");
 });
 
+test("operators can attach exact passages to typed records, recheck edits and run a keyed list without fetching the source", async ({
+  page,
+  baseURL,
+}) => {
+  const call = await agent(baseURL);
+  const id = "citation-" + crypto.randomUUID().slice(0, 8);
+  const { type: one } = JSON.parse(
+    await call("save_data", {
+      baseRevision: 0,
+      definition: {
+        id,
+        name: "Workshop rule",
+        fields: [
+          { name: "policy", kind: "text" },
+          { name: "notes", kind: "text" },
+        ],
+      },
+    }),
+  );
+  const type = "Item<" + one + ">[]";
+  await call("save_graph", {
+    baseRevision: 0,
+    definition: {
+      id,
+      name: "Review terms",
+      schemaVersion: 1,
+      inputs: { terms: { type } },
+      outputs: { result: { type } },
+      nodes: [
+        {
+          kind: "operation",
+          id: "copy",
+          operation: "function",
+          revision: 1,
+          title: "Preserve the rules",
+          config: {
+            inputs: [{ name: "rules", type, required: true }],
+            outputs: [{ name: "checked", type }],
+            code: 'return {output:"checked",value:input.rules};',
+          },
+        },
+      ],
+      edges: [
+        {
+          id: "input-rules",
+          from: { node: "input", port: "terms" },
+          to: { node: "copy", port: "rules" },
+        },
+        {
+          id: "return-rules",
+          from: { node: "copy", port: "checked" },
+          to: { node: "output", port: "result" },
+        },
+      ],
+    },
+  });
+  const address = "https://workshop.example/terms";
+  const passage = "Any delivery over three pallets needs a second signature.";
+  const posted: unknown[] = [];
+  let reads = 0;
+  await page.route("https://workshop.example/**", (route) => {
+    reads++;
+    return route.abort();
+  });
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.postData()?.includes(passage))
+      posted.push(r.postDataJSON());
+  });
+  await open(page, id);
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  const form = page.getByRole("form", { name: "Start a run" });
+  const start = form.getByRole("button", { name: "Start run" });
+  await form.getByLabel("Use JSON inputs").uncheck();
+  await expect(form).toContainText("Only cited values");
+  const first = form.getByRole("group", { name: "terms · row-1", exact: true });
+  await first
+    .getByLabel("notes", { exact: true })
+    .fill("Ask at the loading desk.");
+  await first.getByLabel("policy", { exact: true }).fill("Second signature");
+  await expect(first.getByText("Uncited")).toHaveCount(2);
+  await first.getByRole("button", { name: "Add source for policy" }).click();
+  const source = first.getByRole("group", {
+    name: "Source for policy",
+    exact: true,
+  });
+  const attach = source.getByRole("button", { name: "Attach source" });
+  await expect(start).toBeDisabled();
+  await source.getByLabel("Source name").fill("Goods-in handbook");
+  await source.getByLabel("Date observed").fill("2026-10-10");
+  await source.getByLabel("Canonical URL").fill("file:///handbook");
+  await source.getByLabel("Exact passage").fill(passage);
+  await expect(attach).toBeDisabled();
+  for (const url of [
+    "https://www.linkedin.com/posts/fixture",
+    "https://chatgpt.com/share/fixture",
+  ]) {
+    await source.getByLabel("Canonical URL").fill(url);
+    await expect(source.getByRole("alert")).toContainText("independent source");
+    await expect(attach).toBeDisabled();
+    await expect(start).toBeDisabled();
+    await expect(first.getByLabel("notes", { exact: true })).toHaveValue(
+      "Ask at the loading desk.",
+    );
+  }
+  if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1") {
+    await source.getByRole("alert").scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: test.info().outputPath("lead-only.png"),
+      animations: "disabled",
+    });
+  }
+  await source.getByLabel("Canonical URL").fill(address);
+  await expect(source.getByRole("alert")).toHaveCount(0);
+  await expect(attach).toBeEnabled();
+  await attach.click();
+  await expect(source).toContainText("Citable");
+  await first
+    .getByLabel("policy", { exact: true })
+    .fill("Second signature above three pallets");
+  await expect(source).toContainText("value changed");
+  await expect(start).toBeDisabled();
+  await attach.click();
+  await first.getByRole("button", { name: "Edit source" }).click();
+  await expect(source.getByLabel("Exact passage")).toHaveValue(passage);
+  await attach.click();
+  await form.getByRole("button", { name: "Add row to terms" }).click();
+  const second = form.getByRole("group", {
+    name: "terms · row-2",
+    exact: true,
+  });
+  await second.getByLabel("policy", { exact: true }).fill("Escalate");
+  await second.getByRole("button", { name: "Add source for policy" }).click();
+  await expect(start).toBeDisabled();
+  await second.getByRole("button", { name: "Remove source" }).click();
+  await expect(start).toBeEnabled();
+  await expect(first).toContainText(passage);
+  expect(posted).toEqual([]);
+  if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1") {
+    await form.evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    await page.screenshot({
+      path: test.info().outputPath("cited-records.png"),
+      animations: "disabled",
+    });
+  }
+  await start.click();
+  const result = page.getByRole("region", { name: "Data: checked" }).first();
+  await expect(result).toContainText(passage);
+  await expect(result).toContainText("Goods-in handbook");
+  await expect(result).toContainText("Escalate");
+  expect(posted).toHaveLength(1);
+  expect(posted[0]).toMatchObject({
+    op: "start",
+    inputs: {
+      terms: [
+        {
+          key: "row-1",
+          value: {
+            policy: {
+              value: "Second signature above three pallets",
+              evidence: [
+                {
+                  source: "Goods-in handbook",
+                  observedAt: "2026-10-10",
+                  url: address,
+                  quote: passage,
+                },
+              ],
+            },
+            notes: { value: "Ask at the loading desk.", evidence: [] },
+          },
+        },
+        {
+          key: "row-2",
+          value: {
+            policy: { value: "Escalate", evidence: [] },
+            notes: { value: null, evidence: [] },
+          },
+        },
+      ],
+    },
+  });
+  const runId = new URL(page.url()).searchParams.get("run");
+  expect(JSON.parse(await call("replay_run", { run: runId }))).toMatchObject({
+    status: "same",
+  });
+  expect(reads).toBe(0);
+});
+
 test("a typed list file is checked locally, replaced safely and run with its original receipts", async ({
   page,
   baseURL,
@@ -1130,6 +1320,21 @@ test("a typed list file is checked locally, replaced safely and run with its ori
     if (r.method() === "POST" && r.postData()?.includes(receipt.quote))
       submitted.push(new URL(r.url()).pathname);
   });
+  await upload({
+    items: [
+      {
+        ...row,
+        value: {
+          item: {
+            value: "MINT",
+            evidence: [{ ...receipt, url: "https://x.com/test/fixture" }],
+          },
+        },
+      },
+    ],
+  });
+  await expect(form.getByRole("alert")).toContainText("independent source");
+  await expect(start).toBeDisabled();
   await upload({ items: [row] });
   await expect(form.getByRole("status")).toContainText("Ready to run");
   await expect(start).toBeEnabled();
@@ -1934,6 +2139,12 @@ test("Versions compares listeners and child pins and loads a prior graph only as
   await expect(page.getByRole("main").getByRole("alert")).toContainText(
     "Loaded r1 as a draft",
   );
+  const finish = page.locator(".react-flow__edge[data-id='finish']");
+  await expect(finish).toHaveAttribute(
+    "aria-label",
+    /to Graph outputs allocated$/,
+  );
+  await expect(finish.locator(".react-flow__edge-path")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Run", exact: true }),
   ).toBeDisabled();
@@ -1943,6 +2154,11 @@ test("Versions compares listeners and child pins and loads a prior graph only as
   expect(await get(id)).toEqual(latest);
   await undo.click();
   await expect(state).toHaveText("Saved r3");
+  await expect(finish).toHaveAttribute(
+    "aria-label",
+    /to Graph outputs assigned$/,
+  );
+  await expect(finish.locator(".react-flow__edge-path")).toBeVisible();
   await page.getByLabel("Runs", { exact: true }).selectOption(runId);
   await versions.click();
   await choose.selectOption("1");

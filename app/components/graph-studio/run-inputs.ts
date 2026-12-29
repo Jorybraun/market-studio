@@ -1,12 +1,20 @@
 import { z } from "zod";
+import { leadGap } from "../../../lib/research/lead-source";
 import type { GraphDefinition, Json } from "../../../lib/workflow/contract";
 import {
   baseType,
   dataRef,
   listOf,
   recordSchema,
+  needsIndependentSource,
+  citationProblem,
   type SavedData,
 } from "../../../lib/workflow/data";
+
+export { needsIndependentSource };
+export const citationGuidance =
+  leadGap +
+  " Attach that source and its exact passage, or remove this citation.";
 
 const maxBytes = 1_000_000;
 const item = z.strictObject({
@@ -61,7 +69,15 @@ export function readRunInputs(
     const schema = recordSchema(definition);
     function check(record: unknown, where: string) {
       const result = schema.safeParse(record);
-      if (result.success) return;
+      if (result.success) {
+        for (const [name, field] of Object.entries(result.data)) {
+          for (const entry of field.evidence) {
+            const problem = citationProblem(entry);
+            if (problem) throw Error(`${where}, field “${name}”. ${problem}`);
+          }
+        }
+        return;
+      }
       const issue = result.error.issues[0];
       const field = definition.fields.find((f) => f.name === issue.path[0]);
       const label = field ? `${where}, field “${field.name}”` : where;

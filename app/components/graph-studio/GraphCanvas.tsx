@@ -9,6 +9,7 @@ import {
   Panel,
   Position,
   ReactFlow,
+  useUpdateNodeInternals,
   type Connection,
   type Edge,
   type Node,
@@ -23,7 +24,7 @@ import {
   Sigma,
   Workflow,
 } from "lucide-react";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { nestedAgents } from "./nested-agents";
 import { toolNames } from "./AgentTools";
 import { stepLayout } from "./step-layout";
@@ -157,9 +158,18 @@ function AgentLink({ data }: { data: CardData }) {
   );
 }
 
-function CardView({ data, selected }: NodeProps<Card>) {
+function CardView({ id, data, selected, width, height }: NodeProps<Card>) {
   const Icon = icons[data.icon];
   const { inputs, outputs } = data.ports;
+  // Ports arrive asynchronously. React Flow measures card size, but a
+  // new handle or restored port name can leave its dimensions unchanged.
+  const updateHandles = useUpdateNodeInternals();
+  const handles = data.overview
+    ? "overview"
+    : JSON.stringify([Object.keys(inputs), Object.keys(outputs)]);
+  useEffect(() => {
+    if (width && height) updateHandles(id);
+  }, [id, handles, width, height, updateHandles]);
   if (data.overview)
     return (
       <article

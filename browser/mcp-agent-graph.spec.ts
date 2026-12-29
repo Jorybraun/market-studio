@@ -137,6 +137,13 @@ test("MCP builds separate agent cards and a typed handoff on a blank canvas, edi
     await expect(cards.first()).toContainText(goal);
     await expect(cards.last()).toContainText(follow);
     await expect(page.locator(".react-flow__edge")).toHaveCount(4);
+    await expect(page.locator(".react-flow__edge-path")).toHaveCount(4);
+    await expect(
+      page.locator(".react-flow__edge[data-id='handoff']"),
+    ).toHaveAttribute(
+      "aria-label",
+      "Dispatch researcher observed to Returns verifier shipment",
+    );
     if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1")
       await page.screenshot({
         path: test.info().outputPath("mcp-connected-cards.png"),

@@ -55,6 +55,41 @@ test("loads pinned records and keyed lists with exact evidence and no missing op
   );
 });
 
+test("file inputs cannot cite a social post or bot alongside independent evidence", () => {
+  const lead = { ...citation, url: "https://chatgpt.com/share/fixture" };
+  const cases = { value: 3, evidence: [citation, lead] };
+  expect(() =>
+    load({ rows: [row, { key: "0002", value: { cases } }] }),
+  ).toThrow(/row 2.*cases.*independent source/);
+  expect(() =>
+    load({
+      rows: [row],
+      sample: {
+        sku: {
+          value: "Mint",
+          evidence: [
+            { ...lead, url: "https://www.linkedin.com/posts/fixture" },
+          ],
+        },
+      },
+    }),
+  ).toThrow(/sample.*sku.*independent source/);
+  expect(load({ rows: [row], sample })).toEqual({ rows: [row], sample });
+});
+
+test("file input citations reject incomplete links and embedded user info without exposing the row", () => {
+  for (const url of [
+    "//www.linkedin.com/posts/fixture",
+    "https://reader@policy.example/terms",
+    "file:///example",
+  ]) {
+    const cases = { value: 3, evidence: [{ ...citation, url }] };
+    expect(() =>
+      load({ rows: [{ key: "fixture", value: { cases } }] }),
+    ).toThrow(/row 1.*cases.*absolute HTTP/);
+  }
+});
+
 test("requires a raw input object with the exact declared ports", () => {
   for (const invalid of [
     null,

@@ -109,6 +109,31 @@ it("runs saved functions over a person's own data, one item at a time", async ()
   expect(await workflow.check(parent)).toEqual([]);
 
   const roles = (value: number) => ({ roles: { value, evidence: [] } });
+  for (const link of [
+    { source: "Updates", url: "https://x.com/example" },
+    { source: "https://grok.com/example", url: null },
+    { source: "Handbook", url: "//www.linkedin.com/posts/fixture" },
+    { source: "Handbook", url: "https://reader@policy.example/terms" },
+    { source: "x.com/posts/fixture", url: null },
+  ]) {
+    const citation = {
+      ...link,
+      observedAt: "2026-05-01",
+      quote: "One role",
+    };
+    await expect(
+      workflow.start({
+        ...ref,
+        event: { id: "good", type: "test" },
+        inputs: {
+          leads: [
+            { key: "a", value: { roles: { value: 1, evidence: [citation] } } },
+          ],
+        },
+      }),
+    ).rejects.toThrow(/Check an independent source|absolute HTTP/);
+  }
+  expect(await storage.runs()).toHaveLength(0);
   await expect(
     workflow.start({
       ...ref,

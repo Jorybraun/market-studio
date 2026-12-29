@@ -14,6 +14,7 @@ import {
   type TraceEvent,
 } from "./contract";
 import { Failure, Held, pause, Program, type Host } from "./compile";
+import { checkInputEvidence } from "./data";
 import {
   checkGraph,
   graphKey,
@@ -189,8 +190,10 @@ export class Workflow {
       if (!Object.hasOwn(definition.inputs, name))
         throw Error(`Unknown input "${name}"`);
     for (const [name, { type, required }] of Object.entries(definition.inputs))
-      if (Object.hasOwn(inputs, name)) this.checkInput?.(type, inputs[name]);
-      else if (required) throw Error(`Missing input "${name}"`);
+      if (Object.hasOwn(inputs, name)) {
+        this.checkInput?.(type, inputs[name]);
+        checkInputEvidence(type, inputs[name]);
+      } else if (required) throw Error(`Missing input "${name}"`);
     const [listener] = listeners(definition, this.catalog);
     if (!listener && event.payload !== undefined)
       throw Error("This graph does not start from an event with data");
@@ -200,6 +203,7 @@ export class Workflow {
       if (event.payload === undefined)
         throw Error(`The event "${listener.event}" needs its data`);
       this.checkInput?.(listener.type, event.payload);
+      checkInputEvidence(listener.type, event.payload);
     }
     const ids = grants.map(({ id }) => id);
     if (new Set(ids).size !== ids.length) throw Error("Duplicate grant");
