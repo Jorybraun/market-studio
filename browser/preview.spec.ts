@@ -11,8 +11,34 @@ test("preview explains review rows, stages a fixed-input rule and replays withou
     if (r.url().endsWith("/api") && r.method() === "POST")
       ops.push(r.postDataJSON().op);
   });
-  await page.goto("/discovery");
-  await page.getByLabel("Saved workflows").selectOption("0");
+  // The initial index can restore a saved workflow. A choice made before
+  // that request settles would be lost when the workspace initializes.
+  const saved = page.getByLabel("Saved workflows");
+  const release = Promise.withResolvers<void>();
+  const loading = page.waitForRequest(
+    (r) =>
+      r.url().endsWith("/api") &&
+      r.method() === "POST" &&
+      r.postDataJSON().op === "index",
+  );
+  await page.route(
+    "**/api",
+    async (route) => {
+      await release.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    await page.goto("/discovery");
+    await loading;
+    await expect(saved).toBeDisabled();
+  } finally {
+    release.resolve();
+  }
+  await expect(saved).toBeEnabled();
+  await saved.selectOption({ label: "New workflow" });
+  await expect(button("Add card")).toBeVisible();
   await button("Add card").click();
   await page.getByRole("button", { name: /Discover companies/ }).click();
   await page.getByLabel("Workflow name").fill("Fixed industry study");
