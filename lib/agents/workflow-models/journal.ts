@@ -19,6 +19,8 @@ type Turn = {
   // answer from citing an unread document, and bounds requests by maxSteps.
   // Binds the tool views without sending them in the initial model prompt.
   viewDigest?: string;
+  // Study auditors consume the normalized action beside the native receipt.
+  studyAction?: (name: string, args: unknown) => unknown;
   toolSignal?: AbortSignal;
   maxSteps: number;
   spendingLimitCents: number;
@@ -39,6 +41,7 @@ export async function runJournaledEve(turn: Turn) {
   let spent = 0;
   let steps = 0;
   let stopped: string | undefined;
+  let blocked: "budget" | "input limit" | undefined;
   let failure: unknown;
   const controller = new AbortController();
   const signal = AbortSignal.any([
@@ -95,17 +98,21 @@ export async function runJournaledEve(turn: Turn) {
               let reserve: number;
               try {
                 if (steps >= maxSteps) throw Error("Step limit");
+                const request = JSON.stringify({
+                  prompt: params.prompt,
+                  tools: params.tools,
+                });
+                if (Buffer.byteLength(request) > version.maxInputBytes)
+                  blocked = "input limit";
                 reserve = requireWithinLimits({
-                  input: JSON.stringify({
-                    prompt: params.prompt,
-                    tools: params.tools,
-                  }),
+                  input: request,
                   price: version.price,
                   maxInputBytes: version.maxInputBytes,
                   maxOutputTokens: version.maxOutputTokens,
                   maxCostMicros: limit - spent,
                 });
               } catch {
+                if (steps < maxSteps) blocked ??= "budget";
                 stopped =
                   steps >= maxSteps
                     ? "Step limit reached"
@@ -116,7 +123,7 @@ export async function runJournaledEve(turn: Turn) {
               try {
                 const saved = await context.effect(
                   {
-                    key: "eve:model:" + ++steps,
+                    key: (turn.studyAction ? "study:" : "eve:model:") + ++steps,
                     grant: "model.call",
                     maxCostMicros: reserve,
                     input: {
@@ -171,8 +178,31 @@ export async function runJournaledEve(turn: Turn) {
                         usage: result.usage,
                         warnings: [],
                       });
+                      let audit;
+                      if (turn.studyAction) {
+                        const calls = result.content.filter(
+                          (p) => p.type === "tool-call",
+                        );
+                        let action: unknown = null;
+                        // Never infer a choice from generated prose. Invalid calls
+                        // remain in the journal but cannot attest a decision.
+                        try {
+                          requireCompleteResponse(result.finishReason.unified);
+                          if (calls.length === 1)
+                            action = turn.studyAction(
+                              calls[0].toolName,
+                              JSON.parse(calls[0].input),
+                            );
+                        } catch {
+                          action = null;
+                        }
+                        audit = {
+                          text: JSON.stringify(action),
+                          costMicros: bill.costMicros,
+                        };
+                      }
                       return {
-                        value: { response, cost },
+                        value: { response, cost, ...audit },
                         costMicros: bill.costMicros,
                         receipt: {
                           id: receipt,
@@ -192,11 +222,21 @@ export async function runJournaledEve(turn: Turn) {
                 );
                 chain = digest([chain, saved]);
                 spent += saved.cost;
+                if (
+                  turn.studyAction &&
+                  "text" in saved &&
+                  saved.text === "null"
+                ) {
+                  stopped = "Invalid study action";
+                  throw Error(stopped);
+                }
                 if (saved.response === null) {
+                  blocked = "budget";
                   stopped = "Workspace spending limit reached";
                   throw Error(stopped);
                 }
                 if (spent > limit) {
+                  blocked = "budget";
                   stopped = "Spending limit reached";
                   controller.abort();
                   throw Error(stopped);
@@ -243,5 +283,5 @@ export async function runJournaledEve(turn: Turn) {
   context.signal.throwIfAborted();
   turn.toolSignal?.throwIfAborted();
   if (failure) throw failure;
-  return { steps, spent, stopped };
+  return { steps, spent, stopped, blocked };
 }

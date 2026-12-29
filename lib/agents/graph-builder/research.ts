@@ -360,13 +360,15 @@ function addStudy(
   const body = prefix + "-experiments";
   const type = "enrichment-study";
   const card = (id: string, operation: string) => {
-    const spec = catalog.get(operationKey(operation, 1));
+    const spec =
+      catalog.get(operationKey(operation, 2)) ??
+      catalog.get(operationKey(operation, 1));
     if (!spec) throw Error("Missing operation: " + operation);
     return {
       id,
       kind: "operation",
       operation,
-      revision: 1,
+      revision: spec.revision,
       title: spec.title,
       brief: spec.description,
       config: structuredClone(spec.defaultConfig),

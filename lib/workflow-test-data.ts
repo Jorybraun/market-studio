@@ -1,3 +1,4 @@
+import { wrapLanguageModel } from "ai";
 import { mockModel } from "eve/evals";
 import { z } from "zod";
 import { jevVersion, jevVersionHash } from "./agents/workflow-models";
@@ -203,14 +204,37 @@ function testDesign(
 // Scripted transport for native Eve tools. No provider, network credentials
 // or prompt matching. Older saved cards still use their original fixtures.
 function testLanguageModel() {
-  return mockModel({
+  const model = mockModel({
     modelId: "studio-card-simulation",
-    respond({ lastUserMessage, toolResults }) {
+    async respond({ lastUserMessage, toolResults }) {
       const ask = (name: string, input: Record<string, unknown> = {}) => ({
         toolCalls: [{ name, input }],
       });
       const task = JSON.parse(lastUserMessage ?? "{}");
       const result = (name: string) => toolResults.find((r) => r.name === name);
+      if (task.role === "designer" || task.role === "critic") {
+        const critic = task.role === "critic";
+        const script = critic ? testVerifier : testAgent;
+        // Reuse only the fixture answer generator from revision 1. Eve
+        // supplies actual tool results and controls the next step.
+        const tools = toolResults
+          .filter((r) => r.name === "inspect_coverage")
+          .map((r) => r.output);
+        const answer = await script.complete({
+          input: JSON.stringify({ ...task, tools }),
+          system: "Offline study fixture",
+          signal: new AbortController().signal,
+          schema: {},
+        });
+        const reply = JSON.parse(answer.text);
+        if (critic) return ask("review_test", reply);
+        if (reply.action === "inspect")
+          return ask("inspect_coverage", { kind: reply.kind });
+        if (reply.action === "propose")
+          return ask("propose_test", { proposal: reply.proposal });
+        if (reply.action === "stop") return ask("stop");
+        throw Error("Invalid fixture design");
+      }
       if (task.assignment) {
         const { tools, choices } = task.assignment;
         if (tools.includes("inspect_handoff") && !result("inspect_handoff"))
@@ -269,6 +293,25 @@ function testLanguageModel() {
         output: output.name,
         value: output.list ? records : records[0].value,
       });
+    },
+  });
+  // Simulate the billing protocol too. Fixture IDs are rejected in live evaluations.
+  return wrapLanguageModel({
+    model,
+    middleware: {
+      specificationVersion: "v4",
+      async wrapGenerate({ doGenerate }) {
+        const result = await doGenerate();
+        return {
+          ...result,
+          providerMetadata: {
+            gateway: {
+              generationId: "fixture-eve-" + crypto.randomUUID(),
+              cost: "0",
+            },
+          },
+        };
+      },
     },
   });
 }
