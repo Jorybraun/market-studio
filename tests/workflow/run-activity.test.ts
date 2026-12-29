@@ -400,6 +400,137 @@ test("activity uses the exact invocation before grouping repeated item keys and 
   }
 });
 
+test("incoming routes join the exact item and pass before counting exits and leave ambiguous observations unresolved", () => {
+  const leaf = graph(
+    "leaf",
+    {},
+    {},
+    [op("source"), op("review")],
+    ["source.found > review.record", "source.gap > output.missing"],
+  );
+  const loop = graph(
+    "loop",
+    {},
+    {},
+    [body("repeat", "loop", "leaf", { maxIterations: 2 })],
+    [],
+  );
+  const root = graph("root", {}, {}, [body("each", "foreach", "loop")], []);
+  const pins = {
+    root,
+    revision: 1,
+    library: [loop, leaf].map((definition) => ({ definition, revision: 1 })),
+    manifest: {
+      graphs: {},
+      operations: {
+        "leaf@1/source": "a".repeat(64),
+        "leaf@1/review": "b".repeat(64),
+      },
+      dependencies: {},
+    },
+  };
+  const event = (
+    item: number,
+    pass: number,
+    node: string,
+    port: string | null,
+    sequence: number,
+  ) => ({
+    sequence,
+    path: ["each", "item:" + secret + item, "repeat", "pass:" + pass, node],
+    port,
+    status: port === null ? ("skipped" as const) : ("complete" as const),
+    attempt: 1,
+  });
+  const events = [
+    event(1, 1, "source", "gap", 1),
+    event(1, 1, "source", "found", 2),
+    event(1, 1, "review", "out", 3),
+    event(1, 2, "source", "gap", 4),
+    event(1, 2, "review", null, 5),
+    event(2, 1, "source", null, 6),
+    event(2, 1, "review", null, 7),
+    event(2, 2, "review", null, 8),
+    event(3, 1, "source", "found", 9),
+    event(3, 1, "source", "gap", 9),
+    event(3, 1, "review", "out", 10),
+    event(4, 1, "review", "out", 11),
+    event(4, 1, "source", "found", 12),
+    event(5, 1, "source", secret, 13),
+    event(5, 1, "review", null, 14),
+  ];
+  const read = () =>
+    cardActivity(
+      pins,
+      events,
+      [],
+      ["each", "item:*", "repeat", "pass:*", "review"],
+    );
+  const result = read();
+  expect(result.cards[0]).toMatchObject({
+    invocations: 7,
+    omittedIncoming: 0,
+    incoming: [
+      {
+        from: "source",
+        port: "found",
+        input: "record",
+        emitted: 1,
+        otherExit: 1,
+        sourceSkipped: 1,
+        unresolved: 4,
+      },
+    ],
+  });
+  expect(JSON.stringify(result)).not.toContain(secret);
+  events.reverse();
+  expect(read()).toEqual(result);
+  pins.manifest.operations["leaf@1/source"] = "";
+  expect(read().cards[0].incoming[0]).toMatchObject({
+    unresolved: 7,
+    emitted: 0,
+  });
+});
+
+test("a wide receiving card discloses omitted connections and does not equate source emission with consumption", () => {
+  const ids = Array.from({ length: 12 }, (_, i) => "reader-" + i);
+  const root = graph(
+    "wide",
+    {},
+    {},
+    [...ids.map((id) => op(id)), op("review")],
+    ids.map((id, i) => id + ".found > review.record" + i),
+  );
+  const operations = Object.fromEntries(
+    root.nodes.map((n) => ["wide@1/" + n.id, "a".repeat(64)]),
+  );
+  const activity = cardActivity(
+    {
+      root,
+      revision: 1,
+      library: [],
+      manifest: { graphs: {}, operations, dependencies: {} },
+    },
+    root.nodes.map(({ id }, i) => ({
+      sequence: i + 1,
+      path: [id],
+      port: id === "review" ? null : "found",
+      attempt: 1,
+      status: id === "review" ? ("skipped" as const) : ("complete" as const),
+    })),
+    [],
+    ["review"],
+  );
+  const [card] = activity.cards;
+  expect(card.skipped).toBe(1);
+  expect(card.incoming).toHaveLength(8);
+  expect(card.omittedIncoming).toBe(4);
+  expect(card.incoming.every((edge) => edge.emitted === 1)).toBe(true);
+  expect(Buffer.byteLength(JSON.stringify(activity))).toBeLessThanOrEqual(
+    12288,
+  );
+});
+
 test("a bounded activity view keeps selected cards and whole-run cost totals even when trace routes are truncated", async () => {
   const operationId = "large";
   const fn = operation(

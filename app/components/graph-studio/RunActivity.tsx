@@ -150,6 +150,44 @@ export function RunActivity({
                     )}
                   </span>
                   {!!attempts(effects) && <Counts value={effects} detail />}
+                  {(card.incoming.length > 0 || card.omittedIncoming > 0) && (
+                    <>
+                      <strong>Incoming routes</strong>
+                      {card.incoming.map((edge, i) => (
+                        <div key={i}>
+                          <span>
+                            {edge.from}.{edge.port} → {edge.input}
+                          </span>
+                          <br />
+                          <span>
+                            {edge.emitted} emitted · {edge.otherExit} other exit
+                            · {edge.sourceSkipped} upstream skipped ·{" "}
+                            {edge.unresolved} unresolved
+                          </span>
+                          {!grouped && (
+                            <div>
+                              <button
+                                type="button"
+                                className="gs-quiet"
+                                onClick={() =>
+                                  onShow([...path.slice(0, -1), edge.from])
+                                }
+                              >
+                                Open upstream card · {edge.from}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                      {!!card.omittedIncoming && (
+                        <span>{card.omittedIncoming} more routes omitted</span>
+                      )}
+                      <span className="gs-note">
+                        Direct card connections only. The source can emit a
+                        result even if this card skips it.
+                      </span>
+                    </>
+                  )}
                   {!grouped && (
                     <button type="button" onClick={() => onShow(path)}>
                       Open recorded card
