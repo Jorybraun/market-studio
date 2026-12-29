@@ -616,11 +616,50 @@
   position: absolute;
   top: 10px;
   right: 10px;
-  width: 290px;
+  width: min(360px, calc(100% - 20px));
+  max-height: calc(100% - 20px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
   padding: 14px;
   display: grid;
   gap: 11px;
   z-index: 9;
+}
+.gs-entry-rows,
+.gs-entry-row,
+.gs-field-source {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.gs-entry-note,
+.gs-field-source {
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--tint);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.gs-entry-note p + p,
+.gs-field-source {
+  margin-top: 6px;
+}
+.gs-field-source p {
+  white-space: pre-wrap;
+}
+.gs-source-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.gs-source-line button {
+  font-size: 12px;
+  min-height: 27px;
+  padding: 3px 8px;
 }
 .gs-notice {
   position: absolute;

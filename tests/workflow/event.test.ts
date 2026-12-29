@@ -75,6 +75,32 @@ it("starts every listening graph once per event, with the event's data", async (
 
   const data = { title: { value: "Analyst", evidence: [] } };
   const sent = { event: "Job posted", eventId: "job-7", data };
+  const lead = {
+    source: "Team post",
+    url: "https://www.linkedin.com/example",
+    observedAt: "2026-05-01",
+    quote: "Analyst",
+  };
+  const rejected = await call("send_event", {
+    ...sent,
+    data: { title: { value: "Analyst", evidence: [lead] } },
+  });
+  expect(rejected).toMatchObject(
+    ["first", "second"].map(() => ({
+      problem: expect.stringContaining("Check an independent source"),
+    })),
+  );
+  const partial = { ...lead, url: "//www.linkedin.com/posts/fixture" };
+  expect(
+    await call("send_event", {
+      ...sent,
+      data: { title: { value: "Analyst", evidence: [partial] } },
+    }),
+  ).toMatchObject([
+    { problem: expect.stringContaining("absolute HTTP") },
+    { problem: expect.stringContaining("absolute HTTP") },
+  ]);
+  expect(await storage.runs()).toHaveLength(0);
   const runs = await call("send_event", sent);
   expect(runs).toHaveLength(2);
   expect(

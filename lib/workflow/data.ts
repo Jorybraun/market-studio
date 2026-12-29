@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { id } from "./contract";
+import { id, type Json } from "./contract";
+import { leadGap, leadOnlyURL } from "../research/lead-source";
 
 export const fieldKinds = [
   "text",
@@ -55,6 +56,56 @@ export const evidence = z.strictObject({
   quote: z.string().min(1).max(5000),
 });
 export type Evidence = z.infer<typeof evidence>;
+
+// A URL supplied in the source label has the same authority as the URL field.
+export const needsIndependentSource = (
+  entry: Pick<Evidence, "url" | "source">,
+) =>
+  leadOnlyURL(entry.url) ||
+  leadOnlyURL(entry.source) ||
+  leadOnlyURL("https://" + entry.source.trim().replace(/^\/\//, ""));
+
+export function citationLink(raw: string) {
+  if (!/^https?:\/\//i.test(raw.trim()) || !URL.canParse(raw)) return;
+  const link = new URL(raw);
+  if (link.username || link.password) return;
+  return link.href;
+}
+
+export function citationProblem(entry: Evidence) {
+  if (needsIndependentSource(entry)) return leadGap;
+  if (entry.url !== null && !citationLink(entry.url))
+    return "Use an absolute HTTP or HTTPS citation link without credentials, or omit the URL.";
+  if (!entry.source.trim() || !entry.quote.trim() || !entry.observedAt.trim())
+    return "Include a source, observation date and exact quotation.";
+}
+
+// Apply at ingress only. A saved run must continue to replay its original inputs.
+export function checkInputEvidence(type: string, value: Json): void {
+  const base = baseType(type);
+  if (base !== type && Array.isArray(value)) {
+    for (const row of value)
+      if (row && typeof row === "object" && "value" in row)
+        checkInputEvidence(base, row.value);
+    return;
+  }
+  if (!dataRef(type) || !value || typeof value !== "object") return;
+  for (const field of Object.values(value)) {
+    if (
+      !field ||
+      typeof field !== "object" ||
+      !("evidence" in field) ||
+      !Array.isArray(field.evidence)
+    )
+      continue;
+    for (const entry of field.evidence) {
+      const parsed = evidence.safeParse(entry);
+      if (!parsed.success) throw Error("Invalid citation.");
+      const problem = citationProblem(parsed.data);
+      if (problem) throw Error(problem);
+    }
+  }
+}
 
 const values = {
   text: z.string().max(20_000),

@@ -11,8 +11,18 @@ import {
   type StartValues,
   type Workspace,
 } from "./model";
-import { dataOf, RecordForm, toRecord, type Typed } from "./RecordForm";
+import {
+  dataOf,
+  emptyRecord,
+  pendingSource,
+  RecordForm,
+  toRecord,
+  type RecordDraft,
+} from "./RecordForm";
 import { readRunInputs } from "./run-inputs";
+
+type Row = { key: string; draft: RecordDraft };
+const newRow = (key = "row-1"): Row => ({ key, draft: emptyRecord() });
 
 function access(
   definition: GraphDefinition,
@@ -56,29 +66,31 @@ export function RunPanel({
   const config = listener?.kind === "operation" ? listener.config : undefined;
   const carried = config && dataOf(String(config.data), workspace);
   const inputs = Object.entries(saved.definition.inputs).map(
-    ([name, { type, required }]) => ({
-      name,
-      type,
-      required,
-      definition: dataOf(type, workspace),
-    }),
+    ([name, { type, required }]) => {
+      const base = baseType(type);
+      const list = type === listOf(base);
+      return {
+        name,
+        type,
+        required,
+        list,
+        definition: type === base || list ? dataOf(base, workspace) : undefined,
+      };
+    },
   );
   // A file can supply saved custom records, never built-in decisions or grants.
   const blocked = inputs.find((i) => i.required && !i.definition);
   const fileAvailable =
-    inputs.length > 0 &&
-    inputs.every(({ type }) => {
-      const base = baseType(type);
-      return (
-        (type === base || type === listOf(base)) && dataOf(base, workspace)
-      );
-    });
-  const [importing, setImporting] = useState(!!blocked && fileAvailable);
+    inputs.length > 0 && inputs.every((i) => !!i.definition);
+  const [importing, setImporting] = useState(
+    fileAvailable && inputs.some((i) => i.required && i.list),
+  );
   const [loaded, setLoaded] = useState<StartValues["inputs"] | null>(null);
   const [fileError, setFileError] = useState("");
   const [reading, setReading] = useState(false);
-  const [payload, setPayload] = useState<Typed>({});
-  const [values, setValues] = useState<Record<string, Typed>>({});
+  const [payload, setPayload] = useState(emptyRecord);
+  const [values, setValues] = useState(new Map<string, Row[]>());
+  const rowsOf = (name: string) => values.get(name) ?? [newRow()];
   const [event, setEvent] = useState(
     config
       ? String(config.event)
@@ -92,7 +104,33 @@ export function RunPanel({
     () => new Set(needed.filter((g) => g.ready).map((g) => g.id)),
   );
   const [busy, setBusy] = useState(false);
-  const canSubmit = !busy && !reading && (importing ? !!loaded : !blocked);
+  const pending =
+    (carried && pendingSource(payload)) ||
+    (!importing &&
+      [...values.values()].some((rows) =>
+        rows.some((row) => pendingSource(row.draft)),
+      ));
+  const canSubmit =
+    !busy && !reading && !pending && (importing ? !!loaded : !blocked);
+  const clearAccess = () => {
+    if (!workspace.testData && allowed.size) setAllowed(new Set());
+  };
+  const replaceRows = (name: string, rows: Row[]) => {
+    clearAccess();
+    setValues(new Map(values).set(name, rows));
+  };
+  const records = (): StartValues["inputs"] => {
+    const result: StartValues["inputs"] = {};
+    for (const { name, definition, list, required } of inputs) {
+      if (!definition || (!required && !values.has(name))) continue;
+      const entries = rowsOf(name).map(({ key, draft }) => ({
+        key,
+        value: toRecord(definition, draft.values, draft.sources),
+      }));
+      result[name] = list ? entries : entries[0].value;
+    }
+    return result;
+  };
   const template = () => {
     const example = Object.fromEntries(
       inputs.map(({ type, name }) => {
@@ -146,17 +184,10 @@ export function RunPanel({
         if (!canSubmit) return;
         setBusy(true);
         await start(event, [...allowed], {
-          inputs:
-            importing && loaded
-              ? loaded
-              : Object.fromEntries(
-                  inputs.flatMap(({ name, required, definition }) =>
-                    definition && (required || values[name])
-                      ? [[name, toRecord(definition, values[name] ?? {})]]
-                      : [],
-                  ),
-                ),
-          ...(carried && { payload: toRecord(carried, payload) }),
+          inputs: importing && loaded ? loaded : records(),
+          ...(carried && {
+            payload: toRecord(carried, payload.values, payload.sources),
+          }),
         });
         setBusy(false);
       }}
@@ -174,12 +205,29 @@ export function RunPanel({
           onChange={(e) => setEvent(e.target.value)}
         />
       </label>
+      {(carried || inputs.some((i) => i.definition)) && (
+        <div className="gs-entry-note">
+          <p>
+            Only cited values can support an agent answer. Studio saves your
+            inputs with this run. It does not open or verify source links.
+          </p>
+          {!workspace.testData && needed.length > 0 && (
+            <p>
+              Enabled models may receive these records. Choose access after
+              editing.
+            </p>
+          )}
+        </div>
+      )}
       {carried && (
         <RecordForm
           label="Event data"
           definition={carried}
-          typed={payload}
-          onChange={setPayload}
+          draft={payload}
+          onChange={(next) => {
+            clearAccess();
+            setPayload(next);
+          }}
         />
       )}
       {fileAvailable && !blocked && (
@@ -189,6 +237,7 @@ export function RunPanel({
             checked={importing}
             disabled={reading || busy}
             onChange={(e) => {
+              clearAccess();
               setImporting(e.target.checked);
               setFileError("");
               setLoaded(null);
@@ -200,6 +249,9 @@ export function RunPanel({
       {importing && (
         <fieldset className="gs-rows">
           <legend>Input records</legend>
+          <small>
+            To enter records and attach sources here, uncheck Use JSON inputs.
+          </small>
           <small>
             Check the data locally. Starting the run saves these records in this
             workspace.
@@ -232,18 +284,64 @@ export function RunPanel({
         </fieldset>
       )}
       {!importing &&
-        inputs.map(
-          ({ name, definition }) =>
-            definition && (
-              <RecordForm
-                key={name}
-                label={words(name)}
-                definition={definition}
-                typed={values[name] ?? {}}
-                onChange={(typed) => setValues({ ...values, [name]: typed })}
-              />
-            ),
-        )}
+        inputs.map(({ name, definition, list }) => {
+          if (!definition) return null;
+          const rows = rowsOf(name);
+          const label = words(name);
+          return (
+            <div key={name} className="gs-entry-rows">
+              {rows.map(({ key, draft }, index) => (
+                <div className="gs-entry-row" key={key}>
+                  <RecordForm
+                    label={list ? label + " · " + key : label}
+                    definition={definition}
+                    draft={draft}
+                    onChange={(next) =>
+                      replaceRows(
+                        name,
+                        rows.map((row) =>
+                          row.key === key ? { key, draft: next } : row,
+                        ),
+                      )
+                    }
+                  />
+                  {list && rows.length > 1 && (
+                    <button
+                      type="button"
+                      className="gs-quiet"
+                      aria-label={"Remove " + label + " " + key}
+                      onClick={() =>
+                        replaceRows(
+                          name,
+                          rows.filter((_, i) => i !== index),
+                        )
+                      }
+                    >
+                      Remove row
+                    </button>
+                  )}
+                </div>
+              ))}
+              {list && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    let n = rows.length + 1;
+                    while (rows.some((r) => r.key === "row-" + n)) n++;
+                    replaceRows(name, [...rows, newRow("row-" + n)]);
+                  }}
+                >
+                  Add row to {label}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      {pending && (
+        <p role="status">
+          Attach or remove each pending source before starting.
+        </p>
+      )}
       {blocked && !importing && (
         <p className="gs-note" role="alert">
           {words(blocked.name)} needs {typeLabel(blocked.type, workspace)},
@@ -275,7 +373,7 @@ export function RunPanel({
       )}
       <small>
         {workspace.testData
-          ? "Test data. No provider or model is called."
+          ? "Test data. No live model or provider is called."
           : "This run can read live sources and call models you allow above."}
       </small>
       <div className="gs-line">
