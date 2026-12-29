@@ -73,6 +73,7 @@ export type RunSnapshot = {
   trace: TraceEvent[];
   holds: Hold[];
   reviewedPackets?: { choice: string; payload: Json }[];
+  experiments?: import("../../../lib/workflow/enrichment-study").StudyState;
   observations?: { key: string; value: Json; verified?: boolean }[];
   incomplete?: {
     held: { name: string; reason: string; accountId: string | null }[];
@@ -137,6 +138,7 @@ export type Proposal = {
 const workspace = z.uuid();
 const draft = { definition: graphDefinition, layout: graphLayout };
 export const command = z.discriminatedUnion("op", [
+  z.strictObject({ op: z.literal("accounts"), workspace }),
   z.strictObject({ op: z.literal("open"), workspace }),
   z.strictObject({
     op: z.literal("check"),

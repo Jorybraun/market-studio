@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { researchRows } from "../app/components/graph-studio/research-list";
+import type { AccountEntry } from "../app/components/graph-studio/account-history";
 import { buildGraph } from "./agents/graph-builder";
 import { researchProposal } from "./agents/graph-builder/research";
 import {
@@ -144,6 +146,9 @@ async function snapshot(
         },
       }),
     ...(run.status === "complete" && {
+      experiments: portTypes["enrichment-study"].safeParse(
+        run.outputs?.experiments,
+      ).data,
       observations: Object.entries(run.outputs ?? {}).flatMap(([key, value]) =>
         value &&
         typeof value === "object" &&
@@ -280,6 +285,29 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
         models: [...(server.dependencies.agentModels?.keys() ?? [])],
         testData: testData(),
       } satisfies Workspace;
+    }
+    case "accounts": {
+      const entries: AccountEntry[] = [];
+      for (const { run, number } of (await numberedRuns(server)).reverse()) {
+        if (run.status !== "complete") continue;
+        for (const hold of await storage.holds(run.id)) {
+          if (hold.kind !== "wait" || hold.decision?.choice !== "approved")
+            continue;
+          const packet = portTypes.packet.safeParse(hold.payload).data;
+          if (!packet) continue;
+          entries.push({
+            run: run.id,
+            number,
+            graph: run.graph,
+            revision: run.revision,
+            dataMode: runDataMode(run.manifest?.dependencies?.data),
+            listName: packet.market.name,
+            question: packet.market.question,
+            rows: researchRows(packet),
+          });
+        }
+      }
+      return entries;
     }
     case "check":
       return check(server, c.definition, await loadAll(server));

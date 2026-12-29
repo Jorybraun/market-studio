@@ -127,7 +127,7 @@ function Definition({ market }: { market: Research["discovery"]["market"] }) {
         </div>
       </div>
       <div className={styles.note}>
-        <b>Eve · Planner v1 · Proposal</b>
+        <b>Planner v1 · Fictional source proposal</b>
         <p>
           Search UK advisers, match register numbers and check service pages for
           buyer and seller mandates.

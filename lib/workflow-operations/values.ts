@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { industries } from "../contracts";
+import { studyPitch, studyState } from "../workflow/enrichment-study";
 import { plan } from "../ingest/plan";
 import { condition } from "./rules";
 
@@ -240,6 +241,8 @@ export const documents = z.strictObject({
 export type Documents = z.infer<typeof documents>;
 
 export const portTypes = {
+  "enrichment-study": studyState,
+  "enrichment-proposal": studyPitch,
   documents,
   // An agent that could not answer within its limits says why.
   unanswered: z.strictObject({ reason: z.string().max(1000) }),

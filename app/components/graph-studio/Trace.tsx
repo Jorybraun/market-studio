@@ -572,6 +572,60 @@ export function Trace({
         />
       ))}
       {run.incomplete && <IncompleteList {...run.incomplete} />}
+      {run.experiments && !prefix.length && !node && (
+        <section className="gs-hold" aria-label="Enrichment experiments">
+          <h4>
+            Enrichment experiments · {run.experiments.history.length} reviewed
+          </h4>
+          <p>{run.experiments.goal}</p>
+          <small>
+            {run.experiments.cohort
+              ? run.experiments.companies +
+                " companies · " +
+                run.experiments.held +
+                " held"
+              : "No measured coverage"}{" "}
+            · Plans only · {run.experiments.stop ?? "Loop limit"}
+          </small>
+          {run.experiments.history.map(({ proposal: p, review }, i) => {
+            const row = run.experiments?.coverage.find(
+              (c) => c.kind === p.kind,
+            );
+            return (
+              <details key={i} open={i === 0}>
+                <summary>
+                  {i + 1}. {p.question} · {words(review.verdict)}
+                </summary>
+                <p>{p.rationale}</p>
+                {row && (
+                  <p>
+                    {words(row.kind)} · {row.unresolved} unresolved ·{" "}
+                    {row.contrary + row.both} with contrary evidence
+                  </p>
+                )}
+                <p>
+                  <strong>Look for</strong> {p.field} · {p.source}
+                </p>
+                <p>
+                  <strong>Match</strong> {p.identityCheck}
+                </p>
+                <p>
+                  <strong>Alternative</strong> {p.alternative}
+                </p>
+                <p>
+                  <strong>Disproof</strong> {p.disproof}
+                </p>
+                <p>
+                  <strong>Test</strong> {p.experiment} · {p.metric}
+                </p>
+                <p>
+                  <strong>Critic</strong> {review.reason}
+                </p>
+              </details>
+            );
+          })}
+        </section>
+      )}
       {!prefix.length && !node && root && (
         <CompanySummary run={run} graph={root} />
       )}

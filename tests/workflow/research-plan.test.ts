@@ -26,6 +26,86 @@ const brief = {
 
 afterEach(() => vi.unstubAllEnvs());
 
+test("a planning-only LangGraph study revises a weak identity check, stops at the cap and replays without calls", async () => {
+  const { call, workflow, storage, drain, dependencies, server } =
+    await setup();
+  const designer = vi.spyOn(
+    dependencies.agentModels!.get(researchModelRefs.reader)!,
+    "complete",
+  );
+  const critic = vi.spyOn(
+    dependencies.agentModels!.get(researchModelRefs.verifier)!,
+    "complete",
+  );
+  const before = designer.mock.calls.length;
+  const read = vi.spyOn(dependencies, "readPage");
+  const study = await call("plan_enrichment", {
+    prefix: "marine",
+    market: "Marine equipment suppliers",
+    goal: "How could we identify the owner of warranty returns?",
+  });
+  expect(study.requiredGrants).toEqual(["model.call"]);
+  expect(
+    study.definitions[0].nodes.map((n: { operation: string }) => n.operation),
+  ).toEqual(["design-enrichment-test", "challenge-enrichment-test"]);
+  expect(designer.mock.calls.length).toBe(before);
+  for (const definition of study.definitions)
+    await call("save_graph", { definition, baseRevision: 0 });
+  const request = {
+    graph: study.root,
+    revision: 1,
+    inputs: {},
+    event: { id: "plan", type: "plan.requested" },
+  };
+  await expect(workflow.start({ ...request, grants: [] })).rejects.toThrow(
+    /grant/i,
+  );
+  const { id } = await workflow.start({
+    ...request,
+    grants: [{ id: "model.call", budgetMicros: 1_000_000 }],
+  });
+  await drain();
+  const run = await storage.run(id);
+  expect({ status: run?.status, error: run?.error }).toEqual({
+    status: "complete",
+    error: null,
+  });
+  const expected = {
+    cohort: null,
+    coverage: [],
+    stop: "finished",
+    history: [
+      { review: { verdict: "revise" } },
+      {
+        proposal: {
+          identityCheck: expect.stringContaining("registration number"),
+        },
+        review: { verdict: "shortlist" },
+      },
+      {
+        proposal: { kind: "service_offering" },
+        review: { verdict: "shortlist" },
+      },
+    ],
+  };
+  expect(run?.outputs?.experiments).toMatchObject(expected);
+  expect(
+    await handle(
+      server,
+      { op: "snapshot", run: id, workspace: crypto.randomUUID() },
+      new AbortController().signal,
+    ),
+  ).toMatchObject({ experiments: expected });
+  expect(critic).toHaveBeenCalledTimes(3);
+  expect(read).not.toHaveBeenCalled();
+  designer.mockClear();
+  critic.mockClear();
+  expect(await workflow.replay(id)).toMatchObject({ status: "same" });
+  expect(designer).not.toHaveBeenCalled();
+  expect(critic).not.toHaveBeenCalled();
+  vi.restoreAllMocks();
+});
+
 async function setup() {
   vi.stubEnv("STUDIO_FIXTURE_ORIGIN", "http://127.0.0.1:4189");
   vi.stubEnv("STUDIO_TEST_DATA", "1");

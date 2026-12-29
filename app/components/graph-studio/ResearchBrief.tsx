@@ -12,6 +12,7 @@ export type BriefFields = {
   contraryQuery: string;
   maxPerIndustry: number;
   passagesPerCompany?: number;
+  enrichment?: { goal: string; rounds: number };
   kind: "workflow_step" | "service_offering";
 };
 
@@ -151,6 +152,9 @@ export function ResearchBrief({
             contraryQuery: read("contraryQuery"),
             maxPerIndustry: Number(read("limit")),
             passagesPerCompany: Number(read("passages")),
+            ...(read("improve") && {
+              enrichment: { goal: read("improve"), rounds: 3 },
+            }),
             kind:
               read("kind") === "service_offering"
                 ? "service_offering"
@@ -256,6 +260,18 @@ export function ResearchBrief({
             <option value="2">2 · Check both sides</option>
             <option value="3">3 · More context</option>
           </select>
+        </label>
+        <label className="gs-wide">
+          Enrichment goal (optional)
+          <input
+            name="improve"
+            minLength={3}
+            maxLength={500}
+            placeholder="Which sources could reveal who owns this handoff?"
+          />
+          <small>
+            A researcher and critic can plan tests over three rounds.
+          </small>
         </label>
         <button className="primary gs-wide" disabled={busy}>
           {busy ? "Checking…" : "Preview plan"} <ArrowRight size={14} />

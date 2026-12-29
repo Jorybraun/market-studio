@@ -1,0 +1,119 @@
+# Market Studio research system
+
+## Decision log · 29 December 2026
+
+The research system helps operators investigate a market and decide which companies need attention. Read it alongside the [product brief](PRODUCT_BRIEF.md), [work orders](../TICKETS.md#research-system-work-orders), [architecture](../docs/ARCHITECTURE.md) and [hosting decision](../docs/adr/0001-production-hosting-and-sandbox.md). A design decision here describes intended behaviour. Verification belongs in the linked tests and release record.
+
+### Decisions and acceptance checks
+
+Work order numbers refer to the [local delivery stack](../TICKETS.md#research-system-work-orders).
+
+| Segment | Decision or correction | Work order and proof |
+| --- | --- | --- |
+| 1 · Why the product exists | Find leads for bespoke automation engagements. Start with no account list and narrow to the businesses that warrant further investigation. | RS-01, RS-02. Show the target, discovered, held, excluded, researched and unresolved populations. |
+| 2 · Scope of a run | One market run should cover every eligible company. Do not make the operator set up a graph per company. Allow an explicit deep dive. | RS-01, RS-03. One reviewed list across multiple companies with distinct next steps. |
+| 3 · First principles | Work backward from a failure that could happen at a particular site. Name the trace it would leave, a competing explanation and a disproof. | RS-03, RS-04. A documented mitigation changes the next question. |
+| 4 · Depth and sources | Map customers, channels, operating sites, products, teams, roles, systems, volumes and handoffs. Explain which fields are accessible, through what source and with what permission. | RS-03. Show dated links and explicitly missing fields, without invented examples presented as findings. |
+| 5 · Professional posts and bots | A public post or an authorized bot result may suggest an investigation. Verify independently before promoting anything to a fact. | RS-04. A bot claim without independent support stays unverified. No bot messages authorized. |
+| 6 · Which graph | The agent graph runs work. The account history preserves evidence and relationships across runs. Keep those responsibilities distinct. | RS-01, RS-06. A new graph revision must leave older company evidence intact. |
+| 7 · Eve and LangGraph | Give the operator one conversational entry point. Let Eve compose visible specialists with tools and select follow-ups. The initial LangGraph proposal was superseded on 29 December. Keep validation and replay deterministic. | RS-01, RS-03. Demonstrate a different assignment on changed evidence and the same result on journal replay. See ADR 0002 for the runtime decision. |
+| 8 · Specialist skills | Separate roles by goal and reusable skill. A skilled investigator knows when to use a tool, how to test a claim, how to delegate and when to abstain. | RS-10. Inspect skill versions, assignments and allowed tools. Exercise an unseen market. |
+| 9 · Better enrichment over time | A dedicated designer proposes ways to close recurring gaps. An independent critic can reject, revise or shortlist. Record unsuccessful experiments. | RS-05. A planning-only run must neither execute tests nor spend on data sources. |
+| 10 · Integrated CRM | Borrow Attio’s distinction between shared company records, list membership and filtered views. Preserve relationships, history and disagreements in Studio. | RS-06. Open the same company from two lists and inspect each run. No external report application. |
+| 11 · Storage and analytics | Store dated, typed evidence once and let a separate analytics specialist propose dashboards. A chart opens the exact population and evidence that produced it. | RS-09. Refresh and reproduce a selection, including unknowns. AG-UI is an option for presenting updates. |
+| 12 · Evals | Measure the quality of agent decisions, grounding, coverage, cost and stopping behaviour. A passing software test alone does not establish model quality. | RS-07. Use held-out labels, changed-evidence pairs and failure cases. |
+| 13 · Software factory | Turn changes into scoped work orders with distinct owners, a reference case, independent review, tests, evidence and a handoff. Keep coordination in the shared Slack thread. | RS-01 through RS-10. Record tested revisions, results, remaining risks and owner for each handoff. |
+| 14 · Deployment | Prepare a repeatable release process and demonstrate recovery. Keep authorization for local work separate from approval to deploy. | RS-08. A local build cannot establish hosted readiness. |
+
+### What success looks like
+
+A user tells Eve which market they want to understand and what might be going wrong. From that conversation or MCP, Eve proposes editable agent cards and connections in Studio. After review, one saved system discovers companies, follows relevant evidence for every eligible account and returns a useful lead list. The operator opens any company to see what happened, why it matters, what challenges the conclusion and which question to ask next.
+
+The first two test scenarios cover food and beverage manufacturers and field service companies with roughly 10–250 employees. Treat size as a target attribute. An unknown headcount stays unknown. The earlier UK acquisition advisory pilot remains a regression case.
+
+### Decisions
+
+| Decision | Observable consequence |
+| --- | --- |
+| Start with a market and no lead list | Define the intended TAM, geography, exclusions and evidence requirements. Report observed coverage separately. Every candidate has a disposition. A single-company investigation requires an explicit request. |
+| Keep the platform general | A new industry changes the research questions, source selection and assignments. A company name, pilot phrase or example graph cannot determine a production route. |
+| Eve owns the plan | She can choose specialists, delegate a bounded question, request missing or contrary evidence, revise the plan, stop or abstain. A specialist has its own goal, prompt, model, allowed tools, scope, limits, input and output contract. Show these as editable cards. |
+| Keep execution reproducible | Studio executes approved work using pinned contracts. Code validates identity, scope, permissions, types, budgets, evidence, limits and routing. Preserve the selected plan and recorded effects. A fresh investigation may make different decisions. An offline replay must reproduce its recorded decisions without calls. |
+| Make evaluations central | Every proposed change starts with a target behaviour, baseline, held-out cases and failure conditions. Measure the decisions and supporting evidence before accepting an improvement. |
+| Keep results inside Studio | The CRM, evidence, test proposals, reviewed lists and evaluation results belong in the application. Use the existing interface. No separate reporting application. |
+| Separate the research system from the software factory | Eve can propose experiments and software work orders. Implementation, review, evaluation and release are separate responsibilities. An agent cannot grant itself access, promote its own work or deploy it. |
+
+### What deep enrichment means
+
+Start from an observable business process and work backwards from a possible failure. The agents should ask which conditions must hold, which traces would remain, who owns the handoff and what would rule the hypothesis out.
+
+| Area | Examples of useful observations | Required check |
+| --- | --- | --- |
+| Identity and sites | Legal entity, brand, parent, operating site, line, depot, territory | Preserve registration numbers and dates. A registered office or a location elsewhere on a job board cannot establish an operating site. |
+| Buyers and channels | Named customers, distributors, contract lots, end users, direct versus wholesale sales | Check who sells to whom, which product, which site and during what period. A logo alone is weak evidence. |
+| Teams and professional roles | People identified in public professional roles, responsibilities, reporting relationships, likely process owner | Attribute the role and date to the right company. A vacancy does not prove a current employee or actual workload. Business personas describe responsibilities and constraints. Exclude private habits and intimate details. |
+| Work and systems | Inputs, outputs, approvals, exceptions, tools, integrations, volumes, release dates | Trace the handoff and look for evidence the issue is already solved. A documented process alone cannot establish waste or intent to buy. |
+| Timing and pressure | Expansion, hiring, new contracts, migrations, seasonal peaks | Distinguish the event date from the observation date. Check the current state before relying on an old announcement. |
+
+Use approved public business data and authorized company records. Public professional posts and bot replies are discovery leads for independent checking. Preserve the source, quote, observation date, event date when available, company, site, model revision and verification result. No automated contact, personal surveillance, new accounts or purchases.
+
+### How the enrichment goal improves
+
+The research designer’s standing goal is to increase the verified, decision-relevant information available per eligible company within the approved budget. Each pass measures gaps across the market, checks prior attempts, proposes a new field and source, specifies how to match the entity, and describes an experiment that could fail. An independent critic challenges the proposed source, sampling, alternative explanation, cost and identity checks. Feed the critique back to the next pass. Bound the rounds and stop on low value, repetition, missing permission or exhausted budget. Planning can run without executing the proposed tests.
+
+A shortlisted idea is a proposed experiment. An operator chooses whether to test it on a frozen sample. Compare it with the baseline, retain negative results and pass the measured lesson to the next design cycle. Only independently reviewed changes can become new pinned revisions.
+
+Two example hypotheses illustrate the required level of detail. Neither is a claim about an actual company.
+
+- **Food manufacturing.** A technical team may re-enter the same product specification into several retailer portals. Check a dated specification role and retailer requirements for the same product. If a master system publishes to both, investigate rejected updates instead. Drop the hypothesis if the evidence rules it out.
+- **Field service.** Billing may wait for signed job sheets. Check contract acceptance clauses and billing responsibilities at the same branch. If mobile capture already synchronizes signed jobs, ask who handles rejected records. If no matching source exists, record that gap.
+
+### CRM and history
+
+Use the separation of [records, lists and views](https://attio.com/help/reference/attio-101/attios-data-model/define-your-data-model-objects-lists-and-views) and [linked records](https://attio.com/help/reference/managing-your-data/attributes/relationship-attributes) as design references. Keep a stable company record per verified registry identity and workspace. List membership carries its own question, evidence cutoff, disposition, priority rationale and next action. The same company can appear in several markets without duplicate identity or lost history.
+
+The agent graph describes work. The company record keeps observations and relationships over time. Preserve conflicting observations, earlier snapshots, corrections, source coverage and untested ideas separately. Keep synthetic, live and uncertain provenance separate. Historical review packets remain reproducible. An unresolved identity stays separate until reviewed. Keep commercial outcomes distinct from research priority.
+
+### 29 December · Dynamic analytics and dashboards
+
+Eve should build reusable dashboards inside Studio from conversation or a workflow. The user should be able to open any number, see which companies contributed and inspect the supporting passages. Save the view definition and its revision so a person can refresh the same question or reproduce an earlier result. A separate HTML report is outside this design.
+
+Store durable business observations with workspace, exact entity, site and role where known, typed field and value, source document and passage, event time, time observed, run, graph revision, verification state and any superseding observation. Keep assertions and their observations separate. Index the account, date, field and status used by common queries. Start with read-only projections of reviewed packets. Keep immutable evidence as the reference and use rebuildable aggregates for larger datasets. Report missing coverage, date range, units and denominator for every measure. Never mix fictional data with live data.
+
+Eve proposes an editable, versioned choice of population, filters, grouping, metric, time window, visualization and drill-down. Application code validates the choices against the workspace permissions and executes predefined queries. No agent-written SQL or arbitrary UI code. [AG-UI state synchronization](https://docs.ag-ui.com/concepts/state) is a possible way to stream a changing view. The dashboard contract and tested calculations should also work without a streaming session.
+
+Start with coverage, contradictions, recency and gaps by list, then compare handoffs, change events, sources and operating systems. For example, a billing dashboard must distinguish manual, automated, mixed and unknown findings, with counts of distinct companies and the scope behind each classification. Keep changes in source coverage separate from actual operational change. Validate commercial signals only against independently recorded later outcomes.
+
+### Evaluation contract
+
+1. Freeze the brief, eligible population, cutoff, source snapshots, revisions, label provenance, budget and expected decision before comparing candidates. Split by company and publisher. Keep the final set blind.
+2. Compare at least two unseen briefs and paired versions of the same account. Change one evidence condition at a time. A different answer alone earns no credit.
+3. Score correct next actions against independent labels. Accept multiple defensible actions, identify needless calls and count false stops and failures to abstain. Count firms with missing evidence in the denominator. Report supported coverage, precision, recall, contradiction recall, abstention, wrong entity or site, cost, calls and latency with sample sizes.
+4. Check evidence independently. Remove a source, swap the employer on a posting, introduce a conflicting automation claim and inject an unverified bot reply. Each case must retain the right scope and disclose uncertainty. A supported description of automation cannot count as proof of a manual bottleneck.
+5. Replay without external calls. Block promotion on an unauthorized effect, evidence fabrication, identity leak, replay mismatch or exceeded cap. Null or negative gains remain visible. Synthetic cases prove local mechanics only. Live results need real-provider evidence and independent human labels under the product brief.
+
+### Delivery and release
+
+Each work order has a responsible role, scoped change, acceptance check, evidence class and handoff. Reproduce failures before repair, check the candidate against the original case and unseen cases, then obtain independent review. Keep changes reversible. The work-order pattern comes from the supplied software factory and Outbound Studio repair walkthrough. Reuse their process without copying the prototype implementation.
+
+Record integration issues in the project’s coordination channel. Run one heavy job at a time with one browser worker on this Mac. Use synthetic fixtures for local verification. The release owner records the tested revision, migration impact, backups, rollback, protected preview checks and outstanding provider validation. Production targets Vercel and Neon. Deployment, provider spending and outreach require separate authorization.
+
+### 29 December · Conversation capture and task scheduling
+
+**Project memory.** Project decisions need a durable record. The project documentation owner keeps a private record of authorized dialogue and a separate dated decision log with work orders. Check repeated capture for duplicates, mark missing turns and keep private content outside the repository.
+
+**Scheduling proposal, RS-01 and RS-03.** Evaluate a queue of assignments derived from a graph. The existing worker leases a run. A proposed next layer would make ready assignments visible to Eve, with the company, question, prerequisites, approved tools, evidence references, budget, pinned revisions and stop conditions. The orchestrator could take, defer, split or close work within that scope. Record why each action was chosen. Test duplicate delivery, stale leases, a revised or cancelled task after contrary evidence, and a resume with no repeated provider call. The earlier recommendation to keep LangGraph for checkpointing was superseded by ADR 0002.
+
+**Standing goal and memory.** Eve should take useful action on a schedule or event. Store a goal, allowed scope, trigger, latest processed event, pending questions, earlier decisions, evidence references and measured outcomes. On wake, compare the new evidence with that state. Choose the highest-value eligible task, delegate within the approved budget, verify the result, then record the lesson and next trigger. Idle when nothing changed or no useful permitted work remains. Test repeated wakeups, cancellation and restart. The current local build has no autonomous production schedule for Eve. Scheduling is a trigger, never a grant.
+
+### 29 December · Corrected architecture and delivery
+
+**Runtime, RS-12 and RS-13.** Remove LangGraph and both custom Eve identities. Use the official Vercel Eve framework for agent decisions. Keep the editable graph builder, complete flows, nested subgraphs, input and output contracts, reusable tools and CRM integration. The first test is a framework-mediated Studio tool call and a proposed edit that can be inspected before it is applied. Check a second case that needs different work. See [ADR 0002](../docs/adr/0002-eve-and-saved-work.md). This is the accepted direction. The original research pilot used the old runtime.
+
+**Business memory, RS-14.** Eve serves an authenticated business. Save its offer, goals, constraints, approved research, attachment references and reviewed lessons separately from prospect records. Test a correction across sessions, a revoked source and two accounts with overlapping prospect names. Provider choice remains open. Supermemory was suggested for a future trial. No memory vendor, paid source or telemetry export has been authorized.
+
+**Integration, RS-15.** The implementation chat owns primary development and tests. The originating chat advises, coordinates reviews and owns the merge loop. Use twenty scoped assignments and parallelize where resources allow. Merge eligible stacked PRs in order, with actual current-head checks and preserved protections. Do not deploy. Deliver a Wednesday checkpoint and a Thursday 31 December handoff at 08:32 London time. This supersedes the Wednesday finish. See the [assignment queue](../TICKETS.md#two-day-integration-queue).
+
+### Keeping the record current
+
+Append dated decisions when a new instruction changes the intended behaviour or acceptance test. Link the work order and mark superseded decisions. Keep proposals, implementation status and measured results distinct. Record the decision without storing private transcripts, credentials or source exports in the repository.

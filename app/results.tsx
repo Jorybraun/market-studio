@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from "react";
-import { X, Download, ArrowLeft, Sparkles } from "lucide-react";
+import { X, Download, ArrowLeft, ChartColumn } from "lucide-react";
 import type { Run, Evidence, Filter } from "../lib/store";
 import { api, download } from "./client";
 import { included, membership } from "../lib/discovery";
@@ -521,9 +521,9 @@ export function Sheet({
       {mode !== "Compare" && (
         <section className="answers">
           <div className="line wrap">
-            <Sparkles size={16} />
-            <b>Ask Eve</b>
-            <small>Model disconnected · read-only queries, not AI</small>
+            <ChartColumn size={16} />
+            <b>Explore results</b>
+            <small>Read-only queries · no model</small>
           </div>
           <div className="line wrap">
             <button disabled={busy} onClick={() => ask("sectors")}>

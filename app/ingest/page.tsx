@@ -320,7 +320,7 @@ export default function DataIngestion() {
         plannerLabel(index.planner, plannerModel)
       : "Edited template";
 
-  function focusEve() {
+  function focusPlanner() {
     if (mode === "goal") {
       document.getElementById("goal")?.focus();
       return;
@@ -383,7 +383,7 @@ export default function DataIngestion() {
                 }),
                 actions: [],
                 reply:
-                  "I drafted a source plan for " +
+                  "Local rules drafted searches for " +
                   idea.industry +
                   ". Check the supporting and contrary searches.",
               }
@@ -881,7 +881,7 @@ export default function DataIngestion() {
                   {mode === "goal"
                     ? "Review workflow"
                     : canPrompt
-                      ? "Ask Eve"
+                      ? "Plan sources"
                       : "Draft details"}
                 </button>
               </div>
@@ -950,7 +950,7 @@ export default function DataIngestion() {
                 select(id);
               }}
               template={fresh}
-              onGenerate={canPrompt ? focusEve : undefined}
+              onGenerate={canPrompt ? focusPlanner : undefined}
               onAddSource={(kind) => {
                 try {
                   const next = addSourceStep(config, kind);
@@ -976,7 +976,10 @@ export default function DataIngestion() {
               setOffsets={setOffsets}
             />
             {mode === "goal" && (
-              <aside className="study-review eve-panel" aria-label="Eve chat">
+              <aside
+                className="study-review source-planner-panel"
+                aria-label="Source planning"
+              >
                 <Goal
                   proposed={interview && !!proposal}
                   interview={interview}
@@ -1032,7 +1035,7 @@ export default function DataIngestion() {
                             ...messages,
                             {
                               role: "assistant",
-                              text: "Reverted my last edit.",
+                              text: "Undid the last planner edit.",
                             },
                           ]);
                         }

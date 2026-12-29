@@ -221,7 +221,7 @@ export function stepHandoff(config: Plan, nodeId: string): StepHandoff {
     : sourceIds.join(", ");
   if (nodeId === "market")
     return {
-      receivesFrom: "Operator or Eve",
+      receivesFrom: "Operator or source planner",
       inputName: "Research goal",
       outputName: "MarketSpec/v1",
       passesTo: thesis ? "ICP & buyer" : planning,
