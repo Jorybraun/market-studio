@@ -1,4 +1,5 @@
 import pg from "pg";
+import { applyMigrations } from "./apply-migrations.mjs";
 import { migrationUrl } from "../hosted";
 import { hostedMigrations } from "./hosted-migrations";
 
@@ -31,32 +32,7 @@ async function apply() {
   });
   await client.connect();
   try {
-    await client.query(`
-      create table if not exists studio_migrations(
-        version integer primary key,
-        applied_at timestamptz not null default now()
-      )
-    `);
-    const applied = new Set(
-      (await client.query("select version from studio_migrations")).rows.map(
-        (row: { version: number }) => row.version,
-      ),
-    );
-    for (const migration of listHostedMigrations()) {
-      if (applied.has(migration.version)) continue;
-      await client.query("begin");
-      try {
-        await client.query(migration.sql);
-        await client.query(
-          "insert into studio_migrations(version) values($1)",
-          [migration.version],
-        );
-        await client.query("commit");
-      } catch (error) {
-        await client.query("rollback");
-        throw error;
-      }
-    }
+    await applyMigrations(client, listHostedMigrations());
   } finally {
     await client.end();
   }
