@@ -124,6 +124,70 @@ test("research proposals reject ambiguous briefs and never overwrite saved graph
   expect(await storage.runs()).toEqual([]);
 });
 
+test("an HVAC service search reads only the field service fixtures, including evidence against the hypothesis", async () => {
+  const session = await setup();
+  const { call, storage, workflow } = session;
+  const plan = await call("plan_research", {
+    prefix: "hvac",
+    name: "Field service",
+    kind: "workflow_step",
+    question: "How do engineers report a completed job to billing?",
+    industries: ["80200", "43220"],
+    supportingQuery:
+      "UK fire security HVAC maintenance engineer reports remedial quotes callouts contract",
+    contraryQuery:
+      "UK maintenance service contractor portal automated job sheets invoices",
+    clues: ["paper job sheets"],
+    against: ["automatically sync signed jobs"],
+  });
+  for (const definition of plan.definitions)
+    await call("save_graph", { definition, baseRevision: 0 });
+  const { id } = await workflow.start({
+    graph: plan.root,
+    revision: 1,
+    inputs: {},
+    event: { id: "hvac", type: "research.requested" },
+    grants: plan.requiredGrants.map((id: string) => ({
+      id,
+      budgetMicros: 1_000_000,
+    })),
+  });
+  for (let i = 0; i < 4; i++) {
+    await session.drain();
+    const hold = (await storage.holds(id)).find((h) => !h.decision);
+    if (!hold) break;
+    await storage.decide(hold.id, {
+      choice: hold.path.at(-1) === "review" ? "approved" : "linkExactNumbers",
+      by: "Fixture reviewer",
+      note: "Checked fictional service records",
+    });
+  }
+  const sheet = await call("plan_research_eval", {
+    run: id,
+    kind: "workflow_step",
+  });
+  expect(sheet.coverage).toMatchObject({
+    companies: 3,
+    held: 0,
+    fixture: 2,
+    live: 0,
+    withoutProposal: 1,
+  });
+  expect(sheet.cards.map((c: { company: string }) => c.company).sort()).toEqual(
+    ["Nightjar Systems", "Oakline Heating"],
+  );
+  const scored = await call("evaluate_research", {
+    run: id,
+    kind: "workflow_step",
+    labels: [
+      { accountId: "GB:00000021", expected: "supported" },
+      { accountId: "GB:00000022", expected: "contradicted" },
+      { accountId: "GB:00000023", expected: "unknown" },
+    ],
+  });
+  expect(scored.differences).toEqual([]);
+});
+
 test("a brief becomes pinned graphs, a reviewed packet, an offline replay and labelled verdicts through MCP", async () => {
   const session = await setup();
   const { call, workflow, storage, dependencies } = session;

@@ -304,7 +304,11 @@ export function testDependencies(
       const pilot = operations.filter((c) =>
         c.industry === "10520"
           ? /ice cream/i.test(queries)
-          : /field service/i.test(queries),
+          : // Both the generated pilot and the original HVAC graph use
+            // these companies, even when the search omits “field service”.
+            /\b(?:field services?|hvac maintenance|maintenance service contractor)\b/i.test(
+              queries,
+            ),
       );
       const pages = pilot.length ? pilot : companies;
       for (const { source } of store.many<{ source: string }>(
