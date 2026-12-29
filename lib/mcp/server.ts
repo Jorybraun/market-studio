@@ -1,3 +1,4 @@
+import { skillCatalogue } from "../agents/eve-skills";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -243,6 +244,15 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
       annotations: reads,
     },
     async () => text(guide),
+  );
+  mcp.registerTool(
+    "list_research_skills",
+    {
+      description:
+        "Inspect versioned company-specialist revision 2 procedures, required inspections, evidence, stop conditions, evaluation and pin digests. Skills cannot grant access.",
+      annotations: reads,
+    },
+    async () => text(skillCatalogue),
   );
   mcp.registerTool(
     "list_operations",

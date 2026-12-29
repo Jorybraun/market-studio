@@ -1,6 +1,7 @@
 "use client";
 import { ArrowRight, Plus, X } from "lucide-react";
 import type { z } from "zod";
+import { researchSkills } from "../../../lib/agents/research-skills";
 import industryNames from "../../../lib/sic.json";
 import type {
   GraphDefinition,
@@ -73,6 +74,51 @@ function Field({
 }) {
   const label = schema.title ?? words(name);
   const item = schema.items as Schema | undefined;
+  if (name === "skills" && item?.enum) {
+    const chosen = Array.isArray(value) ? value : [];
+    return (
+      <fieldset className="gs-rows">
+        <legend>Research skills</legend>
+        <small>
+          Each skill takes one step to load. Access stays limited to the tools
+          on this card.
+        </small>
+        {researchSkills
+          .filter((skill) => item.enum?.includes(skill.name))
+          .map((skill) => (
+            <div key={skill.name}>
+              <label className="gs-check">
+                <input
+                  type="checkbox"
+                  checked={chosen.includes(skill.name)}
+                  onChange={(e) =>
+                    onChange(
+                      e.target.checked
+                        ? [...chosen, skill.name]
+                        : chosen.filter((n) => n !== skill.name),
+                    )
+                  }
+                />
+                {skill.name}
+              </label>
+              <details className="gs-explain">
+                <summary>{skill.purpose}</summary>
+                <dl>
+                  <dt>Tools</dt>
+                  <dd>{skill.tools.join(", ")}</dd>
+                  <dt>Evidence</dt>
+                  <dd>{skill.evidence}</dd>
+                  <dt>Stop</dt>
+                  <dd>{skill.stop}</dd>
+                  <dt>Evaluation</dt>
+                  <dd>{skill.evaluation}</dd>
+                </dl>
+              </details>
+            </div>
+          ))}
+      </fieldset>
+    );
+  }
   if (item?.enum) {
     const chosen = Array.isArray(value) ? value : [];
     return (

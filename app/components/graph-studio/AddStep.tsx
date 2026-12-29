@@ -123,9 +123,11 @@ export function AddStep({
         .filter((o) => o.id !== "agent" || o.revision === 3)
         .filter(
           (o) =>
-            !["design-enrichment-test", "challenge-enrichment-test"].includes(
-              o.id,
-            ) || o.revision === 2,
+            ![
+              "company-specialist",
+              "design-enrichment-test",
+              "challenge-enrichment-test",
+            ].includes(o.id) || o.revision === 2,
         )
         .filter((o) => matches(o.title + " " + o.description))
         .map((o) => (

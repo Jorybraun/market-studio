@@ -1,3 +1,4 @@
+import { skillCatalogue } from "../eve-skills";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 import { id, operationKey } from "../../workflow/contract";
@@ -56,11 +57,12 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
     }),
     list_capabilities: defineTool({
       description:
-        "List available operations, data types and reusable graph revisions. Only these resources and new drafts are available.",
+        "List available operations, specialist skills, data types and reusable graph revisions. Only these resources and new drafts are available.",
       inputSchema: z.strictObject({ offset: z.int().nonnegative().default(0) }),
       execute({ offset }) {
         signal.throwIfAborted();
         return bounded({
+          skills: skillCatalogue,
           operations: [...catalog.values()].map(
             ({ id, revision, title, effect }) => ({
               id,

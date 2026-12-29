@@ -119,9 +119,10 @@ function simulatedSpecialists(graph: GraphDefinition, goal: string) {
       title,
       kind: "operation",
       operation: "company-specialist",
-      revision: 1,
+      revision: 2,
       config: {
         name: id,
+        skills: id === "reviewer" ? ["challenge-v1"] : ["handoff-v1"],
         goal,
         prompt,
         assumptions: ["Frequency is unknown."],
@@ -139,7 +140,7 @@ function simulatedSpecialists(graph: GraphDefinition, goal: string) {
               ? "Check a competing explanation."
               : "Inspect the documented handoff.",
         })),
-        maxSteps: 5,
+        maxSteps: 6,
         spendingLimitCents: 20,
       },
     },
