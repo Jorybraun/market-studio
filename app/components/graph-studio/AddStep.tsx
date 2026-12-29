@@ -120,6 +120,7 @@ export function AddStep({
       )}
       <h4>Steps</h4>
       {workspace.catalog
+        .filter((o) => o.id !== "agent" || o.revision === 3)
         .filter((o) => matches(o.title + " " + o.description))
         .map((o) => (
           <button

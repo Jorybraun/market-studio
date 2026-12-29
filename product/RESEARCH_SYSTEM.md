@@ -114,6 +114,12 @@ Record integration issues in the project’s coordination channel. Run one heavy
 
 **Integration, RS-15.** The implementation chat owns primary development and tests. The originating chat advises, coordinates reviews and owns the merge loop. Use twenty scoped assignments and parallelize where resources allow. Merge eligible stacked PRs in order, with actual current-head checks and preserved protections. Do not deploy. Deliver a Wednesday checkpoint and a Thursday 31 December handoff at 08:32 London time. This supersedes the Wednesday finish. See the [assignment queue](../TICKETS.md#two-day-integration-queue).
 
+### 29 December · Verification and account context
+
+**Evidence changes, RS-04 and RS-07.** The same claim ID can survive a later read of the same document. Bind a specialist's action to the checked passage, the model receipts and the view of the data available at the time. An altered source, verification or competing passage invalidates reuse. Keep the earlier run intact. Withhold the old recommendation from subsequent agents and show the operator which evidence needs another review. A model must receive a tool result before it may cite it. A proposed workflow confers no authority to run.
+
+**Account authority review, RS-14.** Studio currently authenticates access to a server-configured business in hosted mode. A browser workspace name, saved seller profile, company domain or MCP session ID cannot select a business. The next implementation should resolve access server-side and make approved context opt-in. Include only the current reviewed revision and authorized references. Check corrections after a restart, stale writes, a revoked attachment and a prospect with the seller's name. A local open session must not inherit private seller memory. A single configured business does not establish isolation between multiple customers in one process.
+
 ### Keeping the record current
 
 Append dated decisions when a new instruction changes the intended behaviour or acceptance test. Link the work order and mark superseded decisions. Keep proposals, implementation status and measured results distinct. Record the decision without storing private transcripts, credentials or source exports in the repository.

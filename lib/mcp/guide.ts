@@ -40,10 +40,13 @@ Market Studio finds companies in a market, researches them with evidence, qualif
 ## Tools and agents
 
 - A tool step makes one read with an installed connector and returns documents. Use it when you already know what to read.
-- An agent step gives a model a prompt, inputs, allowed tools, outputs in your own data and a spending limit. Use it for research and judgement, and keep fixed logic in a function.
+- Use agent revision 3 for a new Eve card. Give it a goal, a prompt, typed inputs and outputs, allowed tools, assumptions, stop conditions and a spending limit. Keep existing revision pins for replay.
+- For per-company work use company-specialist revision 1 inside a reusable body. Name each decision and wire its routes plus unknown. It inspects both sides of independently checked evidence. Downstream specialists can inspect the earlier handoff. Return the same company through the chosen branch for packet review.
 - Every value an agent states needs an exact quote from an input or a page it read. Otherwise the value is unknown.
 - An agent leaves by unanswered when evidence is missing or it reaches a limit. Connect that output to something a person will see.
 - Limit an agent to the sites it needs. Give it one job.
+
+Use replay_run on a completed run to check its pinned graph against the journal offline. Report changed paths and missing receipts. An incomplete replay needs investigation before reuse.
 
 ## Events
 

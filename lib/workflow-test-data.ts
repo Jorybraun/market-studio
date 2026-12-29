@@ -1,3 +1,5 @@
+import { mockModel } from "eve/evals";
+import { z } from "zod";
 import { jevVersion, jevVersionHash } from "./agents/workflow-models";
 import type { Ingest } from "./ingest/store";
 import { agentVersion, type ResearchModel } from "./research";
@@ -198,8 +200,82 @@ function testDesign(
   };
 }
 
+// Scripted transport for native Eve tools. No provider, network credentials
+// or prompt matching. Older saved cards still use their original fixtures.
+function testLanguageModel() {
+  return mockModel({
+    modelId: "studio-card-simulation",
+    respond({ lastUserMessage, toolResults }) {
+      const ask = (name: string, input: Record<string, unknown> = {}) => ({
+        toolCalls: [{ name, input }],
+      });
+      const task = JSON.parse(lastUserMessage ?? "{}");
+      const result = (name: string) => toolResults.find((r) => r.name === name);
+      if (task.assignment) {
+        const { tools, choices } = task.assignment;
+        if (tools.includes("inspect_handoff") && !result("inspect_handoff"))
+          return ask("inspect_handoff");
+        const read = result("inspect_evidence");
+        if (!read) return ask("inspect_evidence");
+        const contrary = result("inspect_contrary");
+        if (!contrary) return ask("inspect_contrary");
+        const rows = z.array(z.object({ id: z.string(), quote: z.string() }));
+        const supporting = rows.parse(read.output);
+        const opposing = rows.parse(contrary.output);
+        const cite = opposing[0] ?? supporting[0];
+        const unknown = "How often this happens is unknown.";
+        if (!cite)
+          return ask("abstain", {
+            reason: "No checked passage for this company.",
+            unknown,
+            nextCheck: "Find an independent, dated process description.",
+          });
+        return ask("handoff", {
+          route: (opposing.length ? choices.at(-1) : choices[0]).route,
+          evidence: [cite.id],
+          reason: cite.quote,
+          unknown,
+          nextCheck: opposing.length
+            ? "Check which exceptions still need review."
+            : "Check who receives the handoff and when.",
+        });
+      }
+      const search = "search-companies-house";
+      const record = result(search);
+      if (
+        !record &&
+        task.tools.some((t: { name: string }) => t.name === search)
+      )
+        return ask(search, { industry: "70229" });
+      const docs = (record?.output as Documents | undefined)?.documents;
+      const [output] = task.outputs;
+      if (!docs?.length || !output?.fields?.length)
+        return ask("unanswered", {
+          reason: "No supplied fixture document for this card.",
+        });
+      const records = docs.map(({ text, ...source }) => {
+        const quote = text.split("\n")[0];
+        return {
+          key: source.url ?? quote,
+          value: {
+            [output.fields[0].name]: {
+              value: quote,
+              evidence: [{ ...source, quote }],
+            },
+          },
+        };
+      });
+      return ask("answer", {
+        output: output.name,
+        value: output.list ? records : records[0].value,
+      });
+    },
+  });
+}
+
 // Searches when it may, then quotes the first line of each document it has.
 const testAgent: AgentModel = {
+  languageModel: testLanguageModel,
   version: {
     model: researchModelRefs.reader,
     revision: 1,
@@ -302,6 +378,7 @@ const testAgent: AgentModel = {
 // A distinct offline fixture for checking a proposal against the original
 // page. Only literal, site-matched quotes are supported in this simulation.
 const testVerifier: AgentModel = {
+  languageModel: testLanguageModel,
   version: { ...testAgent.version, model: researchModelRefs.verifier },
   worstCost: () => 0,
   complete: async ({ input }) => {
@@ -438,6 +515,7 @@ export function testDependencies(
         for (const [position, c] of pages.entries())
           if (c.text)
             ingest.document(run, source, {
+              fixture: true,
               kind: "page",
               url: `https://company-${c.number}.example/`,
               title: c.name,

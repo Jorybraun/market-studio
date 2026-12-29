@@ -1,3 +1,6 @@
+import { eveInput, permittedEveInput } from "./eve-input";
+import { eveVersion } from "../agents/workflow-models/journal";
+import { runEveCard, cardInstructions } from "./eve-card";
 import type { LanguageModel } from "ai";
 import { isIP } from "node:net";
 import { z } from "zod";
@@ -12,7 +15,7 @@ import {
   outputPorts,
   shown,
 } from "./function";
-import { citations, Grounding } from "./grounding";
+import { citations, Grounding, uncited } from "./grounding";
 import { researchModelRefs } from "./models";
 import {
   installedTools,
@@ -83,18 +86,6 @@ function parse(text: string) {
   }
 }
 
-// A value the agent worked out must still point at what it worked from.
-function uncited(value: Json): string | undefined {
-  const rows = Array.isArray(value)
-    ? value.map((row) => (row as { value: Json }).value)
-    : [value];
-  for (const row of rows)
-    for (const [name, field] of Object.entries(
-      row as Record<string, { value: Json; evidence: Json[] }>,
-    ))
-      if (field.value !== null && !field.evidence.length) return name;
-}
-
 const site = z
   .string()
   .regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i, "Use a site such as example.com");
@@ -154,6 +145,17 @@ const scopedConfig = agentConfig.extend({
   allowedPages: allowedPages.optional(),
 });
 
+const constraint = z.string().trim().min(3).max(500);
+const nativeConfig = scopedConfig.extend({
+  inputs: inputPorts.refine(
+    (ports) => ports.every(({ type }) => permittedEveInput(type)),
+    "Use your own typed records, documents, companies or cohorts for Eve",
+  ),
+  goal: constraint,
+  assumptions: z.array(constraint).max(8).default([]),
+  stopConditions: z.array(constraint).min(1).max(8),
+});
+
 // Check the returned URL before the tool's result is journaled or used as evidence.
 function scopedReader(tool: Tool, pages: string[], sites: string[]): Tool {
   return {
@@ -175,19 +177,33 @@ function scopedReader(tool: Tool, pages: string[], sites: string[]): Tool {
 export function configurableAgents(dependencies: OperationDependencies) {
   const tools = installedTools(dependencies);
   const find = dependencies.findData;
-  // Revision one keeps its original schema digest for saved runs.
-  return ([1, 2] as const).map((revision) =>
+  // Keep exact schema digests and effect keys for previously saved runs.
+  return ([1, 2, 3] as const).map((revision) =>
     defineOperation(
       {
         id: "agent",
         revision,
-        title: revision === 1 ? "Agent" : "Agent with page limits",
+        title: revision === 2 ? "Agent with page limits" : "Agent",
         description:
-          revision === 2
-            ? "Optionally limit page reads to one to five exact public HTTPS addresses. Site limits still apply. Every stated value needs evidence."
-            : "Give a model a task, typed inputs and the tools it may use. It returns your own data, with an exact quote for every value it states. It leaves by unanswered when the evidence is missing or it reaches a limit. Select this card and tell Eve what the agent should do, or write its prompt.",
-        config: revision === 1 ? agentConfig : scopedConfig,
+          revision === 3
+            ? "Give Eve a goal, typed inputs and outputs, tools, assumptions and limits. Use companies, cohorts, documents or your own typed records. Require an exact quote for each answer or leave it unanswered."
+            : revision === 2
+              ? "Optionally limit page reads to one to five exact public HTTPS addresses. Site limits still apply. Every stated value needs evidence."
+              : "Give a model a task, typed inputs and the tools it may use. It returns your own data, with an exact quote for every value it states. It leaves by unanswered when the evidence is missing or it reaches a limit. Select this card and tell Eve what the agent should do, or write its prompt.",
+        config:
+          revision === 3
+            ? nativeConfig
+            : revision === 1
+              ? agentConfig
+              : scopedConfig,
         defaultConfig: {
+          ...(revision === 3 && {
+            goal: "Return only findings supported by the permitted sources.",
+            assumptions: [],
+            stopConditions: [
+              "Stop if the evidence cannot be linked to this subject.",
+            ],
+          }),
           prompt: "Say what this agent should find or decide.",
           model:
             [...(dependencies.agentModels?.keys() ?? [])][0] ??
@@ -230,10 +246,19 @@ export function configurableAgents(dependencies: OperationDependencies) {
               .map((t) => t.grant),
           ]),
         ],
-        pin: (config) =>
-          digest(dependencies.agentModels?.get(config.model)?.version ?? null),
+        pin: (config) => {
+          const version =
+            dependencies.agentModels?.get(config.model)?.version ?? null;
+          return revision === 3
+            ? digest({ version, eveVersion, cardInstructions })
+            : digest(version);
+        },
         unready: (config) =>
-          dependencies.agentModels?.has(config.model)
+          (
+            revision === 3
+              ? dependencies.agentModels?.get(config.model)?.languageModel
+              : dependencies.agentModels?.has(config.model)
+          )
             ? undefined
             : `the model ${config.model} is not connected`,
         policy: {
@@ -253,10 +278,12 @@ export function configurableAgents(dependencies: OperationDependencies) {
             dependencies.agentModels?.get(config.model),
             `agent model "${config.model}"`,
           );
+          const native =
+            revision === 3 ? nativeConfig.parse(config) : undefined;
           const pages =
             revision === 2
               ? scopedConfig.parse(config).allowedPages
-              : undefined;
+              : native?.allowedPages;
           const allowed = tools
             .filter((t) => config.tools.some((id) => id === t.id))
             .map((t) =>
@@ -264,13 +291,13 @@ export function configurableAgents(dependencies: OperationDependencies) {
                 ? scopedReader(t, pages, config.sites)
                 : t,
             );
-          const given = Object.fromEntries(
-            config.inputs.flatMap(({ name, type }) =>
-              inputs[name] === undefined
-                ? []
-                : [[name, shown(type, inputs[name])]],
-            ),
-          );
+          const given: Record<string, Json> = {};
+          for (const { name, type } of config.inputs) {
+            if (inputs[name] === undefined) continue;
+            given[name] = native
+              ? await eveInput(context, type, inputs[name])
+              : shown(type, inputs[name]);
+          }
           const known = new Grounding(given);
           const task = {
             task: config.prompt,
@@ -288,6 +315,27 @@ export function configurableAgents(dependencies: OperationDependencies) {
             sites: config.sites.length ? config.sites : "any public site",
             ...(pages && { allowedPages: pages }),
           };
+          if (native) {
+            const { goal, assumptions, stopConditions } = native;
+            return runEveCard({
+              context,
+              model,
+              allowed,
+              known,
+              input: {
+                ...task,
+                goal,
+                assumptions,
+                stopConditions,
+                maxSteps: config.maxSteps,
+                spendingLimitCents: config.spendingLimitCents,
+              },
+              config: native,
+              find,
+            });
+          }
+
+          // Only pinned revisions 1 and 2 understand these historic actions.
           const history: Json[] = [];
           const limit = config.spendingLimitCents * 10_000;
           let spent = 0;

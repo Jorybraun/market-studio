@@ -381,7 +381,7 @@ export class Ingest {
       return true;
     });
   }
-  document(run: number, source: string, d: Collected) {
+  document(run: number, source: string, d: Collected & { fixture?: true }) {
     const raw = hash(d.raw),
       text = hash(d.text);
     if (
@@ -420,7 +420,7 @@ export class Ingest {
       raw,
       d.text,
       text,
-      fixtureOrigin() ? "fixture" : "live",
+      d.fixture || fixtureOrigin() ? "fixture" : "live",
       json(d.receipt),
     );
     for (const c of d.companies)
