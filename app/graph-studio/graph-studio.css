@@ -715,6 +715,13 @@
   padding: 12px 0 2px;
   display: grid;
   gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.gs-supervise select {
+  display: block;
+  margin-top: 5px;
+  width: 100%;
+  text-overflow: ellipsis;
 }
 .gs-supervise p {
   color: var(--muted);

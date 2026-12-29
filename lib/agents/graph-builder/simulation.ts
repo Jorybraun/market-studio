@@ -27,6 +27,7 @@ export const simulatedPlanner: GraphBuilderModel = () =>
           goal: z.string(),
           revising: z.boolean().optional(),
           reviewingRun: z.boolean().optional(),
+          selected: z.string().nullish(),
         })
         .parse(JSON.parse(lastUserMessage ?? "{}"));
       if (request.revising) {
@@ -88,7 +89,11 @@ export const simulatedPlanner: GraphBuilderModel = () =>
           })
           .safeParse(toolResults[1]?.output);
         const root = report.success
-          ? report.data.routes.filter((r) => r.path.length === 1)
+          ? report.data.routes.filter(
+              (r) =>
+                r.path.length === 1 &&
+                (!request.selected || r.path[0] === request.selected),
+            )
           : [];
         const issue =
           root.find((r) =>

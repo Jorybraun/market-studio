@@ -360,7 +360,7 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
     "ask_eve",
     {
       description:
-        "Use Eve to propose a checked workflow or revise a draft, including reusable subgraphs. For a runtime review, supply reviewRun with the unchanged latest saved definition. To revise a preview, send previous with baseDigest and proposal instead. Requires model.call and can spend up to $1 on planning. No saves, research runs or grants.",
+        "Use Eve to propose a checked workflow or revise a draft, including reusable subgraphs. For a runtime review, supply reviewRun with the unchanged latest saved definition. Include selected to limit the edit to that observed root card. To revise a preview, send previous with baseDigest and proposal instead. Requires model.call and can spend up to $1 on planning. No saves, research runs or grants.",
       inputSchema: z.strictObject({
         goal: z.string().trim().min(3).max(500),
         definition: graphDefinition,
@@ -708,12 +708,13 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
     "inspect_run",
     {
       description:
-        "Read structural status for a pinned run. Shows latest routes, skipped or failed cards, attempts, recorded costs and reservations. Repeated items and passes are grouped. No inputs, outputs, errors, tool contents or model calls. Active runs can change between reads.",
-      inputSchema: { run: z.string().min(1).max(80) },
+        "Read structural status for a pinned run. Give node to prioritize one root card and its nested routes before truncation. Other cards and totals still describe the run. No payloads or model calls. Active runs can change between reads.",
+      inputSchema: { run: z.string().min(1).max(80), node: id.optional() },
       annotations: reads,
     },
-    async ({ run }) => {
-      const report = (await inspectionContext(storage, run))?.report;
+    async ({ run, node }) => {
+      const report = (await inspectionContext(storage, run, undefined, node))
+        ?.report;
       if (!report) throw Error("Unknown run or invalid pinned revision");
       return text(report);
     },

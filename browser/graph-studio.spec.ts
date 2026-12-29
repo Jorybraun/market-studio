@@ -2308,6 +2308,11 @@ test("Eve reviews only the selected pinned run, leaving the draft and recorded e
   const toggle = review.locator("summary");
   await toggle.press("Enter");
   const question = review.getByRole("textbox");
+  const focus = review.getByRole("combobox", { name: "Card Eve may edit" });
+  await focus.selectOption("route");
+  await expect(review.getByRole("status")).toContainText("Output valid");
+  await focus.selectOption("extra");
+  await expect(review.getByRole("status")).toContainText("skipped");
   await question.fill(
     "Inspect the skipped path. Show me the smallest change for review.",
   );
@@ -2342,7 +2347,9 @@ test("Eve reviews only the selected pinned run, leaving the draft and recorded e
       r.request().postDataJSON().op === "propose",
   );
   await review.getByRole("button", { name: "Ask Eve about this run" }).click();
-  const earlier = await (await response).json();
+  const answer = await response;
+  expect(answer.request().postDataJSON().selected).toBe("extra");
+  const earlier = await answer.json();
   const eve = page.getByRole("region", { name: "Eve", exact: true });
   await expect(eve).toContainText(/Preview · Run \d+ · r1/);
   await expect(eve).toContainText("Extra check was skipped");

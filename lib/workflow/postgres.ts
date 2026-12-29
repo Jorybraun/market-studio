@@ -405,8 +405,8 @@ export class PostgresWorkflowStorage implements WorkflowStorage {
     );
   }
 
-  runStructure(id: string) {
-    return readRunStructure(this.db, id);
+  runStructure(id: string, focus?: string) {
+    return readRunStructure(this.db, id, focus);
   }
 
   async run(id: string) {

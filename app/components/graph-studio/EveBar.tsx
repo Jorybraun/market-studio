@@ -1,7 +1,8 @@
 "use client";
 import { ArrowUp } from "lucide-react";
 import { errorText } from "./client";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import type { GraphNode, TraceEvent } from "../../../lib/workflow/contract";
 import { CardEdits, type Edits } from "./GraphChanges";
 import type { Proposal } from "./model";
 import {
@@ -195,6 +196,8 @@ function ResearchPreview({
 export function RunReview({
   number,
   revision,
+  nodes,
+  trace,
   reason,
   simulated,
   testData,
@@ -202,14 +205,29 @@ export function RunReview({
 }: {
   number: number;
   revision: number;
+  nodes: GraphNode[];
+  trace: TraceEvent[];
   reason?: string;
   simulated?: boolean;
   testData: boolean;
-  ask: (question: string) => Promise<void>;
+  ask: (question: string, selected?: string) => Promise<void>;
 }) {
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
+  const [focus, setFocus] = useState("");
+  const observed = useMemo(() => {
+    const latest = new Map<string, TraceEvent>();
+    for (const event of trace) {
+      if (event.path.length !== 1) continue;
+      const id = event.path[0];
+      if ((latest.get(id)?.sequence ?? -1) < event.sequence)
+        latest.set(id, event);
+    }
+    return latest;
+  }, [trace]);
+  const current = observed.get(focus);
+  const disabled = busy || question.trim().length < 3 || (!!focus && !current);
   const unavailable =
     reason ||
     (testData && !simulated
@@ -225,11 +243,11 @@ export function RunReview({
           aria-label="Review this run"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (busy || question.trim().length < 3) return;
+            if (disabled) return;
             setBusy(true);
             setIssue("");
             try {
-              await ask(question.trim());
+              await ask(question.trim(), focus || undefined);
             } catch (error) {
               setIssue(errorText(error));
             } finally {
@@ -237,6 +255,37 @@ export function RunReview({
             }
           }}
         >
+          <label>
+            Card Eve may edit
+            <select
+              value={focus}
+              disabled={busy}
+              onChange={(e) => {
+                setFocus(e.target.value);
+                setIssue("");
+              }}
+            >
+              <option value="">Any one observed card</option>
+              {nodes.map((node) => (
+                <option key={node.id} value={node.id}>
+                  {node.title} · {node.id}
+                </option>
+              ))}
+            </select>
+          </label>
+          {focus && (
+            <small role="status">
+              {current
+                ? [
+                    current.status,
+                    current.port && "Output " + current.port,
+                    current.attempt > 0 && "Attempt " + current.attempt,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                : "No event recorded for this card yet."}
+            </small>
+          )}
           <label>
             What should Eve investigate in run {number}?
             <textarea
@@ -259,10 +308,7 @@ export function RunReview({
               : "Planning costs up to $1 per request"}
           </small>
           {issue && <p role="alert">{issue}</p>}
-          <button
-            className="primary"
-            disabled={busy || question.trim().length < 3}
-          >
+          <button className="primary" disabled={disabled}>
             {busy ? "Reviewing…" : "Ask Eve about this run"}
           </button>
         </form>

@@ -383,12 +383,32 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
           "Review a run separately from a sample or a prior proposal.",
           422,
         );
+      if (
+        c.reviewRun &&
+        c.selected &&
+        !c.definition.nodes.some((node) => node.id === c.selected)
+      )
+        throw new Refused("Choose a card on the pinned root graph.", 422);
       const review = c.reviewRun
-        ? await inspectionContext(storage, c.reviewRun, c.definition)
+        ? await inspectionContext(
+            storage,
+            c.reviewRun,
+            c.definition,
+            c.selected,
+          )
         : undefined;
       if (c.reviewRun && !review)
         throw new Refused(
           "Choose a run of the unchanged current saved revision.",
+        );
+      if (
+        review &&
+        c.selected &&
+        !review.report.routes.some((r) => r.path[0] === c.selected)
+      )
+        throw new Refused(
+          "Wait for the selected card to appear in the trace.",
+          422,
         );
       let visible = c.definition;
       if (c.previous) {

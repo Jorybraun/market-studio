@@ -183,6 +183,35 @@ test("an MCP-authored handoff runs only after a cited observation and skips the 
       reviewRun,
     });
   const preview = await ask(negative.id);
+  const focus = await call("inspect_run", {
+    run: negative.id,
+    node: "reader-1",
+  });
+  expect(focus.focus).toBe("reader-1");
+  expect(focus.routes[0]).toMatchObject({
+    path: ["reader-1"],
+    port: "unanswered",
+  });
+  const readerPreview = await call("ask_eve", {
+    definition,
+    goal: "Review just the reader",
+    reviewRun: negative.id,
+    selected: "reader-1",
+  });
+  expect(readerPreview.proposal.changes).toMatchObject([
+    { type: "replaceNode", node: { id: "reader-1" } },
+  ]);
+  await expect(
+    call("inspect_run", { run: negative.id, node: "missing" }),
+  ).rejects.toThrow(/pinned root/);
+  await expect(
+    call("ask_eve", {
+      definition,
+      goal: "Inspect a missing card",
+      reviewRun: negative.id,
+      selected: "missing",
+    }),
+  ).rejects.toThrow(/pinned root/);
   expect(preview.proposal.summary).toContain("skipped");
   expect(preview.proposal.changes).toMatchObject([
     { type: "replaceNode", node: { id: "compare" } },
