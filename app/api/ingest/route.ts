@@ -3,6 +3,7 @@ import {
   approachCommand,
   employerApproach,
 } from "../../../lib/ingest/approaches";
+import { inspectCapture } from "../../../lib/ingest/capture-reader";
 import { readiness } from "../../../lib/ingest/collect";
 import { employerResults } from "../../../lib/ingest/employers";
 import { readCompanyPage } from "../../../lib/ingest/company";
@@ -146,7 +147,7 @@ export async function POST(req: Request) {
             firms: await s.firms(q.run),
           });
         case "document":
-          return Response.json(await s.detail(q.id));
+          return Response.json(await inspectCapture(s.s, q.id));
         default:
           throw Error("This action is not available on the hosted workspace.");
       }
@@ -206,7 +207,7 @@ export async function POST(req: Request) {
           firms: s.firms(q.run),
         });
       case "document":
-        return Response.json(s.detail(q.id));
+        return Response.json(await inspectCapture(s.s, q.id));
     }
   } catch (e) {
     const error =

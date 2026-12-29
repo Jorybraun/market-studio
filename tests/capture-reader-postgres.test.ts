@@ -3,6 +3,7 @@ import { withLocalPostgres } from "./local-postgres";
 import { migratePostgres } from "../lib/db/migrate";
 import { closePostgres, postgresQueryable as db } from "../lib/db/postgres";
 import { HostedIngest } from "../lib/ingest/hosted-store";
+import { inspectCapture } from "../lib/ingest/capture-reader";
 import { PostgresWorkflowStorage } from "../lib/workflow/postgres";
 import { Workflow } from "../lib/workflow";
 import { createOperationCatalog } from "../lib/workflow-operations";
@@ -79,6 +80,19 @@ it.skipIf(process.env.STUDIO_LOCAL_POSTGRES_TEST !== "1")(
         );
         expect(detail).not.toHaveProperty("body");
         expect(detail).not.toHaveProperty("textHash");
+        expect(detail).not.toHaveProperty("capture");
+        // The historical input has no attempt number. Preserve its contents
+        // without guessing its representation from the page kind alone.
+        expect(await inspectCapture(db, id)).toEqual({
+          ...detail,
+          capture: {
+            representation: "unknown",
+            bytes: Buffer.byteLength(
+              "<script>PRIVATE_BYTES</script><p>" + text + "</p>",
+            ),
+            previewShortened: true,
+          },
+        });
         expect(await savedEvidence(ingest, id)).toMatchObject({
           document: detail,
           run: collection,
@@ -96,6 +110,9 @@ it.skipIf(process.env.STUDIO_LOCAL_POSTGRES_TEST !== "1")(
         });
         const absent = async () => {
           await expect(ingest.detail(id)).rejects.toThrow("Unknown document");
+          await expect(inspectCapture(db, id)).rejects.toThrow(
+            "Unknown document",
+          );
           await expect(savedEvidence(ingest, id)).rejects.toThrow(
             "Missing or altered saved evidence",
           );
@@ -120,6 +137,9 @@ it.skipIf(process.env.STUDIO_LOCAL_POSTGRES_TEST !== "1")(
         await move(other, owner);
 
         const refused = async () => {
+          await expect(inspectCapture(db, id)).rejects.toThrow(
+            "Missing or altered saved evidence",
+          );
           await expect(ingest.detail(id)).rejects.toThrow(
             "Missing or altered saved evidence",
           );
@@ -158,6 +178,46 @@ it.skipIf(process.env.STUDIO_LOCAL_POSTGRES_TEST !== "1")(
           missing: [],
         });
         expect(await storage.effects(start.id)).toEqual(effects);
+        // Exercise a complete receipt with the same storage and pinned plan.
+        // This is a local record only. No connector is dispatched.
+        const version = (await ingest.run(collection)).version;
+        const second = await ingest.start(
+          version,
+          ["west"],
+          true,
+          "inspection",
+        );
+        const raw = Buffer.from("Local notice");
+        await ingest.document(second, "west", {
+          kind: "page",
+          url: detail.url,
+          title: "Notice",
+          publisher: "Archive",
+          dated: null,
+          dateBasis: null,
+          raw,
+          text: raw.toString("utf8"),
+          companies: [],
+          receipt: {
+            requested: detail.url,
+            redirects: [],
+            status: 200,
+            bytes: raw.length,
+            contentType: "text/plain",
+            attempt: 1,
+          },
+        });
+        await ingest.control(second, "stop", 1);
+        const [page] = await ingest.documents(second);
+        expect((await inspectCapture(db, page.id)).capture).toEqual({
+          representation: "response-body",
+          bytes: raw.length,
+          previewShortened: false,
+        });
+        vi.stubEnv("STUDIO_TENANT_ID", other);
+        await expect(inspectCapture(db, page.id)).rejects.toThrow(
+          "Unknown document",
+        );
       } finally {
         await closePostgres();
       }

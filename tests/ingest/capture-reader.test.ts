@@ -3,6 +3,7 @@ import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { POST } from "../../app/api/ingest/route";
 import { BoardStore } from "../../lib/ingest/board-store";
 import { employerResults } from "../../lib/ingest/employers";
+import type { Source } from "../../lib/ingest/plan";
 import { Ingest } from "../../lib/ingest/store";
 import { Store } from "../../lib/store";
 import { savedEvidence } from "../../lib/workflow-operations/evidence";
@@ -31,7 +32,7 @@ const site = (id: string) => ({
 
 // Bind the actual route to a disposable SQLite workspace. No HTTP server or
 // acquisition worker is started. Deliberate corruption is confined to memory.
-function local() {
+function local(extra: Source[] = []) {
   for (const key of [
     "STUDIO_HOSTED",
     "VERCEL",
@@ -58,12 +59,21 @@ function local() {
         geography: "any",
         thesis: marketPreset("pipey").thesis,
       },
-      sources: [site("public"), site("withheld")],
+      sources: [
+        { ...site("public"), depth: 1, pages: 10 },
+        site("withheld"),
+        ...extra,
+      ],
       limits: { attempts: 1, paidCalls: 0 },
     },
     0,
   );
-  const run = ingest.start(version, ["public"], true, "local-inspection");
+  const run = ingest.start(
+    version,
+    ["public", ...extra.map((s) => s.id)],
+    true,
+    "local-inspection",
+  );
   const doc = {
     kind: "page" as const,
     url: site("public").seeds[0],
@@ -127,7 +137,14 @@ it("the ingest API preserves a legacy UTF-8 preview and workflow evidence uses o
   ingest.save(next, 1);
   expect(row).not.toHaveProperty("text");
   expect(row).not.toHaveProperty("textHash");
-  expect(await inspect(id, 200)).toEqual(detail);
+  expect(await inspect(id, 200)).toEqual({
+    ...detail,
+    capture: {
+      representation: "unknown",
+      bytes: raw.length,
+      previewShortened: true,
+    },
+  });
   expect(ingest.detail(id)).toEqual(detail);
   const reads = vi.spyOn(db, "one");
   const snapshot = await savedEvidence(ingest, id);
@@ -227,4 +244,206 @@ it("board and employer readers reject changed stored bytes before parsing", () =
   db.write("update ingest_blobs set body=?", Buffer.from("changed"));
   expect(() => boards.stored(entry)).toThrow("Missing or altered board");
   expect(() => employerResults(ingest, run)).toThrow("Altered job evidence");
+});
+
+const search: Source = {
+  kind: "search",
+  id: "catalogue",
+  queries: ["library notices"],
+  results: 3,
+  read: 1,
+  exclude: [],
+  account: false,
+};
+const query = "library notices";
+
+it("the inspector distinguishes pinned response bytes, provider Markdown and reconstructed search results without changing workflow payloads", async () => {
+  const { ingest, run, doc } = local([search]);
+  const address = site("public").seeds[0] + "update";
+  const data = "é".repeat(200000);
+  const bytes = Buffer.byteLength(data);
+  const page = {
+    ...doc,
+    url: address,
+    text: data,
+    raw: Buffer.from(data),
+    receipt: {
+      requested: address,
+      redirects: [],
+      status: 200,
+      contentType: "text/plain; charset=utf-8",
+      bytes,
+      attempt: 1,
+    },
+  };
+  ingest.document(run, "public", page);
+  const link = "https://catalogue.example.org/loans";
+  const markdown = "# Dates\n\nLonger loans";
+  const pageReceipt = {
+    tool: "context.dev",
+    requested: link,
+    query,
+    request: "abcd",
+    attempt: 1,
+  };
+  ingest.document(run, search.id, {
+    ...doc,
+    url: link,
+    raw: Buffer.from(markdown),
+    text: "# Dates\nLonger loans",
+    receipt: pageReceipt,
+  });
+  const lead = {
+    url: link,
+    title: doc.title,
+    description: text,
+    published: doc.dated,
+    query,
+  };
+  ingest.document(run, search.id, {
+    ...doc,
+    url: link,
+    kind: "result",
+    raw: Buffer.from(JSON.stringify(lead)),
+    receipt: { tool: "context.dev", query },
+  });
+  const [, website, projection, result] = ingest.documents(run);
+  const next = ingest.version(ingest.run(run).version);
+  next.sources = [site("later")];
+  ingest.save(next, 1);
+  for (const [row, representation, body] of [
+    [website, "response-body", data],
+    [projection, "provider-projection", markdown],
+    [result, "reconstructed-record", JSON.stringify(lead)],
+  ] as const) {
+    const detail = ingest.detail(row.id);
+    const metadata = {
+      representation,
+      bytes: Buffer.byteLength(body),
+      previewShortened: false,
+    };
+    expect(await inspect(row.id, 200)).toEqual({
+      ...detail,
+      capture: metadata,
+    });
+    expect(detail).not.toHaveProperty("capture");
+    expect((await savedEvidence(ingest, row.id)).document).toEqual(detail);
+  }
+  // Multiple originals cannot establish a unique connector revision.
+  const start = ingest.events(run, 0)[0];
+  ingest.event(run, null, "Run started", JSON.parse(start.detail));
+  expect((await inspect(website.id, 200)).capture.representation).toBe(
+    "unknown",
+  );
+});
+
+it("the inspector defaults to unknown for missing, conflicting or out-of-scope receipt evidence", async () => {
+  const { ingest, run, doc } = local([search]);
+  const address = site("public").seeds[0] + "news";
+  const http = {
+    requested: address,
+    redirects: [],
+    status: 200,
+    contentType: "text/plain",
+    bytes: Buffer.byteLength(text),
+    attempt: 1,
+  };
+  const provider = {
+    tool: "context.dev",
+    requested: address,
+    query,
+    attempt: 1,
+  };
+  const cases = [
+    ["public", { ...http, bytes: http.bytes + 1 }],
+    ["public", { ...http, attempt: 3 }],
+    ["public", { ...http, tool: "context.dev" }],
+    ["public", { ...http, redirects: ["https://outside.example.org/"] }],
+    ["public", provider],
+    ["withheld", http],
+    [search.id, http],
+    [search.id, { ...provider, query: "different query" }],
+    [search.id, { ...provider, requested: undefined }],
+    [search.id, { ...provider, status: 200 }],
+  ] as const;
+  for (const [i, [source, receipt]] of cases.entries()) {
+    const url = address + i;
+    ingest.document(run, source, {
+      ...doc,
+      url,
+      text,
+      raw: Buffer.from(text),
+      receipt: { ...receipt, requested: receipt.requested ? url : undefined },
+    });
+    const row = ingest.documents(run).find((r) => r.url === url)!;
+    expect((await inspect(row.id, 200)).capture.representation).toBe("unknown");
+  }
+});
+
+it("registry and tool captures require a matching serialized item and pinned receipt", async () => {
+  const { ingest, run, doc } = local([
+    {
+      kind: "registry",
+      id: "registry",
+      sic: ["91020"],
+      status: "active",
+      records: 5,
+    },
+    {
+      kind: "monid",
+      id: "tool",
+      provider: "jobs",
+      endpoint: "/open",
+      input: "{}",
+      records: 3,
+      maxUsd: 0,
+    },
+  ]);
+  const company = {
+    company_name: "Museum",
+    company_number: "00112233",
+    company_status: "active",
+    sic_codes: ["91020"],
+  };
+  const register = {
+    query: "sic_codes=91020&company_status=active&size=5&start_index=0",
+    position: 2,
+  };
+  const tool = { tool: "jobs /open", run: "saved-item", position: 1 };
+  for (const [i, ok] of [true, false].entries()) {
+    const number = i ? "00998877" : company.company_number;
+    ingest.document(run, "registry", {
+      ...doc,
+      kind: "record",
+      text:
+        company.company_name +
+        "\nCompany number " +
+        number +
+        "\nStatus: active\nSIC 91020 Museums activities\n",
+      title: company.company_name,
+      publisher: "Companies House",
+      url:
+        "https://find-and-update.company-information.service.gov.uk/company/" +
+        number,
+      raw: Buffer.from(JSON.stringify({ ...company, company_number: number })),
+      receipt: { ...register, position: ok ? 2 : 5 },
+    });
+    ingest.document(run, "tool", {
+      ...doc,
+      kind: "record",
+      text: doc.title,
+      url: "https://monid.ai/tools#saved-item-" + (i + 1),
+      raw: Buffer.from(JSON.stringify({ title: doc.title })),
+      receipt: {
+        ...tool,
+        position: i + 1,
+        tool: ok ? tool.tool : "other /open",
+      },
+    });
+    for (const { id } of ingest.documents(run).slice(-2)) {
+      expect((await inspect(id, 200)).capture.representation).toBe(
+        ok ? "reconstructed-record" : "unknown",
+      );
+    }
+  }
 });
