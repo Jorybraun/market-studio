@@ -211,7 +211,11 @@ test("an HVAC service search reads only the field service fixtures, including ev
   vi.stubEnv("STUDIO_FIXTURE_ORIGIN", undefined);
   const save = ingest.document.bind(ingest);
   vi.spyOn(ingest, "document").mockImplementation((run, source, doc) =>
-    save(run, source, { ...doc, url: doc.url.replace(".example/", ".test/") }),
+    save(run, source, {
+      ...doc,
+      fixture: undefined,
+      url: doc.url.replace(".example/", ".test/"),
+    }),
   );
   const plan = await call("plan_research", {
     prefix: "hvac",
@@ -286,6 +290,8 @@ test("an HVAC service search reads only the field service fixtures, including ev
 
 test("a brief becomes pinned graphs, a reviewed packet, an offline replay and labelled verdicts through MCP", async () => {
   const session = await setup();
+  // The local demo supplies its own pages without a fixture HTTP server.
+  vi.stubEnv("STUDIO_FIXTURE_ORIGIN", undefined);
   const { call, workflow, storage, dependencies } = session;
   const search = vi.spyOn(dependencies, "searchRegister");
   const plan: ReturnType<typeof planResearch> = await call(
@@ -358,6 +364,9 @@ test("a brief becomes pinned graphs, a reviewed packet, an offline replay and la
     error: null,
   });
   expect(visited).toContain("review");
+  expect(
+    session.store.many("select distinct origin from ingest_documents"),
+  ).toEqual([{ origin: "fixture" }]);
   expect(run.outputs).toMatchObject({
     insufficient: {
       companies: 3,

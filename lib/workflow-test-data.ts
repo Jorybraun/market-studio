@@ -515,6 +515,7 @@ export function testDependencies(
         for (const [position, c] of pages.entries())
           if (c.text)
             ingest.document(run, source, {
+              fixture: true,
               kind: "page",
               url: `https://company-${c.number}.example/`,
               title: c.name,
