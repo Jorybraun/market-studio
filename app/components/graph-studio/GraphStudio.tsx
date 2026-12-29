@@ -48,7 +48,9 @@ import { changePart, companyPart, recordedPart, type Crumb } from "./run-trail";
 import { pathTitles, Trace } from "./Trace";
 
 type History = { now: Draft; past: Draft[]; merge?: string };
-type Review = Pick<RunSnapshot, "id" | "revision" | "number">;
+type Review = Pick<RunSnapshot, "id" | "revision" | "number"> & {
+  selected?: string;
+};
 type Notice = {
   text: string;
   restoredGraph?: string;
@@ -854,7 +856,9 @@ export function GraphStudio() {
         op: "propose",
         goal: agents ? goal + "\nBuild a connected agent graph." : goal,
         ...(research && { research }),
-        ...(review && !prior && !research && { reviewRun: review.id }),
+        ...(review &&
+          !prior &&
+          !research && { reviewRun: review.id, selected: review.selected }),
         ...(prior && {
           previous: { baseDigest: prior.baseDigest, proposal: prior.proposal },
         }),
@@ -1279,16 +1283,19 @@ export function GraphStudio() {
               key={run.id}
               number={run.number}
               revision={run.revision}
+              nodes={definition.nodes}
+              trace={run.trace}
               simulated={workspace.simulatedPlanner}
               testData={workspace.testData}
               reason={reviewBlocked}
-              ask={async (question) => {
+              ask={async (question, selected) => {
                 if (reviewBlocked) return;
                 const { number, id, revision } = run;
                 await ask(question, undefined, undefined, false, {
                   number,
                   id,
                   revision,
+                  selected,
                 });
               }}
             />

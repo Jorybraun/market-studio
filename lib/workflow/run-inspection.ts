@@ -11,7 +11,7 @@ type Observation = Pick<
 
 // Collapse repeated invocations only after taking the latest status per
 // concrete path. In particular, never pass foreach keys to a planner.
-export function summarizeTrace(events: readonly Observation[]) {
+export function summarizeTrace(events: readonly Observation[], focus?: string) {
   const latest = new Map<string, Observation>();
   for (const event of events) {
     const id = JSON.stringify(event.path);
@@ -62,7 +62,15 @@ export function summarizeTrace(events: readonly Observation[]) {
       : port === "unanswered" || status === "skipped"
         ? 1
         : 2;
-  rows.sort((a, b) => priority(a) - priority(b));
+  // Keep the requested card visible even when many other paths failed.
+  // Preserve context on both sides of the handoff within the usual limit.
+  const rank = (row: (typeof rows)[number]) =>
+    focus && row.path[0] === focus
+      ? row.path.length === 1
+        ? -4
+        : priority(row) - 3
+      : priority(row);
+  rows.sort((a, b) => rank(a) - rank(b));
   // Keep space for the original graph and card contracts in this turn.
   let available = 26000;
   const routes = [];
@@ -80,7 +88,11 @@ export function summarizeTrace(events: readonly Observation[]) {
 
 // SQL deliberately excludes the run payloads, tool inputs, outputs, journal
 // values, receipts and error text, even when the run processed a large list.
-export async function readRunStructure(db: Queryable, id: string) {
+export async function readRunStructure(
+  db: Queryable,
+  id: string,
+  focus?: string,
+) {
   const head = await db.one<{
     graph: string;
     revision: number;
@@ -133,6 +145,7 @@ export async function readRunStructure(db: Queryable, id: string) {
     manifest: JSON.parse(head.manifest) as Manifest,
     trace: summarizeTrace(
       trace.map((t) => ({ ...t, path: JSON.parse(t.path) })),
+      focus,
     ),
     effects: totals,
   };
@@ -144,14 +157,17 @@ export async function inspectionContext(
   storage: WorkflowStorage,
   id: string,
   draft?: GraphDefinition,
+  focus?: string,
 ) {
-  const run = await storage.runStructure(id);
+  const run = await storage.runStructure(id, focus);
   if (!run) return;
   const { graph, revision, manifest, status } = run;
   const ref = { graph, revision };
   const saved = await storage.graph(ref);
   const pin = manifest.graphs[graphKey(ref)];
   if (!saved || digest(saved) !== pin) return;
+  if (focus && !saved.nodes.some((node) => node.id === focus))
+    throw Error("Choose a card on the pinned root graph.");
   if (
     draft &&
     (digest(draft) !== pin ||
@@ -174,7 +190,14 @@ export async function inspectionContext(
   const mode = data === "test" || data === "live" ? data : "unknown";
   return {
     library,
-    report: { ...ref, mode, status, ...run.trace, effects: run.effects },
+    report: {
+      ...ref,
+      mode,
+      status,
+      ...(focus && { focus }),
+      ...run.trace,
+      effects: run.effects,
+    },
   };
 }
 

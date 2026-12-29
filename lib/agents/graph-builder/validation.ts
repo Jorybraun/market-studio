@@ -28,6 +28,7 @@ function reviewEdit(request: BuildRequest, proposal: GraphProposal) {
   const before = request.current.definition.nodes.find((n) => n.id === next.id);
   if (
     !before ||
+    (request.selected && request.selected !== next.id) ||
     !request.runInspection?.routes.some((r) => r.path[0] === next.id)
   )
     return false;
@@ -131,7 +132,7 @@ export function validateProposal(
   }
   if (request.runInspection && !reviewEdit(request, proposal)) {
     problems.push(
-      "Review one observed card. Change its description or agent instructions only.",
+      "Review one observed card. If selected, only that card is editable. Change its description or agent instructions only.",
     );
     return { problems };
   }

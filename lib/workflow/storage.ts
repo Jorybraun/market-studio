@@ -132,6 +132,7 @@ export type Note = {
 export interface WorkflowStorage {
   runStructure(
     id: string,
+    focus?: string,
   ): ReturnType<typeof import("./run-inspection").readRunStructure>;
   saveGraph(
     definition: GraphDefinition,

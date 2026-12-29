@@ -60,7 +60,12 @@ export function studioAgent(
   return createAgent({
     ...definition,
     name: "Market Studio",
-    instructions: request.runInspection ? reviewInstructions : instructions,
+    instructions: request.runInspection
+      ? reviewInstructions +
+        (request.selected
+          ? "\nOnly the selected card may change. If the observation points elsewhere, abstain and name the next check."
+          : "")
+      : instructions,
     tools: {
       ...(request.runInspection
         ? {

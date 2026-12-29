@@ -39,6 +39,33 @@ test("Eve sees only transitive run pins and cannot read the workspace catalogue,
   const parent = wrap("parent", "child");
   const root = wrap("root", "parent");
   const ref = await save(s, child, parent, root);
+  const queued = await s.workflow.start({
+    ...ref,
+    event: { id: "not-started", type: "test.requested" },
+    inputs: {},
+  });
+  const planner = vi.fn(() => mockModel(() => "No model call expected"));
+  await expect(
+    handle(
+      {
+        ...s,
+        catalog,
+        dependencies: {},
+        models: { missing: [], graphBuilderModel: planner },
+      },
+      {
+        op: "propose",
+        workspace: crypto.randomUUID(),
+        layout: {},
+        goal: "Review a step before its first event",
+        definition: root,
+        reviewRun: queued.id,
+        selected: "inner",
+      },
+      new AbortController().signal,
+    ),
+  ).rejects.toThrow("Wait for the selected card");
+  expect(planner).not.toHaveBeenCalled();
   const reviewRun = await start(s, ref, {});
   await s.workflow.save({ ...child, name: secret }, 1);
   await s.workflow.save({ ...child, id: "other", name: secret }, 0);
@@ -147,16 +174,35 @@ test("inspection counts the last status per item and withholds trace content and
   expect(bounded.omittedGroups).toBe(40);
 });
 
-test.each(["batch", "authority", "ordinary"] as const)(
+test("a requested card and its nested steps stay visible in a truncated inspection", () => {
+  const rows = Array.from({ length: 120 }, (_, i) => ({
+    ...event,
+    path: ["sibling-" + i],
+    status: "failed" as const,
+  }));
+  const result = summarizeTrace(
+    [...rows, event, { ...event, path: ["batch"] }],
+    "batch",
+  );
+  expect(result.routes.slice(0, 2).map((r) => r.path)).toEqual([
+    ["batch"],
+    ["batch", "item:*", "check"],
+  ]);
+  expect(result.omittedGroups).toBe(22);
+  expect(JSON.stringify(result)).not.toContain(secret);
+});
+
+test.each(["batch", "authority", "ordinary", "other-card"] as const)(
   "Eve enforces the selected run boundary in %s mode",
   async (mode) => {
     const card = {
       ...op("reader", "agent", { goal: "Read terms", tools: [] }),
       revision: 4,
     };
-    const current = graph("terms", {}, {}, [card], []);
+    const current = graph("terms", {}, {}, [card, { ...card, id: "peer" }], []);
     const request: BuildRequest = {
       goal: "Check the failed reader",
+      selected: mode === "other-card" ? "peer" : undefined,
       current: { revision: 1, definition: current },
       library: [],
       data: [],
@@ -173,6 +219,7 @@ test.each(["batch", "authority", "ordinary"] as const)(
               status: "failed",
               ...summarizeTrace([
                 { ...event, status: "failed", path: ["reader"] },
+                { ...event, status: "skipped", path: ["peer"] },
               ]),
               effects: {
                 modelCalls: 1,

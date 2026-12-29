@@ -393,8 +393,8 @@ export class SqliteWorkflowStorage implements WorkflowStorage {
     );
   }
 
-  runStructure(id: string) {
-    return readRunStructure(sqliteQueryable(this.store), id);
+  runStructure(id: string, focus?: string) {
+    return readRunStructure(sqliteQueryable(this.store), id, focus);
   }
 
   async run(id: string) {
