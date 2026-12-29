@@ -53,6 +53,12 @@ export function AddStep({
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
+  // Prefer the installed authoring revision. A saved card keeps its own schema.
+  const authoringRevision = workspace.catalog.some(
+    (o) => o.id === "agent" && o.revision === 4,
+  )
+    ? 4
+    : 3;
   const matches = (text: string) =>
     text.toLowerCase().includes(search.trim().toLowerCase());
   const pick = (run: () => void) => {
@@ -120,7 +126,7 @@ export function AddStep({
       )}
       <h4>Steps</h4>
       {workspace.catalog
-        .filter((o) => o.id !== "agent" || o.revision === 3)
+        .filter((o) => o.id !== "agent" || o.revision === authoringRevision)
         .filter(
           (o) =>
             ![

@@ -1,22 +1,34 @@
 import { z } from "zod";
 import {
   id,
-  type GraphDefinition,
   type GraphEdge,
   type GraphNode,
   type Port,
 } from "../../workflow/contract";
-import { dataDefinition, dataType } from "../../workflow/data";
+import { dataDefinition, dataType, listOf } from "../../workflow/data";
+import {
+  lookupBinding,
+  validateBindings,
+} from "../../workflow-operations/input-lookup";
+import { toolIds } from "../../workflow-operations/tools";
+import { agentGraphProblems } from "./agent-routes";
 import { graphProposal, type GraphProposal } from "./proposal";
 
-import { agentHandoffProblems } from "../../workflow/agent-handoffs";
-export { agentHandoffProblems };
+export {
+  agentGraphProblems,
+  agentHandoffProblems,
+  connectedAgents,
+} from "./agent-routes";
 
 const port = z.string().regex(/^[a-z][a-zA-Z0-9]{0,39}$/);
 const line = z.string().trim().min(3).max(500);
 const route = z.strictObject({
   name: port,
   record: id.describe("ID of one of the new record types"),
+  list: z
+    .boolean()
+    .optional()
+    .describe("Send a keyed list instead of a single record"),
   when: line.describe(
     "Evidence required to choose this route rather than the others",
   ),
@@ -32,11 +44,25 @@ const route = z.strictObject({
     .min(1)
     .max(8),
 });
+const assignment = z
+  .object({
+    inputs: z.array(z.object({ name: port, type: z.string() })),
+    maxSteps: z.int().min(1).max(20),
+    lookups: z.array(lookupBinding).max(8),
+  })
+  .superRefine(validateBindings);
 export const agentGraph = z.strictObject({
   name: z.string().trim().min(1).max(100),
   summary: graphProposal.shape.summary,
   assumptions: graphProposal.shape.assumptions,
   data: z.array(dataDefinition).min(1).max(12),
+  inputs: z
+    .array(route.omit({ when: true }))
+    .max(12)
+    .optional()
+    .describe(
+      "Typed records supplied at run time. Use the receiving port as the lookup input. Do not include actual records.",
+    ),
   agents: z
     .array(
       z.strictObject({
@@ -47,7 +73,8 @@ export const agentGraph = z.strictObject({
         assumptions: z.array(line).max(8),
         stopConditions: z.array(line).min(1).max(8),
         model: z.string().trim().min(1).max(120),
-        tools: z.array(z.enum(["read-page", "search-companies-house"])).max(2),
+        tools: z.array(z.enum(toolIds)).max(toolIds.length),
+        lookups: z.array(lookupBinding).max(8).optional(),
         sites: z.array(z.string()).max(50),
         allowedPages: z.array(z.string()).max(5),
         spendingLimitCents: z.int().min(1).max(100),
@@ -62,7 +89,10 @@ export type AgentGraph = z.infer<typeof agentGraph>;
 
 // The model supplies the nodes, output contracts, fan-out, joins and exits.
 // Materialize its choices as ordinary editable Studio cards and typed wires.
-export function agentProposal(plan: AgentGraph): GraphProposal {
+export function agentProposal(
+  plan: AgentGraph,
+  revision: 3 | 4 = 4,
+): GraphProposal {
   const inputs = new Map<string, Map<string, string>>();
   for (const { id } of plan.agents) {
     if (inputs.has(id) || id === "input" || id === "output")
@@ -78,26 +108,41 @@ export function agentProposal(plan: AgentGraph): GraphProposal {
       to: { node: to, port: input },
     });
   const records = new Set(plan.data.map((d) => d.id));
-  for (const [i, a] of plan.agents.entries()) {
-    for (const r of a.routes) {
-      if (!records.has(r.record))
-        throw Error("Define the record " + r.record + " before using it");
-      const type = dataType(r.record, 1);
-      for (const { agent, input } of r.targets) {
-        if (agent === "output") {
-          if (outputs.has(input))
-            throw Error("Choose a unique result name instead of " + input);
-          outputs.set(input, { type, required: false });
-        } else {
-          const receiving = inputs.get(agent);
-          if (!receiving) throw Error("Unknown receiving agent " + agent);
-          if (receiving.has(input) && receiving.get(input) !== type)
-            throw Error("Different record types reach " + agent + "." + input);
-          receiving.set(input, type);
-        }
-        wire(a.id, r.name, agent, input);
-      }
+  const typeOf = (r: { record: string; list?: boolean }) => {
+    if (!records.has(r.record))
+      throw Error("Define the record " + r.record + " before using it");
+    const item = dataType(r.record, 1);
+    return r.list ? listOf(item) : item;
+  };
+  const supplied = new Map<string, Port>();
+  const link = (source: string, r: Omit<z.infer<typeof route>, "when">) => {
+    const type = typeOf(r);
+    if (source === "input") {
+      if (supplied.has(r.name))
+        throw Error("Choose a unique graph input name instead of " + r.name);
+      supplied.set(r.name, { type, required: true });
     }
+    for (const { agent, input } of r.targets) {
+      if (agent === "output") {
+        if (source === "input")
+          throw Error("Connect the supplied record to an agent.");
+        if (outputs.has(input))
+          throw Error("Choose a unique result name instead of " + input);
+        outputs.set(input, { type, required: false });
+      } else {
+        const receiving = inputs.get(agent);
+        if (!receiving) throw Error("Unknown receiving agent " + agent);
+        if (receiving.has(input) && receiving.get(input) !== type)
+          throw Error("Different record types reach " + agent + "." + input);
+        receiving.set(input, type);
+      }
+      wire(source, r.name, agent, input);
+    }
+  };
+  for (const r of plan.inputs ?? []) link("input", r);
+  const graphInputs = Object.fromEntries(supplied);
+  for (const [i, a] of plan.agents.entries()) {
+    for (const r of a.routes) link(a.id, r);
     const gap = "unanswered" + (i + 1);
     if (outputs.has(gap)) throw Error("Reserve " + gap + " for abstention");
     outputs.set(gap, { type: "unanswered", required: false });
@@ -109,12 +154,30 @@ export function agentProposal(plan: AgentGraph): GraphProposal {
       type,
       required: true,
     }));
+    if (a.lookups?.length && revision < 4)
+      throw Error("Input lookups require agent revision 4.");
+    for (const lookup of a.lookups ?? []) {
+      if (!inputs.get(a.id)?.has(lookup.input))
+        throw Error(
+          "Connect a record or list to " +
+            a.id +
+            "." +
+            lookup.input +
+            " before exposing a lookup.",
+        );
+    }
+    if (a.lookups?.length)
+      assignment.parse({
+        inputs: incoming,
+        maxSteps: a.maxSteps,
+        lookups: a.lookups,
+      });
     return {
       kind: "operation",
       id: a.id,
       title: a.title,
       operation: "agent",
-      revision: 3,
+      revision,
       brief: a.goal,
       config: {
         goal: a.goal,
@@ -122,7 +185,7 @@ export function agentProposal(plan: AgentGraph): GraphProposal {
         inputs: incoming,
         outputs: a.routes.map((r) => ({
           name: r.name,
-          type: dataType(r.record, 1),
+          type: typeOf(r),
         })),
         prompt: [
           a.prompt,
@@ -130,6 +193,7 @@ export function agentProposal(plan: AgentGraph): GraphProposal {
           "Choose only one output, cite its evidence and use unanswered if no route is justified.",
         ].join("\n"),
         tools: a.tools,
+        ...(revision === 4 && { lookups: a.lookups ?? [] }),
         sites: a.sites,
         ...(a.allowedPages.length && { allowedPages: a.allowedPages }),
         assumptions: a.assumptions,
@@ -144,7 +208,7 @@ export function agentProposal(plan: AgentGraph): GraphProposal {
     schemaVersion: 1,
     id: "draft",
     name: plan.name,
-    inputs: {},
+    inputs: graphInputs,
     outputs: graphOutputs,
     nodes,
     edges,
@@ -157,47 +221,9 @@ export function agentProposal(plan: AgentGraph): GraphProposal {
     data: plan.data,
     changes: [
       { type: "rename", name: plan.name },
-      { type: "setPorts", inputs: {}, outputs: graphOutputs },
+      { type: "setPorts", inputs: graphInputs, outputs: graphOutputs },
       ...nodes.map((node) => ({ type: "addNode", node })),
       ...edges.map((edge) => ({ type: "connect", edge })),
     ],
   });
-}
-
-// The explicit agent-graph action promises connected cards, not independent
-// model calls that happen to share a graph output.
-export function connectedAgents(graph: GraphDefinition) {
-  const agents = graph.nodes.filter(
-    (n) =>
-      n.kind === "operation" && n.operation === "agent" && n.revision === 3,
-  );
-  if (agents.length < 2 || agents.length !== graph.nodes.length) return false;
-  const reached = new Set([agents[0].id]);
-  for (const id of reached)
-    for (const { from, to } of graph.edges) {
-      if (
-        from.node === "input" ||
-        to.node === "output" ||
-        from.port === "unanswered"
-      )
-        continue;
-      if (from.node === id) reached.add(to.node);
-      if (to.node === id) reached.add(from.node);
-    }
-  return agents.every((n) => reached.has(n.id));
-}
-
-// Recheck the actual graph offered for review. A separately submitted
-// patch cannot borrow the authority of a previously composed team.
-export function agentGraphProblems(graph: GraphDefinition): string[] {
-  const problems = agentHandoffProblems(graph);
-  if (!connectedAgents(graph))
-    problems.push(
-      "Link the agents with typed handoffs. Unrelated cards cannot form one agent graph.",
-    );
-  if (Object.keys(graph.inputs).length)
-    problems.push(
-      "A new agent graph starts from the brief without required records.",
-    );
-  return problems;
 }

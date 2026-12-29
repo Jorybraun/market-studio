@@ -106,6 +106,11 @@ function ResearchPreview({
           )}
           {role.pages.length > 0 && <p>Pages · {role.pages.join(", ")}</p>}
           {role.tools.length > 0 && <p>Tools · {role.tools.join(", ")}</p>}
+          {role.lookups.map(({ name, input, description }) => (
+            <p key={name}>
+              Lookup · {name} on {input} · {description}
+            </p>
+          ))}
           {role.skills.length > 0 && <p>Skills · {role.skills.join(", ")}</p>}
           {role.inputs.length > 0 && (
             <p>
@@ -219,7 +224,11 @@ export function EveBar({
   const [revision, setRevision] = useState("");
   const [busy, setBusy] = useState(false);
   const [planning, setPlanning] = useState(false);
-  const [agentGraph, setAgentGraph] = useState(false);
+  const [mode, setMode] = useState<"Workflow" | "Agent graph" | "Samples">(
+    "Workflow",
+  );
+  const agentGraph = mode === "Agent graph";
+  const samples = mode === "Samples";
   return (
     <section
       className="gs-eve"
@@ -381,23 +390,23 @@ export function EveBar({
             <>
               <h2>What should Eve build?</h2>
               <div className="gs-intent" role="group" aria-label="Graph type">
-                <button
-                  disabled={busy}
-                  aria-pressed={!agentGraph}
-                  onClick={() => setAgentGraph(false)}
-                >
-                  Market research
-                </button>
-                <button
-                  disabled={busy}
-                  aria-pressed={agentGraph}
-                  onClick={() => {
-                    setAgentGraph(true);
-                    if (sample) changeGoal("");
-                  }}
-                >
-                  Agent graph
-                </button>
+                {(["Workflow", "Agent graph", "Samples"] as const).map(
+                  (item) => (
+                    <button
+                      key={item}
+                      disabled={busy}
+                      aria-pressed={mode === item}
+                      onClick={() => {
+                        if (item === mode) return;
+                        dismiss();
+                        setMode(item);
+                        if (sample) changeGoal("");
+                      }}
+                    >
+                      {item}
+                    </button>
+                  ),
+                )}
               </div>
             </>
           )}
@@ -428,12 +437,14 @@ export function EveBar({
           >
             {empty ? (
               <textarea
-                rows={2}
+                rows={3}
                 aria-label="Ask Eve to change this graph"
                 placeholder={
                   agentGraph
                     ? "Describe the decision, the sources agents can use and what should change the handoff."
-                    : "Which companies should I find, and what should I check?"
+                    : samples
+                      ? "Choose a research sample below, or describe a different task."
+                      : "Describe a workflow or sketch an idea. What starts it, what decisions matter and what should it return?"
                 }
                 value={goal}
                 maxLength={agentGraph && empty ? 465 : 500}
@@ -458,7 +469,7 @@ export function EveBar({
                   placeholder={
                     about
                       ? "Say what this step should do"
-                      : "Describe a market plan or a change"
+                      : "Describe a change to this workflow"
                   }
                   value={goal}
                   maxLength={agentGraph && empty ? 465 : 500}
@@ -496,14 +507,21 @@ export function EveBar({
           )}
           {empty && agentGraph && (
             <p>
-              Start with a brief and approved sources. Edit each agent and its
-              connections before running.
+              Use your own records or approved sources. Edit each agent, its
+              tools and its connections before running.
               {simulated &&
                 " This simulation takes two or three fictional page URLs."}
             </p>
           )}
-          {empty && !agentGraph && (
+          {empty && mode === "Workflow" && (
+            <p>
+              Preview a graph, edit its steps and decide when to run it. You can
+              also start manually with <b>Add step</b>.
+            </p>
+          )}
+          {empty && samples && (
             <section className="gs-starters" aria-label="Research examples">
+              <h4>Research samples</h4>
               <button
                 type="button"
                 disabled={busy}
@@ -534,7 +552,7 @@ export function EveBar({
             <p>
               {simulated
                 ? "Test data · Eve uses a scripted model. Live models are off."
-                : "Test data · Choose an example or set criteria. Live models are off."}
+                : "Test data · Choose Samples or add steps manually. Live models are off."}
             </p>
           ) : (
             <p>

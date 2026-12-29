@@ -202,7 +202,7 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
     { name: "market-studio", version: "1.0.0" },
     {
       instructions:
-        "Build and run go-to-market research graphs, and collect approved email drafts to send from your own account. Call read_guide first.",
+        "Design, inspect and run versioned Studio workflows. Ask Eve for a proposal or edit individual agents, sources, tools and typed handoffs. Call read_guide first.",
     },
   );
   registerGraphEdits(mcp, server);
@@ -240,7 +240,7 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
   mcp.registerTool(
     "read_guide",
     {
-      description: `Go-to-market basics, graph rules and working order. Version ${guideVersion}.`,
+      description: `Studio graph rules, individual node edits, execution and go-to-market examples. Version ${guideVersion}.`,
       annotations: reads,
     },
     async () => text(guide),

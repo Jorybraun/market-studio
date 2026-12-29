@@ -2,6 +2,14 @@
 
 ## Product
 
+**29 December 2026 · Platform direction.** Market Studio is a visual agent workflow platform. One conversational Eve can design, inspect and revise systems through the same primitives as an MCP client. Start with a blank diagram, a saved graph or a sample. A user can build research, enrichment, outreach preparation, outbound operations or an unrelated automation without a code change for each scenario.
+
+The unit of work is an editable agent with a goal, scoped tools, typed inputs, routes, limits and an explicit way to decline. Directed edges and reusable subgraphs describe possible handoffs. The source results and agent decisions determine which eligible work actually happens. Preserve the diagram, run logs, costs, citations and revision history together. Separate drafting, execution and deployment authority. A diagram can be useful before a source or model is connected.
+
+The following GTM use case remains a demanding acceptance example. It does not constrain the platform's default graph, entry point, available roles or industries.
+
+## GTM reference application
+
 Market Studio is Algo Soup's internal, evidence-driven GTM research system. It is not the software sold to a prospect. It finds and studies companies that may have a workflow Algo Soup could improve with a separate bespoke automation engagement.
 
 The long-term product can also serve PIPEY with a different market, source plan, fact catalog, qualification policy and commercial outcome.

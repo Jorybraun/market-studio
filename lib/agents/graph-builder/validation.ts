@@ -117,7 +117,7 @@ export function validateProposal(
           (n) =>
             n.kind === "operation" &&
             n.operation === "agent" &&
-            n.revision === 3,
+            (n.revision === 3 || n.revision === 4),
         )) ||
       (request.previous &&
         connectedAgents(

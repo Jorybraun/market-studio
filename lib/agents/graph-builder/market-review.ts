@@ -77,6 +77,11 @@ function assignment(
     sites: strings(c.sites),
     pages: strings(c.allowedPages),
     tools: strings(c.tools),
+    lookups: fields(c.lookups).map(({ name, description, input }) => ({
+      name: String(name),
+      description: String(description),
+      input: String(input),
+    })),
     skills: strings(c.skills),
     inputs,
     assumptions: strings(c.assumptions),

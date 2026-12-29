@@ -134,6 +134,12 @@ Record integration issues in the project’s coordination channel. Run one heavy
 
 **Runtime question.** The earlier implementation compiled saved graphs with LangGraph. The subsequent replacement still runs Studio graphs. Evaluate either engine against the same observable agent behavior. Reconsidering the engine does not by itself select a migration.
 
+### 29 December · Platform takes precedence over the pilot
+
+**PLATFORM-01 to PLATFORM-04.** Supersedes the assumption that every new graph begins with market discovery. The product is a visual workflow platform with one Eve orchestrator. Let an operator or an MCP client sketch an architecture and edit individual agents, sources, tools, typed ports, edges and subgraphs. Support quick mockups as well as repeatable research, enrichment, outbound preparation and unrelated automations. Show run ownership, chosen paths, skipped paths, logs and costs. A supervisor should be able to explain a run and draft a correction without silently applying it. Trace the exact revision that ran and keep deployment separately controlled.
+
+**Acceptance.** Preserve market-wide discovery for a market brief. Also test a workflow with no market, no registry and no fixed set of specialists. Require observable tool use, an evidence-dependent route, abstention and replay. Demonstrate that changing a source or assignment does not require writing another scenario-specific function. A synthetic model establishes conformance only. Live judgment, continuous supervision, hosted deployment and rollback each require their own evidence.
+
 ### Keeping the record current
 
 Append dated decisions when a new instruction changes the intended behaviour or acceptance test. Link the work order and mark superseded decisions. Keep proposals, implementation status and measured results distinct. Record the decision without storing private transcripts, credentials or source exports in the repository.

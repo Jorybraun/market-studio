@@ -16,7 +16,7 @@ import { errorText, send } from "./client";
 import { Config } from "./Config";
 import { ReviewDashboard } from "./ReviewDashboard";
 import { BusinessBrief } from "./BusinessBrief";
-import { agentGraphProblems } from "../../../lib/agents/graph-builder/agent-graph";
+import { agentGraphProblems } from "../../../lib/agents/graph-builder/agent-routes";
 import { EveBar } from "./EveBar";
 import type { BriefFields } from "./ResearchBrief";
 import { GraphCanvas, Status, type Flow, type Selection } from "./GraphCanvas";
@@ -61,7 +61,7 @@ export function GraphStudio() {
   const [fetching, setFetching] = useState(false);
   const [histories, setHistories] = useState<Record<string, History>>({});
   const [issues, setIssues] = useState<Record<string, Issue[]>>({});
-  const [root, setRoot] = useState("market-plan");
+  const [root, setRoot] = useState("");
   const [trail, setTrail] = useState<Crumb[]>([]);
   const [selected, setSelected] = useState<Selection>(null);
   const [tab, setTab] = useState<"config" | "agents" | "trace">("config");
@@ -98,6 +98,25 @@ export function GraphStudio() {
   const load = useCallback(async () => {
     try {
       const initial = await send<Workspace>({ op: "open" });
+      // A visit is not a write. Revision zero lives only in this tab and
+      // cannot be pinned by another graph or run until explicitly saved.
+      const fresh: SavedGraph = {
+        definition: {
+          schemaVersion: 1,
+          id: "graph-" + crypto.randomUUID(),
+          name: "Untitled workflow",
+          inputs: {},
+          outputs: {},
+          nodes: [],
+          edges: [],
+        },
+        layout: {},
+        revision: 0,
+        layoutRevision: 0,
+      };
+      initial.graphs.unshift(fresh);
+      setRoot(fresh.definition.id);
+      setDrawer(false);
       const requested = new URL(location.href).searchParams.get("run");
       setNotice(null);
       if (requested !== null) {
@@ -122,6 +141,7 @@ export function GraphStudio() {
           initial.revisions[graphKey(linked.graph, linked.revision)]
         ) {
           setRoot(linked.graph);
+          setDrawer(true);
           setRunId(linked.id);
           setViewing(true);
           setTab("trace");
@@ -400,7 +420,8 @@ export function GraphStudio() {
     !!rootSaved &&
     !!rootDraft &&
     digest(rootSaved.definition) !== digest(rootDraft.definition);
-  const rootReady = !!rootSaved && !rootChanged && !(issues[root] ?? []).length;
+  const rootReady =
+    !!rootSaved?.revision && !rootChanged && !(issues[root] ?? []).length;
   const rootName = workspace.graphs.find(
     (g) => g.definition.id === (viewing && run ? run.graph : root),
   )?.definition.name;
@@ -410,6 +431,7 @@ export function GraphStudio() {
   const go = (id: string) => {
     planningTurn.current++;
     setRoot(id);
+    setDrawer(true);
     setTrail([]);
     setSelected(null);
     setViewing(false);
@@ -547,7 +569,12 @@ export function GraphStudio() {
     return id;
   };
   const add = (node: GraphNode) => {
-    const beside = selected?.type === "node" ? layout[selected.id] : undefined;
+    const beside =
+      selected?.type === "node"
+        ? layout[selected.id]
+        : !definition.nodes.length && Object.keys(definition.inputs).length
+          ? layout.input
+          : undefined;
     const pane = document.querySelector(".gs-canvas")?.getBoundingClientRect();
     const centre =
       pane &&
@@ -795,6 +822,7 @@ export function GraphStudio() {
       });
       setProposal(null);
       setReply("");
+      setDrawer(true);
     } catch (error) {
       fail(error);
     }
@@ -805,7 +833,7 @@ export function GraphStudio() {
     grants: string[],
     values: StartValues,
   ) => {
-    if (!rootSaved) return;
+    if (!rootSaved?.revision) return;
     try {
       const next = await send<RunSnapshot>({
         op: "start",
@@ -889,6 +917,16 @@ export function GraphStudio() {
         <button onClick={() => createGraph("plan")}>
           <Plus size={14} /> New graph
         </button>
+        {!drawer && !previewing && (
+          <button
+            onClick={() => {
+              setTab("config");
+              setDrawer(true);
+            }}
+          >
+            Graph settings
+          </button>
+        )}
         <button disabled={fetching} onClick={() => openAccounts()}>
           {fetching ? "Loading…" : "Companies"}
         </button>
@@ -913,7 +951,9 @@ export function GraphStudio() {
               ? "Program changed: " + change.program.join(", ")
               : change.moved
                 ? `Layout only: ${change.moved} moved`
-                : `Saved r${saved.revision}`}
+                : saved.revision
+                  ? `Saved r${saved.revision}`
+                  : "Unsaved draft"}
         </span>
         {mode !== "live" && (
           <span className="gs-state">
@@ -1122,7 +1162,10 @@ export function GraphStudio() {
           {!locked && (
             <AddStep
               key={graph}
-              workspace={workspace}
+              workspace={{
+                ...workspace,
+                graphs: workspace.graphs.filter((g) => g.revision > 0),
+              }}
               graph={graph}
               addOperation={(o) =>
                 add({

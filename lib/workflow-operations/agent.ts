@@ -1,6 +1,13 @@
 import { eveInput, permittedEveInput } from "./eve-input";
 import { eveVersion } from "../agents/workflow-models/journal";
 import { runEveCard, cardInstructions } from "./eve-card";
+import {
+  bindInputs,
+  lookupBinding,
+  lookupInstructions,
+  lookupVersion,
+  validateBindings,
+} from "./input-lookup";
 import type { LanguageModel } from "ai";
 import { isIP } from "node:net";
 import { z } from "zod";
@@ -156,6 +163,12 @@ const nativeConfig = scopedConfig.extend({
   stopConditions: z.array(constraint).min(1).max(8),
 });
 
+const lookupConfig = nativeConfig
+  .extend({
+    lookups: z.array(lookupBinding).max(8).default([]),
+  })
+  .superRefine(validateBindings);
+
 // Check the returned URL before the tool's result is journaled or used as evidence.
 function scopedReader(
   tool: Tool,
@@ -191,26 +204,31 @@ export function configurableAgents(dependencies: OperationDependencies) {
   const tools = installedTools(dependencies);
   const find = dependencies.findData;
   // Keep exact schema digests and effect keys for previously saved runs.
-  return ([1, 2, 3] as const).map((revision) =>
+  return ([1, 2, 3, 4] as const).map((revision) =>
     defineOperation(
       {
         id: "agent",
         revision,
         title: revision === 2 ? "Agent with page limits" : "Agent",
         description:
-          revision === 3
-            ? "Give Eve a goal, typed inputs and outputs, tools, assumptions and limits. Use companies, cohorts, documents or your own typed records. Require an exact quote for each answer or leave it unanswered."
-            : revision === 2
-              ? "Optionally limit page reads to one to five exact public HTTPS addresses. Site limits still apply. Every stated value needs evidence."
-              : "Give a model a task, typed inputs and the tools it may use. It returns your own data, with an exact quote for every value it states. It leaves by unanswered when the evidence is missing or it reaches a limit. Select this card and tell Eve what the agent should do, or write its prompt.",
+          revision === 4
+            ? "Give Eve tools, typed handoffs and named searches over supplied records. Lookup inputs stay out of the initial prompt. Only matching cited fields are returned."
+            : revision === 3
+              ? "Give Eve a goal, typed inputs and outputs, tools, assumptions and limits. Use companies, cohorts, documents or your own typed records. Require an exact quote for each answer or leave it unanswered."
+              : revision === 2
+                ? "Optionally limit page reads to one to five exact public HTTPS addresses. Site limits still apply. Every stated value needs evidence."
+                : "Give a model a task, typed inputs and the tools it may use. It returns your own data, with an exact quote for every value it states. It leaves by unanswered when the evidence is missing or it reaches a limit. Select this card and tell Eve what the agent should do, or write its prompt.",
         config:
-          revision === 3
-            ? nativeConfig
-            : revision === 1
-              ? agentConfig
-              : scopedConfig,
+          revision === 4
+            ? lookupConfig
+            : revision === 3
+              ? nativeConfig
+              : revision === 1
+                ? agentConfig
+                : scopedConfig,
         defaultConfig: {
-          ...(revision === 3 && {
+          ...(revision === 4 && { lookups: [] }),
+          ...(revision >= 3 && {
             goal: "Return only findings supported by the permitted sources.",
             assumptions: [],
             stopConditions: [
@@ -262,13 +280,21 @@ export function configurableAgents(dependencies: OperationDependencies) {
         pin: (config) => {
           const version =
             dependencies.agentModels?.get(config.model)?.version ?? null;
+          if (revision === 4)
+            return digest({
+              version,
+              eveVersion,
+              cardInstructions,
+              lookupVersion,
+              lookupInstructions,
+            });
           return revision === 3
             ? digest({ version, eveVersion, cardInstructions })
             : digest(version);
         },
         unready: (config) =>
           (
-            revision === 3
+            revision >= 3
               ? dependencies.agentModels?.get(config.model)?.languageModel
               : dependencies.agentModels?.has(config.model)
           )
@@ -291,8 +317,11 @@ export function configurableAgents(dependencies: OperationDependencies) {
             dependencies.agentModels?.get(config.model),
             `agent model "${config.model}"`,
           );
+          const withLookups =
+            revision === 4 ? lookupConfig.parse(config) : undefined;
           const native =
-            revision === 3 ? nativeConfig.parse(config) : undefined;
+            withLookups ??
+            (revision === 3 ? nativeConfig.parse(config) : undefined);
           const pages =
             revision === 2
               ? scopedConfig.parse(config).allowedPages
@@ -309,6 +338,9 @@ export function configurableAgents(dependencies: OperationDependencies) {
               ? await eveInput(context, type, inputs[name])
               : shown(type, inputs[name]);
           }
+          const lookups = withLookups?.lookups.length
+            ? bindInputs(withLookups.lookups, given)
+            : undefined;
           const known = new Grounding(given);
           const task = {
             task: config.prompt,
@@ -330,6 +362,7 @@ export function configurableAgents(dependencies: OperationDependencies) {
             const { goal, assumptions, stopConditions } = native;
             return runEveCard({
               context,
+              lookups,
               model,
               allowed,
               known,

@@ -8,21 +8,18 @@ import {
   agentGraph,
   type AgentGraph,
 } from "../../lib/agents/graph-builder/agent-graph";
-import type { Proposal } from "../../app/components/graph-studio/model";
+import {
+  place,
+  teamCanvas,
+  type Proposal,
+} from "../../app/components/graph-studio/model";
 import { handle } from "../../lib/workflow-api";
 import {
   createOperationCatalog,
   type AgentModel,
 } from "../../lib/workflow-operations";
 import { graph } from "./fixture";
-import {
-  connect,
-  save,
-  start,
-  statuses,
-  summary,
-  workspace,
-} from "./workspace";
+import { connect, save, statuses, summary, workspace } from "./workspace";
 
 const url = "https://archive.example/loans";
 const goal = "Decide which step in receiving museum loans needs investigation.";
@@ -108,7 +105,42 @@ const contrary =
 
 // Real framework turns with a scripted planner and scripted readers. The
 // branch is chosen from a tool result, never from the operator's question.
-async function trial(passage: string) {
+async function trial(
+  passage: string,
+  lookup = false,
+  supplied?: "direct" | "compose",
+) {
+  const design = agentGraph.parse(plan);
+  if (supplied) {
+    design.inputs = [
+      {
+        name: "evidence",
+        record,
+        list: true,
+        targets: [{ agent: "intake", input: "terms" }],
+      },
+    ];
+    const first = design.agents[0];
+    first.tools = [];
+    first.allowedPages = [];
+    first.lookups = [
+      {
+        name: "find_terms",
+        description: "Check supplied terms for the form",
+        input: "terms",
+      },
+    ];
+  }
+  if (lookup) {
+    design.agents[0].routes[0].list = true;
+    design.agents[1].lookups = [
+      {
+        name: "find_receipt",
+        description: "Search the cited receipt observations",
+        input: "observation",
+      },
+    ];
+  }
   const dispatched: string[] = [];
   const page = vi.fn(async () => ({ url, text: passage }));
   const reader: AgentModel = {
@@ -125,9 +157,51 @@ async function trial(passage: string) {
       throw Error("Legacy model called");
     },
     languageModel: () =>
-      mockModel(({ lastUserMessage, toolResults }) => {
+      mockModel(({ lastUserMessage, toolResults, tools }) => {
         const task = JSON.parse(lastUserMessage!);
         dispatched.push(task.goal);
+        const names = tools.map((t) => t.name);
+        if (supplied) {
+          expect(names).not.toContain("read-page");
+          expect(names).not.toContain("search-companies-house");
+          if (task.goal === goal) {
+            expect(names).toContain("find_terms");
+            expect(task.inputs).toEqual({});
+            expect(lastUserMessage).not.toContain(manual);
+            expect(lastUserMessage).not.toContain(contrary);
+            if (!toolResults.length)
+              return call("find_terms", { query: "form" });
+            const result = toolResults[0].output as {
+              matches: { value: string; evidence: unknown[] }[];
+            };
+            if (!result.matches.length)
+              return call("unanswered", { reason: "No cited form procedure." });
+            const { value, evidence } = result.matches[0];
+            return call("answer", {
+              output: value === manual ? "manual" : "imported",
+              value: { reason: { value, evidence } },
+            });
+          }
+          expect(names).not.toContain("find_terms");
+        }
+        if (lookup && task.goal === design.agents[1].goal) {
+          expect(names).toContain("find_receipt");
+          expect(task.inputs).toEqual({});
+          expect(lastUserMessage).not.toContain(manual);
+          if (!toolResults.length)
+            return call("find_receipt", { query: "rekeys" });
+          const result = toolResults[0].output as {
+            matches: { value: string; evidence: unknown[] }[];
+          };
+          expect(result.matches).toHaveLength(1);
+          const { value, evidence } = result.matches[0];
+          expect(value).toBe(manual);
+          return call("answer", {
+            output: "review",
+            value: { reason: { value, evidence } },
+          });
+        }
+        expect(names).not.toContain("find_receipt");
         if (task.inputs.observation)
           return call("answer", {
             output: "review",
@@ -141,11 +215,15 @@ async function trial(passage: string) {
           return call("unanswered", {
             reason: "No supported handoff. Obtain the dated loan procedure.",
           });
+        const observation = {
+          reason: { value: text, evidence: [{ ...source, quote: text }] },
+        };
         return call("answer", {
           output: text === manual ? "manual" : "imported",
-          value: {
-            reason: { value: text, evidence: [{ ...source, quote: text }] },
-          },
+          value:
+            lookup && text === manual
+              ? [{ key: "receipt-1", value: observation }]
+              : observation,
         });
       }),
   };
@@ -167,7 +245,10 @@ async function trial(passage: string) {
       mockModel(({ tools, toolResults }) => {
         expect(tools.map((t) => t.name)).toContain("compose_agent_graph");
         if (!toolResults.length) return call("inspect_workflow", {});
-        if (toolResults.length === 1) return call("compose_agent_graph", plan);
+        if (toolResults.length === 1)
+          return supplied === "direct"
+            ? call("validate_workflow", agentProposal(design))
+            : call("compose_agent_graph", design);
         const result = toolResults.at(-1)!.output as {
           proposal?: Record<string, unknown>;
           draft?: string;
@@ -190,6 +271,10 @@ async function trial(passage: string) {
     new AbortController().signal,
   )) as Proposal;
   expect(proposal.marketReview?.roles).toHaveLength(3);
+  if (lookup)
+    expect(proposal.marketReview?.roles[1].lookups).toEqual(
+      design.agents[1].lookups,
+    );
   expect(await s.storage.graphs()).toEqual([]);
   expect(page).not.toHaveBeenCalled();
   for (const data of proposal.proposal.data) {
@@ -197,23 +282,55 @@ async function trial(passage: string) {
     stored.push(data);
   }
   const ref = await save(s, proposal.preview);
-  const run = await start(s, ref, {}, [
-    { id: "source.read", budgetMicros: 0 },
-    { id: "model.call", budgetMicros: 500000 },
-  ]);
-  const result = await summary(s, run);
-  expect(result.status, JSON.stringify(result.error)).toBe("complete");
-  const turns = dispatched.length;
-  const restart = connect(file, catalog);
-  expect(await restart.workflow.replay(run)).toMatchObject({ status: "same" });
-  expect(dispatched).toHaveLength(turns);
-  expect(page).toHaveBeenCalledTimes(1);
-  return {
-    dispatched,
-    definition: proposal.preview,
-    outputs: result.outputs,
-    states: await statuses(s, run),
-  };
+  async function execute(currentPassage: string) {
+    const before = dispatched.length;
+    const suppliedRecords = [
+      {
+        key: "row-1",
+        value: {
+          reason: {
+            value: currentPassage,
+            evidence: [
+              {
+                source: "Fictional terms",
+                url,
+                observedAt: "2026-01-02",
+                quote: currentPassage,
+              },
+            ],
+          },
+        },
+      },
+    ];
+    const { id: run } = await s.workflow.start({
+      ...ref,
+      event: { id: crypto.randomUUID(), type: "test.requested" },
+      asOf: "2026-01-02T03:04:05.000Z",
+      seed: "fixture",
+      inputs: supplied ? { evidence: suppliedRecords } : {},
+      grants: [
+        ...(supplied ? [] : [{ id: "source.read", budgetMicros: 0 }]),
+        { id: "model.call", budgetMicros: 500000 },
+      ],
+    });
+    await s.drain();
+    const result = await summary(s, run);
+    expect(result.status, JSON.stringify(result.error)).toBe("complete");
+    const turns = dispatched.length;
+    const restart = connect(file, catalog);
+    expect(await restart.workflow.replay(run)).toMatchObject({
+      status: "same",
+    });
+    expect(dispatched).toHaveLength(turns);
+    expect(page).toHaveBeenCalledTimes(supplied ? 0 : 1);
+    return {
+      dispatched: dispatched.slice(before),
+      definition: proposal.preview,
+      outputs: result.outputs,
+      states: await statuses(s, run),
+    };
+  }
+  return { ...(await execute(passage)), repeatWith: execute };
 }
 it("the same approved agent graph delegates to different readers, skips the other and stops without evidence", async () => {
   const a = await trial(manual),
@@ -246,6 +363,78 @@ it("the same approved agent graph delegates to different readers, skips the othe
   expect(b.dispatched).toEqual([goal, goal, plan.agents[2].goal]);
   expect(c.dispatched).toEqual([goal, goal]);
 });
+it("Eve assigns a named lookup only to the receiving agent and replays the cited list handoff", async () => {
+  const result = await trial(manual, true);
+  expect(result.dispatched).toEqual([
+    goal,
+    goal,
+    plan.agents[1].goal,
+    plan.agents[1].goal,
+  ]);
+  expect(result.outputs).toMatchObject({
+    manual: { reason: { value: manual, evidence: [{ quote: manual }] } },
+  });
+  expect(result.definition.nodes[1]).toMatchObject({
+    revision: 4,
+    config: {
+      inputs: [{ name: "observation", type: "Item<data:observation@1>[]" }],
+      lookups: [{ name: "find_receipt", input: "observation" }],
+    },
+  });
+  const wrong = agentGraph.parse(plan);
+  wrong.agents[1].lookups = [
+    {
+      name: "find_terms",
+      description: "Read assigned policy terms",
+      input: "unwired",
+    },
+  ];
+  expect(() => agentProposal(wrong)).toThrow(/registrar.unwired/);
+  expect(() => agentProposal(wrong, 3)).toThrow(/revision 4/);
+  expect(agentProposal(plan, 3).changes).toContainEqual(
+    expect.objectContaining({
+      type: "addNode",
+      node: expect.objectContaining({ revision: 3 }),
+    }),
+  );
+});
+
+it("both authoring paths can start at supplied typed records and use a named lookup without web access", async () => {
+  const first = await trial(manual, false, "direct");
+  const authored = await trial(manual, false, "compose");
+  expect(first.definition).toEqual(authored.definition);
+  // Keep the same database, saved revision, roles, grants and model.
+  const next = await first.repeatWith(contrary);
+  const empty = await first.repeatWith("Gallery opening times.");
+  expect(first.dispatched).toEqual([goal, goal, plan.agents[1].goal]);
+  expect(next.dispatched).toEqual([goal, goal, plan.agents[2].goal]);
+  expect(empty.dispatched).toEqual([goal, goal]);
+  expect(teamCanvas(first.definition)).toBe(true);
+  const layout = place(first.definition, {});
+  expect(layout.input.x).toBeLessThan(layout.intake.x);
+  expect(first.definition.inputs).toEqual({
+    evidence: { type: "Item<data:observation@1>[]", required: true },
+  });
+  expect(first.states).toMatchObject({
+    registrar: "complete",
+    exceptions: "skipped",
+  });
+  expect(next.states).toMatchObject({
+    registrar: "skipped",
+    exceptions: "complete",
+  });
+  expect(empty.states).toMatchObject({
+    registrar: "skipped",
+    exceptions: "skipped",
+  });
+  expect(empty.outputs).toMatchObject({
+    unanswered1: { reason: "No cited form procedure." },
+  });
+  expect(first.outputs).toMatchObject({
+    manual: { reason: { evidence: [{ quote: manual }] } },
+  });
+});
+
 it("rejects an orphan, missing recipient, unknown record and an unscoped reader", () => {
   const copy = () => agentGraph.parse(plan);
   const orphan = copy();
@@ -281,6 +470,39 @@ it("rejects exclusive exits required together, including after another pair of a
   expect(() => agentProposal(branch)).toThrow(/mutually exclusive/);
   branch.agents[2].routes[0].targets[0].input = "first";
   expect(() => agentProposal(branch)).not.toThrow();
+});
+
+it("a lookup cannot be bypassed by connecting the same output directly to the same agent", () => {
+  const team = agentGraph.parse(plan);
+  team.agents[1].lookups = [
+    { name: "find_terms", description: "Look up a term", input: "observation" },
+  ];
+  team.agents[0].routes[0].targets.push({
+    agent: "registrar",
+    input: "duplicate",
+  });
+  expect(() => agentProposal(team)).toThrow(/both a lookup and a plain input/);
+  team.agents[0].routes[0].targets.pop();
+  team.agents[1].lookups[0].input = "terms";
+  team.inputs = [
+    {
+      name: "records",
+      record,
+      targets: [
+        { agent: "registrar", input: "terms" },
+        { agent: "registrar", input: "duplicate" },
+      ],
+    },
+  ];
+  expect(() => agentProposal(team)).toThrow(/both a lookup and a plain input/);
+  team.inputs[0].targets.pop();
+  expect(() => agentProposal(team)).not.toThrow();
+  team.inputs.push({
+    name: "other",
+    record,
+    targets: [{ agent: "registrar", input: "terms" }],
+  });
+  expect(() => agentProposal(team)).toThrow(/two values at once/);
 });
 
 it("independent sources can join on separate inputs but may not overwrite one port", () => {

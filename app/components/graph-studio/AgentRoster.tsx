@@ -1,4 +1,5 @@
 import { Bot, ChevronRight } from "lucide-react";
+import { toolNames } from "./AgentTools";
 import type {
   GraphDefinition,
   GraphNode,
@@ -112,9 +113,7 @@ export function AgentRoster({
         <p>No agent cards yet. Add an agent or ask Eve to design one.</p>
       )}
       {cards.map(({ node, inside, path, description }) => {
-        const tools = Array.isArray(node.config.tools)
-          ? node.config.tools.filter((t) => typeof t === "string")
-          : [];
+        const tools = toolNames(node.config);
         return (
           <button
             key={[...path, node.id].join("/")}

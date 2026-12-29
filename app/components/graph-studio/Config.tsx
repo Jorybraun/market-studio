@@ -12,6 +12,7 @@ import type {
 } from "../../../lib/workflow/contract";
 import type { DataDefinition } from "../../../lib/workflow/data";
 import { DataTypes } from "./DataTypes";
+import { AgentTools } from "./AgentTools";
 import type { Selection } from "./GraphCanvas";
 import {
   bodyOf,
@@ -682,6 +683,7 @@ export function Config({
         : true,
   );
   const operation = operationOf(node, context);
+  const agentTools = operation?.id === "agent" && operation.revision >= 3;
   const grants = [...grantsFor(node, context)];
   const body = bodyOf(node, context);
   const inside = node ? operationsIn(node, context) : [];
@@ -785,9 +787,25 @@ export function Config({
                     <dd>{list(grants)}</dd>
                   </dl>
                 </section>
+                {agentTools && (
+                  <AgentTools
+                    operation={operation}
+                    config={node.config}
+                    update={(config, field) =>
+                      replace({ ...node, config }, field)
+                    }
+                  />
+                )}
                 <h4>Settings</h4>
-                {Object.entries(operation.config.properties ?? {}).map(
-                  ([name, schema]) => (
+                {Object.entries(operation.config.properties ?? {})
+                  .filter(
+                    ([name]) =>
+                      !agentTools ||
+                      !["tools", "sites", "allowedPages", "lookups"].includes(
+                        name,
+                      ),
+                  )
+                  .map(([name, schema]) => (
                     <Field
                       key={name}
                       name={name}
@@ -807,8 +825,7 @@ export function Config({
                         )
                       }
                     />
-                  ),
-                )}
+                  ))}
               </>
             )}
             {node.kind !== "operation" && (
