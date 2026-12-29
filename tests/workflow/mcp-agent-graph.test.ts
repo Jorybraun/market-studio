@@ -1,0 +1,337 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { createMcpServer } from "../../lib/mcp/server";
+import {
+  createOperationCatalog,
+  type OperationDependencies,
+} from "../../lib/workflow-operations";
+import { connect, workspace, statuses } from "./workspace";
+import { testDependencies } from "../../lib/workflow-test-data";
+import { Ingest } from "../../lib/ingest/store";
+import { Store } from "../../lib/store";
+import { simulatedPlanner } from "../../lib/agents/graph-builder/simulation";
+import type { Proposal } from "../../app/components/graph-studio/model";
+import { body, graph, op, port } from "./fixture";
+
+async function open(
+  file: string,
+  now = Date.now,
+  dependencies: OperationDependencies = {},
+) {
+  const catalog = createOperationCatalog(dependencies);
+  const s = connect(file, catalog, { now });
+  const server = createMcpServer(
+    {
+      ...s,
+      catalog,
+      dependencies,
+      models: { missing: [], graphBuilderModel: simulatedPlanner },
+    },
+    new AbortController().signal,
+  );
+  const client = new Client({ name: "graph-editor", version: "1" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  await client.connect(b);
+  onTestFinished(async () => {
+    await client.close();
+    await server.close();
+  });
+  async function call(name: string, args: Record<string, unknown>) {
+    const res = await client.callTool({ name, arguments: args });
+    const [{ text }] = res.content as { text: string }[];
+    if (res.isError) throw Error(text);
+    return JSON.parse(text);
+  }
+  return { ...s, call };
+}
+const add = {
+  type: "addNode",
+  node: op("scope", "define-market", {
+    name: "Learning",
+    question: "Which firms fit?",
+    industries: ["91020"],
+    jurisdiction: "GB",
+  }),
+};
+
+test("an MCP-authored handoff runs only after a cited observation and skips the receiver on abstention", async () => {
+  vi.stubEnv("STUDIO_TEST_DATA", "1");
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const source = new Store(":memory:");
+  onTestFinished(() => source.db.close());
+  const deps = testDependencies(source, new Ingest(source));
+  let supported = true;
+  const read = vi.fn<NonNullable<OperationDependencies["readPage"]>>(
+    async (url, signal) =>
+      supported
+        ? deps.readPage!(url, signal)
+        : { url, text: "Hours of operation only." },
+  );
+  const file = workspace();
+  const records = connect(file, createOperationCatalog());
+  const session = await open(file, Date.now, {
+    ...deps,
+    readPage: read,
+    findData: (id, revision) => records.storage.data(id, revision),
+  });
+  const { call, workflow, drain, storage } = session;
+  const proposal: Proposal = await call("ask_eve", {
+    goal: "Compare https://linen.example/dispatch with https://linen.example/returns",
+    definition: graph("linen", {}, {}, [], []),
+  });
+  for (const definition of proposal.proposal.data)
+    await call("save_data", { definition, baseRevision: 0 });
+  const { draft } = await call("begin_graph_edit", {
+    graph: "linen",
+    baseRevision: 0,
+  });
+  let version = 1;
+  for (const step of proposal.proposal.changes) {
+    const updated = await call("edit_graph", edit(draft, version, step));
+    version = updated.version;
+  }
+  const reader = proposal.preview.nodes.find((n) => n.id === "reader-1");
+  if (reader?.kind !== "operation") throw Error("Expected reader");
+  const config = { ...reader.config, sites: [] };
+  Reflect.deleteProperty(config, "allowedPages");
+  const change = async (step: unknown) => {
+    const result = await call("edit_graph", edit(draft, version, step));
+    version = result.version;
+    return result.issues.join(" ");
+  };
+  expect(
+    await change({ type: "replaceNode", node: { ...reader, config } }),
+  ).toMatch(/Scope page reads/);
+  await expect(call("save_graph_edit", { draft, version })).rejects.toThrow(
+    /Scope page reads/,
+  );
+  const configure = (config: Record<string, unknown>) =>
+    change({ type: "configureNode", id: reader.id, config });
+  expect(
+    await configure({
+      allowedPages: reader.config.allowedPages,
+      sites: ["offsite.example"],
+    }),
+  ).toMatch(/outside its allowed sites/);
+  expect(await configure({ sites: ["linen.example"], maxSteps: 1 })).toMatch(
+    /separate step/,
+  );
+  expect(await configure({ maxSteps: reader.config.maxSteps })).toBe("");
+  expect(await storage.runs()).toEqual([]);
+  expect(read).not.toHaveBeenCalled();
+  const ref = await call("save_graph_edit", { draft, version });
+  async function execute(id: string) {
+    const run = await workflow.start({
+      ...ref,
+      inputs: {},
+      event: { id, type: "test" },
+      grants: [
+        { id: "source.read", budgetMicros: 0 },
+        { id: "model.call", budgetMicros: 500000 },
+      ],
+    });
+    await drain();
+    const done = await storage.run(run.id);
+    expect(done?.status, done?.error ?? "").toBe("complete");
+    const calls = read.mock.calls.length;
+    expect(await call("replay_run", { run: run.id })).toMatchObject({
+      status: "same",
+    });
+    expect(read).toHaveBeenCalledTimes(calls);
+    return { outputs: done?.outputs, states: await statuses(session, run.id) };
+  }
+  const positive = await execute("documented");
+  expect(positive.states.compare).toBe("complete");
+  expect(positive.outputs).toMatchObject({
+    finding: { process: { value: "Returned stock" } },
+  });
+  expect(read).toHaveBeenCalledTimes(2);
+  supported = false;
+  read.mockClear();
+  const negative = await execute("insufficient");
+  expect(negative.states.compare).toBe("skipped");
+  expect(negative.outputs).toHaveProperty("unanswered1");
+  expect(read).toHaveBeenCalledTimes(1);
+});
+const boundary = {
+  type: "setPorts",
+  inputs: {},
+  outputs: { scope: port("market") },
+};
+const edge = {
+  id: "return",
+  from: { node: "scope", port: "market" },
+  to: { node: "output", port: "scope" },
+};
+const wire = { type: "connect", edge };
+const init = { graph: "learning", baseRevision: 0 };
+const edit = (draft: string, version: number, ...changes: unknown[]) => ({
+  draft,
+  version,
+  changes,
+});
+
+test("an interrupted MCP edit survives a restart and stale or broken batches cannot clobber it", async () => {
+  const file = workspace();
+  const writer = await open(file);
+  const { draft } = await writer.call("begin_graph_edit", init);
+  const next = await writer.call("edit_graph", edit(draft, 1, add));
+  expect(next.version).toBe(2);
+  expect(next.issueCount).toBeGreaterThan(0);
+  writer.store.db.close();
+  const { call, storage } = await open(file);
+  await expect(call("save_graph_edit", { draft, version: 2 })).rejects.toThrow(
+    /connect route/,
+  );
+  expect(await storage.graphs()).toEqual([]);
+  await expect(call("edit_graph", edit(draft, 1, boundary))).rejects.toThrow(
+    /changed/,
+  );
+  await expect(
+    call("edit_graph", edit(draft, 2, boundary, add)),
+  ).rejects.toThrow(/already in use/);
+  expect(await call("inspect_agent_graph", { draft })).toMatchObject({
+    version: 2,
+    outputs: {},
+    nodes: [{ id: "scope" }],
+  });
+  const wrong = {
+    ...wire,
+    edge: { ...edge, from: { node: "scope", port: "missing" } },
+  };
+  expect(
+    (await call("edit_graph", edit(draft, 2, boundary, wrong))).issueCount,
+  ).toBeGreaterThan(0);
+  await expect(call("save_graph_edit", { draft, version: 3 })).rejects.toThrow(
+    /unknown output/,
+  );
+  const fixed = await call(
+    "edit_graph",
+    edit(draft, 3, { type: "disconnect", id: "return" }, wire),
+  );
+  expect(fixed).toMatchObject({ version: 4, issueCount: 0 });
+  const ref = await call("save_graph_edit", { draft, version: 4 });
+  await expect(call("edit_graph", edit(draft, 4, boundary))).rejects.toThrow(
+    /expired or changed/,
+  );
+  expect(
+    await call("inspect_agent_graph", { ...ref, node: "scope" }),
+  ).toMatchObject({ edges: [edge] });
+  expect(await storage.runs()).toEqual([]);
+});
+
+test("MCP keeps the pinned body and layout when a draft changes one card, and refuses a competing save", async () => {
+  const { call, storage, workflow } = await open(workspace());
+  const child = graph(
+    "child",
+    {},
+    boundary.outputs,
+    [add.node],
+    ["scope.market > output.scope"],
+  );
+  await workflow.save(child, 0);
+  const layout = { lesson: { x: 20, y: 80 } };
+  const root = graph(
+    "learning",
+    {},
+    boundary.outputs,
+    [body("lesson", "subgraph", "child")],
+    ["lesson.scope > output.scope"],
+  );
+  await workflow.save(root, 0, layout);
+  await workflow.save({ ...child, name: "Changed" }, 1);
+  const start = () => call("begin_graph_edit", { ...init, baseRevision: 1 });
+  const { draft } = await start();
+  const other = await start();
+  await call(
+    "edit_graph",
+    edit(draft, 1, {
+      type: "replaceNode",
+      node: { ...root.nodes[0], title: "Another title" },
+    }),
+  );
+  const ref = await call("save_graph_edit", { draft, version: 2 });
+  expect(await storage.layout(ref)).toEqual(layout);
+  expect(await call("inspect_agent_graph", ref)).toMatchObject({
+    nodes: [{ body: { graph: "child", revision: 1 } }],
+  });
+  await expect(
+    call("save_graph_edit", { draft: other.draft, version: 1 }),
+  ).rejects.toThrow(/newer graph/);
+  expect(await storage.graph({ graph: init.graph, revision: 1 })).toEqual(root);
+});
+
+test("two editors cannot claim the same draft version and inactive drafts expire", async () => {
+  let time = 0;
+  const { call, storage } = await open(workspace(), () => time);
+  const { draft } = await call("begin_graph_edit", init);
+  const race = await Promise.allSettled([
+    storage.drafts.update(draft, 1, graph("learning", {}, {}, [], [])),
+    storage.drafts.update(draft, 1, graph("learning", {}, {}, [], [])),
+  ]);
+  expect(race.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  time = 86400000;
+  await expect(call("inspect_agent_graph", { draft })).rejects.toThrow(
+    /expired/,
+  );
+  expect(await storage.graphs()).toEqual([]);
+});
+
+test("an update during save invalidates publication, and a failed layout transaction keeps the edited draft", async () => {
+  const { call, storage, store } = await open(workspace());
+  const { draft } = await call("begin_graph_edit", init);
+  await call("edit_graph", edit(draft, 1, add, boundary, wire));
+  const real = storage.saveGraph.bind(storage);
+  vi.spyOn(storage, "saveGraph").mockImplementationOnce(
+    async (definition, expected, edit) => {
+      await storage.drafts.update(draft, 2, {
+        ...definition,
+        name: "Revised title",
+      });
+      return real(definition, expected, edit);
+    },
+  );
+  await expect(call("save_graph_edit", { draft, version: 2 })).rejects.toThrow(
+    /changed/,
+  );
+  expect(await storage.graphs()).toEqual([]);
+  store.db.exec(
+    "create trigger reject_layout before insert on workflow_layouts begin select raise(abort,'Layout unavailable'); end;",
+  );
+  await expect(call("save_graph_edit", { draft, version: 3 })).rejects.toThrow(
+    /Layout unavailable/,
+  );
+  expect(await storage.graphs()).toEqual([]);
+  expect(await call("inspect_agent_graph", { draft })).toMatchObject({
+    name: "Revised title",
+    version: 3,
+  });
+  store.db.exec("drop trigger reject_layout");
+  expect(await call("save_graph_edit", { draft, version: 3 })).toEqual({
+    graph: init.graph,
+    revision: 1,
+  });
+});
+
+test("an unfinished pinned child blocks an otherwise valid MCP graph", async () => {
+  const { call, workflow } = await open(workspace());
+  await workflow.save(graph("child", {}, boundary.outputs, [], []), 0);
+  const { draft } = await call("begin_graph_edit", init);
+  await call(
+    "edit_graph",
+    edit(
+      draft,
+      1,
+      { type: "addNode", node: body("scope", "subgraph", "child") },
+      boundary,
+      { ...wire, edge: { ...edge, from: { node: "scope", port: "scope" } } },
+    ),
+  );
+  await expect(call("save_graph_edit", { draft, version: 2 })).rejects.toThrow(
+    /child@1.*add at least one node/,
+  );
+});

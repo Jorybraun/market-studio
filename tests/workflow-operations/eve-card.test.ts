@@ -139,6 +139,24 @@ it("Eve refuses a page outside the exact allowlist before making any connector r
   expect(run.complete).not.toHaveBeenCalled();
 });
 
+it("resuming an unscoped historical card cannot dispatch a fresh page read", async () => {
+  const run = setup(
+    mockModel(({ toolResults }) =>
+      toolResults.length
+        ? call("unanswered", { reason: "No approved page." })
+        : call("read-page", { url }),
+    ),
+  );
+  const historical = { ...config, sites: [] };
+  Reflect.deleteProperty(historical, "allowedPages");
+  const result = await run.studio.emit("agent", {}, historical, {
+    revision: 3,
+  });
+  expect(result.port).toBe("unanswered");
+  expect(run.studio.calls.map((c) => c.key)).toContain("eve:read:1");
+  expect(run.readPage).not.toHaveBeenCalled();
+});
+
 const privateText = "SYNTHETIC_REVIEW_ONLY";
 const against = "The signed report is now imported.";
 const observedAt = "2026-02-02T00:00:00.000Z";

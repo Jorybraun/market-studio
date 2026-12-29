@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { agentHandoffProblems } from "./agent-handoffs";
 import {
   listeners,
   operationKey,
@@ -111,7 +112,7 @@ export function checkGraph(
   library: Library,
   catalog: OperationCatalog,
 ): string[] {
-  const issues: string[] = [];
+  const issues = agentHandoffProblems(graph);
   const sources = new Map<string, Record<string, Port> | null>([
     ["input", graph.inputs],
   ]);

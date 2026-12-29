@@ -1,4 +1,6 @@
 import { expect, test } from "vitest";
+import { createOperationCatalog } from "../../lib/workflow-operations";
+import { connect, save, workspace } from "./workspace";
 import {
   agentHandoffProblems,
   agentGraphProblems,
@@ -46,4 +48,28 @@ test("a tool-only reader needs a reachable source and time to answer", () => {
   expect(agentGraphProblems(team(1, "source.example"))).toContainEqual(
     expect.stringMatching(/separate step/),
   );
+});
+
+test("manual wiring refuses simultaneous supplies to one port before a run exists", async () => {
+  const session = connect(workspace(), createOperationCatalog());
+  const g = team(3, "source.example");
+  g.inputs = { one: port("finding"), two: port("finding") };
+  for (const name of Object.keys(g.inputs))
+    g.edges.push({
+      id: name,
+      from: { node: "input", port: name },
+      to: { node: "review", port: "finding" },
+    });
+  expect(await session.workflow.check(g)).toContainEqual(
+    expect.stringMatching(/review.finding can receive two values/),
+  );
+  const ref = await save(session, g);
+  await expect(
+    session.workflow.start({
+      ...ref,
+      inputs: {},
+      event: { id: "test", type: "test" },
+    }),
+  ).rejects.toThrow(/can receive two values/);
+  expect(await session.storage.runs()).toEqual([]);
 });

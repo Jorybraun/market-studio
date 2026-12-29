@@ -35,6 +35,9 @@ ${immutable("workflow_builder_calls", "update", "when old.receipt is not null")}
 ${immutable("workflow_data", "update")}
 ${immutable("workflow_data", "delete")}`,
   `alter table workflow_events add column payload text;`,
+  `create table workflow_graph_drafts(draft text primary key, version integer not null,
+    base_revision integer not null, definition text not null, expires text not null);
+  create index workflow_graph_draft_expiry on workflow_graph_drafts(expires);`,
 ];
 
 export function migrate(store: Store) {
