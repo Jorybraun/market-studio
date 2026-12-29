@@ -6,7 +6,13 @@ export class SpendExceeded extends Error {
   override name = "SpendExceeded";
 }
 
-const memory = { spent: 0, reserved: 0, last: 0 };
+const memory = {
+  spent: 0,
+  reserved: 0,
+  reservations: new Map<number, number>(),
+};
+// Never reuse an ID after a reset. Zero is reserved for direct charges.
+let nextReservation = 1;
 let localChain = Promise.resolve();
 
 function capError() {
@@ -44,9 +50,10 @@ export async function reserveSpend(reserveMicros: number) {
     return withLocalLock(() => {
       if (memory.spent + memory.reserved + reserveMicros > cap)
         throw capError();
+      const id = nextReservation++;
+      memory.reservations.set(id, reserveMicros);
       memory.reserved += reserveMicros;
-      memory.last = reserveMicros;
-      return 0;
+      return id;
     });
   return postgresQueryable.tx(async () => {
     await postgresQueryable.one("select pg_advisory_xact_lock(872314)");
@@ -72,8 +79,12 @@ export async function settleSpend(
     Number.isFinite(micros) && micros >= 0 ? Math.round(micros) : 0;
   if (!hosted())
     return withLocalLock(() => {
-      memory.reserved = Math.max(0, memory.reserved - memory.last);
-      memory.last = 0;
+      if (reservation !== 0) {
+        const held = memory.reservations.get(reservation);
+        if (held === undefined) throw Error("Unknown spend reservation");
+        memory.reservations.delete(reservation);
+        memory.reserved -= held;
+      }
       memory.spent += actual;
     });
   if (!reservation) {
@@ -111,4 +122,5 @@ export async function recordSpend(
 export function resetLocalSpend() {
   memory.spent = 0;
   memory.reserved = 0;
+  memory.reservations.clear();
 }

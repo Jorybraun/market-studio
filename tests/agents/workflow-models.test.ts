@@ -1,4 +1,6 @@
-import { generateText } from "ai";
+import { generateText, tool } from "ai";
+import { z } from "zod";
+import * as spend from "../../lib/spend";
 import { researchModelKey } from "../../lib/workflow-operations/dependencies";
 import { researchModelRefs } from "../../lib/workflow-operations/models";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -282,6 +284,101 @@ test("Eve gateway model records a bounded native response and refuses oversized 
     generateText({ model, prompt: "x".repeat(300000), maxRetries: 0 }),
   ).rejects.toThrow("Not sent");
   expect(wire.send).toHaveBeenCalledTimes(1);
+});
+
+test.each(["length", "content-filter", "error", "other"])(
+  "Eve settles a %s reply without dispatching its complete-looking terminal call",
+  async (unified) => {
+    configure(gateway);
+    const wire = transport(
+      reply("", {
+        finishReason: { unified, raw: unified },
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: "terminal",
+            toolName: "propose_workflow",
+            input: JSON.stringify({ draftId: "valid" }),
+          },
+        ],
+      }),
+    );
+    const record = vi.fn();
+    const model = workflowModels({
+      ...wire,
+      logBuilderCall: () => record,
+    }).graphBuilderModel!(signal());
+    const execute = vi.fn(async () => ({ accepted: true }));
+    const before = await spend.spentMicros();
+    await expect(
+      generateText({
+        model,
+        prompt: "Present the last validated draft",
+        tools: {
+          propose_workflow: tool({
+            inputSchema: z.object({ draftId: z.string() }),
+            execute,
+          }),
+        },
+        maxRetries: 0,
+      }),
+    ).rejects.toThrow("Incomplete model response");
+    expect(execute).not.toHaveBeenCalled();
+    expect(wire.send).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledWith({
+      model: DEFAULT_GATEWAY_MODEL,
+      costMicros: 12_300,
+      receipt: "gen_2",
+    });
+    expect(await spend.spentMicros()).toBe(before + 12_300);
+  },
+);
+
+test.each(["caller", "turn", "log"])(
+  "Eve releases the reservation when %s stops dispatch",
+  async (source) => {
+    configure(gateway);
+    const wire = transport(reply("draft"));
+    const caller = new AbortController();
+    const turn = new AbortController();
+    const model = workflowModels({
+      ...wire,
+      logBuilderCall: () => {
+        if (source === "log") throw Error("No log");
+        (source === "caller" ? caller : turn).abort();
+        return vi.fn();
+      },
+    }).graphBuilderModel!(caller.signal);
+    const before = await spend.spentMicros();
+    await expect(
+      generateText({
+        model,
+        prompt: "Plan",
+        abortSignal: turn.signal,
+        maxRetries: 0,
+      }),
+    ).rejects.toThrow();
+    expect(wire.send).not.toHaveBeenCalled();
+    expect(await spend.spentMicros()).toBe(before);
+  },
+);
+
+test("Eve blocks further dispatch if recording the bill fails", async () => {
+  configure(gateway);
+  const wire = transport(reply("draft"));
+  const model = workflowModels(wire).graphBuilderModel!(signal());
+  const settle = vi
+    .spyOn(spend, "settleSpend")
+    .mockRejectedValueOnce(Error("Ledger unavailable"));
+  const call = () => generateText({ model, prompt: "Plan", maxRetries: 0 });
+  try {
+    await expect(call()).rejects.toThrow("Ledger unavailable");
+    await expect(call()).rejects.toThrow(/unresolved/);
+    expect(wire.send).toHaveBeenCalledTimes(1);
+  } finally {
+    settle.mockRestore();
+    spend.resetLocalSpend();
+  }
 });
 
 test("Eve rejects a repeat dispatch after an unknown bill", async () => {

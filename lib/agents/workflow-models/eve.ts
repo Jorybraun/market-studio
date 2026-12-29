@@ -17,6 +17,11 @@ const limits = {
   timeoutMs: 180_000,
 };
 
+export function requireCompleteResponse(reason: string) {
+  if (reason !== "stop" && reason !== "tool-calls")
+    throw Error("Incomplete model response");
+}
+
 /** Give Eve a native tool-calling model. Count provider dispatches, including
  * any framework retry, against the same turn. Never retry an uncertain bill. */
 export function createGraphBuilderModel(
@@ -91,13 +96,21 @@ export function createGraphBuilderModel(
               tools: params.tools ?? [],
               instructions: params.prompt.filter((p) => p.role === "system"),
             });
-            const reservation = await reserveSpend(reserve);
+            // Two calls may have passed transformParams before either reserved.
+            if (uncertain) throw Error("Previous model receipt is unresolved");
             uncertain = true;
-            let cost = reserve;
-            let receipt = "unknown";
+            let reservation: number | undefined;
+            let cost = 0;
+            let receipt = "not dispatched";
+            let unresolved = false;
             try {
+              reservation = await reserveSpend(reserve);
+              params.abortSignal?.throwIfAborted();
               const record = log?.({ model, version, maxCostMicros: reserve });
-              signal.throwIfAborted();
+              params.abortSignal?.throwIfAborted();
+              unresolved = true;
+              cost = reserve;
+              receipt = "unknown";
               const result = await doGenerate();
               const bill = gateway
                 ? gatewayReceipt(result.providerMetadata)
@@ -111,10 +124,16 @@ export function createGraphBuilderModel(
               if (cost > remaining)
                 throw Error("Model exceeded the planning budget");
               remaining -= cost;
-              uncertain = false;
+              unresolved = false;
+              // A complete JSON object can still belong to a truncated reply.
+              // Account for the receipt before exposing any content to Eve.
+              requireCompleteResponse(result.finishReason.unified);
               return result;
             } finally {
-              await settleSpend(reservation, cost, model, receipt);
+              if (reservation !== undefined)
+                await settleSpend(reservation, cost, model, receipt);
+              // A failed settlement must keep the turn locked.
+              uncertain = unresolved;
             }
           },
         },
