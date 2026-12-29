@@ -190,7 +190,11 @@ test("a reviewed site counts only its own completed branch and replays offline",
       company,
       graph: "linen",
       investigations: [
-        { key: "dispatch", question, pages: [url] },
+        {
+          key: "dispatch",
+          question,
+          pages: ["https://linen.example/unavailable", url],
+        },
         {
           key: "missing",
           question,
@@ -216,11 +220,19 @@ test("a reviewed site counts only its own completed branch and replays offline",
   expect(markup).toContain(
     "The dispatch team scans each clean linen cage at the depot.",
   );
+  const effects = await storage.effects(snapshot.id);
   expect((await workflow.replay(snapshot.id)).status).toBe("same");
 
   const completed = (await storage.run(snapshot.id))!;
   const outcomes = await storage.outcomes(snapshot.id);
-  const effects = await storage.effects(snapshot.id);
+  const scout = effects.filter((e) => e.path.at(-1) === "q1-scout");
+  expect(scout.filter((e) => e.key.startsWith("eve:read:"))).toHaveLength(2);
+  const turns = scout.filter((e) => e.key.startsWith("eve:model:"));
+  expect(turns).toHaveLength(3);
+  for (const turn of turns) {
+    expect(turn.receipt).toMatchObject({ framework: "eve@1.30.0" });
+  }
+  expect(await storage.effects(snapshot.id)).toEqual(effects);
   const accepted = effects.find(
     (e) => e.path.at(-1) === "verifier" && e.state === "done",
   )!;

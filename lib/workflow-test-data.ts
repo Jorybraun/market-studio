@@ -271,6 +271,42 @@ function testLanguageModel() {
             : "Check who receives the handoff and when.",
         });
       }
+      if (
+        task.allowedPages?.length &&
+        task.tools.some((t: { name: string }) => t.name === "read-page") &&
+        ["company", "process", "clue"].every((field) =>
+          hasTextField(task.outputs[0], field),
+        )
+      ) {
+        const reads = toolResults.filter((r) => r.name === "read-page");
+        const last = reads.at(-1)?.output as Documents | undefined;
+        const page = last?.documents?.[0];
+        if (
+          page &&
+          fixturePages.some((p) => p.url === page.url && p.text === page.text)
+        ) {
+          const { text, ...source } = page;
+          const [company, process, clue] = text.split("\n");
+          const cite = (quote: string) => ({
+            value: quote,
+            evidence: [{ ...source, quote }],
+          });
+          return ask("answer", {
+            output: task.outputs[0].name,
+            value: {
+              company: cite(company),
+              process: cite(process),
+              clue: cite(clue),
+            },
+          });
+        }
+        const url = task.allowedPages[reads.length];
+        return url
+          ? ask("read-page", { url })
+          : ask("unanswered", {
+              reason: "No approved fixture page could be read.",
+            });
+      }
       const search = "search-companies-house";
       const record = result(search);
       if (
