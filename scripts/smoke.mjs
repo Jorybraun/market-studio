@@ -27,7 +27,7 @@ async function check() {
       signal: AbortSignal.timeout(30000),
       headers: {
         authorization: "Bearer " + token,
-        ...(local && { origin: base.origin }),
+        ...(local && { origin: base.origin, "sec-fetch-site": "same-origin" }),
         ...(bypass && { "x-vercel-protection-bypass": bypass }),
         ...(data && { "content-type": "application/json" }),
       },

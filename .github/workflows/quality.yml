@@ -26,3 +26,11 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
       - run: npm run quality
+      - name: Verify the production build with isolated Postgres
+        env:
+          STUDIO_LOCAL_POSTGRES_TEST: "1"
+          STUDIO_LOCAL_RELEASE_TEST: "1"
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          initdb --version
+          npx vitest run --maxWorkers=1 tests/*-postgres.test.ts tests/postgres-workflow.test.ts tests/hosted-smoke.test.ts

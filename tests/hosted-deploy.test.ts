@@ -60,6 +60,7 @@ async function smoke(options: {
         /^[a-f0-9-]{36}$/.test(data.workspace),
       protected:
         req.headers.origin === "http://" + req.headers.host &&
+        req.headers["sec-fetch-site"] === "same-origin" &&
         req.headers.authorization === "Bearer " + "a".repeat(32) &&
         req.headers["x-vercel-protection-bypass"] === "test-bypass-secret",
     });

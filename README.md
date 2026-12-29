@@ -110,6 +110,16 @@ Migration 002 adds the tenant-scoped brief table. Run migrations as a schema own
 
 To rehearse locally with `initdb` and `pg_ctl` on PATH, run `STUDIO_LOCAL_POSTGRES_TEST=1 npm test -- --maxWorkers=1 tests/business-postgres.test.ts`. The test creates a private disposable PostgreSQL cluster on a Unix socket, exercises concurrent migration, isolation and revocation, then stops and removes that cluster.
 
+## Release checks
+
+Quality runs on each pull request, merge group and push to main. After the production build and browser checks it runs five isolated Postgres checks. Each starts a temporary cluster on a private Unix socket. The release check boots the built app in hosted mode on loopback with a separate read-only application role, rejects an anonymous request and checks the protected workspace. It verifies that startup installed the migrations and that opening Studio left no graphs, runs, model reservations or external effects. To reproduce the database step after `npm run build`, put `initdb` and `pg_ctl` on PATH and run
+
+```sh
+STUDIO_LOCAL_POSTGRES_TEST=1 STUDIO_LOCAL_RELEASE_TEST=1 npx vitest run --maxWorkers=1 tests/*-postgres.test.ts tests/postgres-workflow.test.ts tests/hosted-smoke.test.ts
+```
+
+These checks use no cloud credentials. Before enabling preview deployment, verify that both pooled and migration connections target a dedicated preview database. Startup can apply migrations before the first authenticated request. Keep the runtime role separate from the schema owner and verify row security with the runtime login. Keep deployment disabled if a preview shares production credentials or can modify production data. A green build alone cannot establish live Gateway behaviour or a safe deployment.
+
 ## Hosted production on Vercel
 
 Local `npm run studio` stays SQLite, loopback and QuickJS. Production uses Neon Postgres, Vercel Workflows and AI Gateway. Do not deploy until that is separately approved.
