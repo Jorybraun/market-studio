@@ -1,8 +1,8 @@
+import { workflowModels, type CallLog } from "./agents/workflow-models";
 import {
-  workflowModels,
-  jevVersionHash,
-  type CallLog,
-} from "./agents/workflow-models";
+  deploymentVersions,
+  replayProfile,
+} from "./agents/workflow-models/replay";
 import { ingest, interrupt, wakeIngest } from "./ingest/worker";
 import { active } from "./ingest/store";
 import { HostedIngest } from "./ingest/hosted-store";
@@ -16,8 +16,6 @@ import {
   type OperationDependencies,
 } from "./workflow-operations";
 import { typeSchema } from "./workflow-operations/types";
-import { toJson } from "./workflow-operations/define";
-import { digest } from "./workflow-operations/values";
 import { hosted } from "./hosted";
 import { migratePostgres } from "./db/migrate";
 import { postgresQueryable } from "./db/postgres";
@@ -128,16 +126,12 @@ async function create() {
         throw Error(`Not valid ${type}: ` + parsed.error.issues[0].message);
     },
     // Pinned, so a run on test data can never continue on live connections.
-    dependencies: {
-      data: "live",
-      ...(dependencies.decisionModels && { jev: jevVersionHash }),
-      ...Object.fromEntries(
-        Array.from(dependencies.researchModels ?? [], ([key, { version }]) => [
-          "research:" + key,
-          digest(toJson(version)),
-        ]),
-      ),
-    },
+    dependencies: deploymentVersions(dependencies),
+    // Only a disconnected reader needs this fallback. Active deployments
+    // still reject drift in configured versions, including custom prices.
+    ...(!models.agentModels && {
+      replayProfile: () => replayProfile(dependencies),
+    }),
     // A source collection is one call and can take several minutes.
     effectTimeoutMs: hosted() ? 800_000 : 15 * 60_000,
   });

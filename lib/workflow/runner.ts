@@ -45,6 +45,11 @@ export type WorkflowOptions = {
   catalog: OperationCatalog;
   // Connector, model and agent versions in this deployment. Pinned by each run.
   dependencies?: Record<string, string>;
+  // An independently built alternative for reading recorded runs only.
+  replayProfile?: () => {
+    catalog: OperationCatalog;
+    dependencies: Record<string, string>;
+  };
   // Throws when a run's input does not match its port type.
   checkInput?: (type: string, value: Json) => void;
   leaseMs?: number;
@@ -121,6 +126,7 @@ export class Workflow {
   private readonly storage: WorkflowStorage;
   private readonly catalog: OperationCatalog;
   private readonly dependencies: Record<string, string>;
+  private readonly replayProfile: WorkflowOptions["replayProfile"];
   private readonly checkInput: WorkflowOptions["checkInput"];
   private readonly leaseMs: number;
   private readonly effectTimeoutMs: number;
@@ -129,6 +135,7 @@ export class Workflow {
     this.storage = options.storage;
     this.catalog = options.catalog;
     this.dependencies = options.dependencies ?? {};
+    this.replayProfile = options.replayProfile;
     this.checkInput = options.checkInput;
     this.leaseMs = options.leaseMs ?? 60_000;
     this.effectTimeoutMs = options.effectTimeoutMs ?? 120_000;
@@ -247,16 +254,22 @@ export class Workflow {
   }
 
   /** Loads a run's exact graphs and refuses if anything it pinned has changed. */
-  private async verify(run: Run) {
+  private async verify(
+    run: Run,
+    replayProfile?: WorkflowOptions["replayProfile"],
+  ) {
     const pinned = await this.pinned(run);
-    const current = buildManifest(
-      pinned.library,
-      this.catalog,
-      this.dependencies,
-    );
-    if (digest(current) !== digest(run.manifest))
-      throw Error("A pinned graph, operation or dependency has changed");
-    return pinned;
+    const expected = digest(run.manifest);
+    const matches = (
+      catalog: OperationCatalog,
+      versions: Record<string, string>,
+    ) => digest(buildManifest(pinned.library, catalog, versions)) === expected;
+    if (matches(this.catalog, this.dependencies))
+      return { ...pinned, catalog: this.catalog };
+    const offline = replayProfile?.();
+    if (offline && matches(offline.catalog, offline.dependencies))
+      return { ...pinned, catalog: offline.catalog };
+    throw Error("A pinned graph, operation or dependency has changed");
   }
 
   /** Claims and advances one queued run. Returns its id, or undefined when idle. */
@@ -331,10 +344,13 @@ export class Workflow {
   async replay(id: string, revision?: number): Promise<Replay> {
     const run = await this.storage.run(id);
     if (!run) throw Error("Unknown run");
-    const { definition, library } =
+    const { definition, library, catalog } =
       revision === undefined || revision === run.revision
-        ? await this.verify(run)
-        : await this.pinned({ graph: run.graph, revision });
+        ? await this.verify(run, this.replayProfile)
+        : {
+            ...(await this.pinned({ graph: run.graph, revision })),
+            catalog: this.catalog,
+          };
     const [effects, holds, outcomes, trace] = await Promise.all([
       this.storage.effects(id),
       this.storage.holds(id),
@@ -345,7 +361,7 @@ export class Workflow {
       outcomes.map((o) => [pathKey(o.path), { port: o.port, value: o.value }]),
     );
     const host = new ReplayHost(
-      this.catalog,
+      catalog,
       library,
       run,
       effects,
@@ -356,7 +372,7 @@ export class Workflow {
     );
     let outputs: Replay["outputs"] = null;
     try {
-      outputs = await new Program(library, this.catalog, host).run(
+      outputs = await new Program(library, catalog, host).run(
         definition,
         run.inputs,
       );
