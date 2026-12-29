@@ -47,6 +47,75 @@ function describe({ proposal, preview }: Proposal) {
   ].filter(Boolean);
 }
 
+function ResearchPreview({
+  review,
+}: {
+  review: NonNullable<Proposal["marketReview"]>;
+}) {
+  const { roles, sectors, omissions } = review;
+  return (
+    <details className="gs-changes" open={roles.length > 0}>
+      <summary>
+        {roles.length} {roles.length === 1 ? "specialist" : "specialists"}
+        {omissions.length > 0 &&
+          " · " + omissions.length + " missing research steps"}
+      </summary>
+      {sectors.length > 0 && (
+        <>
+          <h3>GB registry scope</h3>
+          {sectors.map(({ code, label, uses }) => (
+            <p key={code}>
+              {code} {label}
+              <br />
+              <small>{uses.join(" · ")}</small>
+            </p>
+          ))}
+        </>
+      )}
+      {roles.map((role) => (
+        <details className="gs-changes" key={role.graph + "/" + role.step}>
+          <summary>
+            {role.title} · {role.graph}
+          </summary>
+          <p>{role.goal}</p>
+          {role.site && <p>Site · {role.site}</p>}
+          {role.tools.includes("read-page") && (
+            <p>
+              Sites ·{" "}
+              {role.sites.join(", ") ||
+                (role.pages.length ? "Listed pages only" : "Any public site")}
+            </p>
+          )}
+          {role.pages.length > 0 && <p>Pages · {role.pages.join(", ")}</p>}
+          {role.tools.length > 0 && <p>Tools · {role.tools.join(", ")}</p>}
+          {role.skills.length > 0 && <p>Skills · {role.skills.join(", ")}</p>}
+          <p>Routes · {role.routes.join(", ")}</p>
+          {role.stopConditions.map((stop, index) => (
+            <p key={index}>Stop · {stop}</p>
+          ))}
+          {role.spendingLimitCents !== null && (
+            <p>
+              Card limit · ${(role.spendingLimitCents / 100).toFixed(2)}
+              {role.maxSteps && " · " + role.maxSteps + " steps"}
+            </p>
+          )}
+        </details>
+      ))}
+      {omissions.length > 0 && (
+        <>
+          <h3>For a full market investigation</h3>
+          <ul>
+            {omissions.map((gap) => (
+              <li key={gap}>{gap}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      <small>A registry label alone cannot confirm company fit.</small>
+    </details>
+  );
+}
+
 export function EveBar({
   proposal,
   reply,
@@ -121,6 +190,9 @@ export function EveBar({
               · Preview
             </small>
             <h2>{proposal.proposal.summary}</h2>
+            {proposal.marketReview && (
+              <ResearchPreview review={proposal.marketReview} />
+            )}
             <details
               className="gs-changes"
               open={!proposal.proposal.subgraphs.length}

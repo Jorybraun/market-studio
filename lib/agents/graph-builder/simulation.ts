@@ -61,8 +61,32 @@ export const simulatedPlanner: GraphBuilderModel = () =>
         );
       }
       if (
+        graph.success &&
+        !graph.data.nodes.length &&
+        toolResults.length === 1
+      ) {
+        // This opt-in fixture has no semantic classifier. Look up adjacent
+        // words or a supplied code, then stop unless one label fits.
+        const { goal } = z
+          .object({ goal: z.string() })
+          .parse(JSON.parse(lastUserMessage ?? "{}"));
+        const tokens = goal.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+        const codes = tokens.filter((term) => /^\d{5}$/.test(term));
+        const pairs = tokens
+          .slice(1)
+          .map((word, i) => tokens[i] + " " + word)
+          .filter((term) => term.length >= 7 && term.length <= 80);
+        const terms = (codes.length ? codes : pairs).slice(0, 8);
+        return terms.length
+          ? call("lookup_industries", { terms })
+          : call("abstain", {
+              reason: "Give the simulation a GB industry label or code.",
+            });
+      }
+      if (
         !graph.success ||
-        toolResults.length > 1 ||
+        (toolResults.length > 1 &&
+          toolResults.at(-1)?.name !== "lookup_industries") ||
         graph.data.nodes.length > 1
       )
         return call("abstain", {
@@ -81,6 +105,18 @@ export const simulatedPlanner: GraphBuilderModel = () =>
       const { goal } = z
         .object({ goal: z.string() })
         .parse(JSON.parse(lastUserMessage ?? "{}"));
+      const match = z
+        .object({ matches: z.array(z.object({ code: z.string() })) })
+        .safeParse(toolResults.at(-1)?.output);
+      const code =
+        match.success && match.data.matches.length === 1
+          ? match.data.matches[0].code
+          : undefined;
+      if (!existing && !code)
+        return call("abstain", {
+          reason:
+            "The simulation needs one unambiguous GB registry label or code.",
+        });
       const node = existing ?? {
         id: "market",
         title: "Example market",
@@ -90,13 +126,17 @@ export const simulatedPlanner: GraphBuilderModel = () =>
         config: {
           name: "Fictional suppliers",
           jurisdiction: "GB",
-          industries: ["70229"],
+          industries: [code],
         },
       };
       return call("validate_workflow", {
         summary: "Simulated market question",
         assumptions: [
-          "This scripted example uses a sample industry. Check it before running.",
+          existing
+            ? "The existing industry is unchanged."
+            : "The scripted label search matched SIC " +
+              code +
+              ". Check the fit before running.",
         ],
         subgraphs: [],
         changes: [

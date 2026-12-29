@@ -8,6 +8,10 @@ import {
   followUpTasks,
   queueFollowUp,
 } from "./workflow/follow-up-queue";
+import {
+  planningModels,
+  researchBindingProblems,
+} from "./agents/graph-builder/market-catalogue";
 import { buildGraph } from "./agents/graph-builder";
 import { researchProposal } from "./agents/graph-builder/research";
 import {
@@ -427,13 +431,16 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
       const result = await buildGraph(
         {
           goal: c.goal,
+          models: planningModels(server.dependencies),
           selected: c.selected,
           current: { revision: 0, definition: c.definition },
           library: library.filter((g) => g.definition.id !== c.definition.id),
           catalog,
           data: await storage.allData(),
-          validate: (graph, all, drafts) =>
-            checkGraph(graph, all, withData(drafts)),
+          validate: (graph, all, drafts) => [
+            ...checkGraph(graph, all, withData(drafts)),
+            ...researchBindingProblems(server.dependencies, graph),
+          ],
           signal,
         },
         models.graphBuilderModel,
@@ -451,6 +458,7 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
       const drafts = { catalog: withData(proposal.data) };
       return {
         source: testData() ? "simulation" : "eve",
+        ...(result.marketReview && { marketReview: result.marketReview }),
         graph: c.definition.id,
         baseDigest: digest(c.definition),
         proposal,

@@ -1182,12 +1182,25 @@ test("scripted Eve edits a draft from conversation and MCP without treating a ty
   const call = await agent(baseURL);
   const before = JSON.parse(await call("get_graph", { graph: id }));
   expect(before.definition.nodes).toEqual([]);
+  await ask.fill("Fictional orbital spacetime couriers");
+  await ask.press("Enter");
+  await expect(eve).toContainText("one unambiguous GB registry label");
+  await expect(
+    eve.getByRole("button", { name: "Apply", exact: true }),
+  ).toHaveCount(0);
   const question =
     "Find UK ice cream makers and check how wholesale order changes reach the packing team.";
   await ask.fill(question);
   await ask.press("Enter");
   await expect(eve).toContainText("Eve · Simulated model · Preview");
   await expect(eve).toContainText("Simulated market question");
+  await eve.getByText(/0 specialists · .*missing research steps/).click();
+  await expect(eve.getByText("Find companies from the market.")).toBeVisible();
+  await expect(eve).toContainText("10520 Manufacture of ice cream");
+  await expect(eve).not.toContainText("70229");
+  await expect(
+    eve.getByText("Return the findings for human review."),
+  ).toBeVisible();
   expect(JSON.parse(await call("get_graph", { graph: id }))).toEqual(before);
   await eve.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(eve).toContainText("scripted model");
@@ -1248,6 +1261,15 @@ test("a scripted Eve specialist handoff is editable, reviewed and replayed on a 
   await expect(eve).toContainText(
     "Simulated handoff with two editable Eve specialists",
   );
+  await expect(eve.getByText("2 specialists", { exact: true })).toBeVisible();
+  await eve.getByText(/Exception reviewer · /).click();
+  await expect(eve.getByText(/Skills · challenge-v1/)).toBeVisible();
+  await expect(eve.getByText(/Tools · .*inspect_handoff/)).toBeVisible();
+  if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1")
+    await page.screenshot({
+      path: test.info().outputPath("synthetic-assignment-preview.png"),
+      animations: "disabled",
+    });
   await eve.getByRole("button", { name: "Apply", exact: true }).click();
   const agents = page.getByRole("tab", { name: "Agents", exact: true });
   await agents.click();

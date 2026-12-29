@@ -133,6 +133,7 @@ export type GraphChange =
   | { type: "removeNode" | "disconnect"; id: string }
   | { type: "connect"; edge: GraphEdge };
 export type Proposal = {
+  marketReview?: import("../../../lib/agents/graph-builder/market-review").MarketReview;
   source: "sample" | "eve" | "simulation";
   graph: string;
   baseDigest: string;

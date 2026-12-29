@@ -1,4 +1,4 @@
-export const guideVersion = 13;
+export const guideVersion = 14;
 
 // What an agent must know to build a good graph without reading this repository.
 export const guide = `# Market Studio builder guide, version ${guideVersion}
@@ -72,6 +72,8 @@ Use ask_eve to propose a dashboard on a graph. Choose coverage, contradictions, 
 Use ask_eve with a goal and the current graph definition. For a new workflow supply an empty definition with an unused ID, empty nodes and edges, and empty input and output maps. For a change use get_graph first and pass the selected node ID when relevant. The server checks model.call permission before any model call. One proposal can cost up to $1. Eve can inspect the catalog, inspect saved revisions, compose typed specialists and nested graphs, and submit a checked preview or abstain. Review the assumptions, data, subgraphs and root preview. Save only after approval, in dependency order. Starting a run requires its own grants.
 
 ## From a conversation to a reviewed market
+
+Begin with a market thesis, even when there is no lead list. Use lookup_industries to check local GB SIC labels by one or more search terms. Each term is an alternative. Check the fit with the operator. A code says nothing about a firm's actual process. Use ask_eve to compose the investigation and choose specialists around the decision. Reserve single-company research for an explicit request.
 
 1. Name one handoff and the evidence that would change your mind. Distinguish a site's process from its parent company's claims. Treat missing dates, headcount or site identity as gaps.
 2. For the explicit GB research sample use plan_research with a new prefix, a GB market name, a question, industry codes, clues, opposing terms in against and distinct supportingQuery and contraryQuery searches. Pick a fact kind such as workflow_step or service_offering. A plan reads nothing from providers.

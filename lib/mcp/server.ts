@@ -1,3 +1,8 @@
+import {
+  industryQuery,
+  industryDescription,
+  lookupIndustries,
+} from "../agents/graph-builder/market-catalogue";
 import { skillCatalogue } from "../agents/eve-skills";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -26,8 +31,6 @@ import {
 import type { Workspace } from "../../app/components/graph-studio/model";
 import { readiness } from "../ingest/collect";
 import { plan } from "../ingest/plan";
-import { matchesVersion } from "../research/model";
-import type { FactKind } from "../research";
 import {
   checkGraph,
   dataDefinition,
@@ -44,7 +47,7 @@ import {
 } from "../workflow";
 import { loadLibrary } from "../workflow/graph";
 import { requiredGrants } from "../workflow/manifest";
-import { researchModelKey } from "../workflow-operations/dependencies";
+import { readerPairGaps } from "../agents/graph-builder/market-catalogue";
 import {
   checkSupplied,
   grantLimits,
@@ -147,13 +150,7 @@ function missingFor(
       config.agent
   )
     missing.push("pinned decision model");
-  if (operation === "read-facts")
-    for (const role of ["reader", "verifier"] as const) {
-      const key = researchModelKey(String(config[role]), String(config.kind));
-      const version = deps.researchModels?.get(key)?.version;
-      if (!version || !matchesVersion(version, role, config.kind as FactKind))
-        missing.push(`pinned ${role} model`);
-    }
+  if (operation === "read-facts") missing.push(...readerPairGaps(deps, config));
   if (operation === "verify-facts" && !deps.researchModels?.size)
     missing.push("research models");
   // Agent's own unready check is already part of checkGraph.
@@ -244,6 +241,15 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
       annotations: reads,
     },
     async () => text(guide),
+  );
+  mcp.registerTool(
+    "lookup_industries",
+    {
+      description: industryDescription,
+      inputSchema: industryQuery,
+      annotations: reads,
+    },
+    async (args) => text(lookupIndustries(industryQuery.parse(args))),
   );
   mcp.registerTool(
     "list_research_skills",
