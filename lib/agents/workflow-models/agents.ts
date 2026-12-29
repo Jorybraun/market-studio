@@ -1,3 +1,4 @@
+import { createGateway } from "ai";
 import type { AgentModel } from "../../workflow-operations";
 import { researchModelRefs } from "../../workflow-operations/models";
 import { send, type Connection } from "./language";
@@ -37,6 +38,11 @@ export function createAgentModels(options: {
       };
       const agent: AgentModel = {
         version: { model, price, ...limits },
+        languageModel: () =>
+          createGateway({
+            ...(options.apiKey ? { apiKey: options.apiKey } : {}),
+            fetch: options.fetch,
+          })(model),
         worstCost: (call) => worstCost({ ...call, ...limits, price }),
         async complete({ signal, ...call }) {
           return send(connection, {

@@ -1159,6 +1159,7 @@ export function GraphStudio() {
             </div>
             {tab === "agents" ? (
               <AgentRoster
+                run={viewing ? run : undefined}
                 graph={definition}
                 workspace={workspace}
                 viewing={viewing}

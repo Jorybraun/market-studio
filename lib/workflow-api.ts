@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { researchRows } from "../app/components/graph-studio/research-list";
+import { agentHandoffs } from "../app/components/graph-studio/agent-handoffs";
 import type { AccountEntry } from "../app/components/graph-studio/account-history";
 import { buildGraph } from "./agents/graph-builder";
 import { researchProposal } from "./agents/graph-builder/research";
@@ -116,8 +117,17 @@ async function snapshot(
       : undefined;
   const outcomes = await storage.outcomes(run.id);
   const verified = await verifiedCompanyOutputs(storage, run, outcomes);
+  const specialistHandoffs = holds.flatMap(({ kind, decision, payload }) =>
+    kind === "wait" &&
+    (!decision ||
+      (run.status === "complete" &&
+        ["approved", "needsResearch", "rejected"].includes(decision.choice)))
+      ? agentHandoffs(payload)
+      : [],
+  );
   return {
     id: run.id,
+    ...(specialistHandoffs.length && { specialistHandoffs }),
     dataMode: runDataMode(run.manifest?.dependencies?.data),
     number,
     graph: run.graph,
