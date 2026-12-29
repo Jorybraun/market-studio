@@ -1,26 +1,32 @@
-import { afterAll, expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { withLocalPostgres } from "./local-postgres";
 import { migratePostgres } from "../lib/db/migrate";
 import { postgresQueryable, closePostgres } from "../lib/db/postgres";
 import { PostgresWorkflowStorage } from "../lib/workflow/postgres";
 
-const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
-
-it.skipIf(!url)(
+it.skipIf(process.env.STUDIO_LOCAL_POSTGRES_TEST !== "1")(
   "postgres workflow storage lists graphs after migrate",
-  async () => {
-    process.env.STUDIO_TENANT_ID = "test-tenant";
-    process.env.STUDIO_HOSTED = "1";
-    await migratePostgres();
-    const storage = new PostgresWorkflowStorage(postgresQueryable);
-    await storage.loadData();
-    expect(await storage.graphs()).toEqual(expect.any(Array));
-    const row = await postgresQueryable.one<{ n: string }>(
-      "select count(*)::text n from workflow_graphs",
-    );
-    expect(Number(row?.n ?? 0)).toBeGreaterThanOrEqual(0);
-  },
+  () =>
+    withLocalPostgres(async (admin) => {
+      vi.stubEnv("STUDIO_TENANT_ID", "test-tenant");
+      vi.stubEnv("STUDIO_HOSTED", "1");
+      try {
+        await migratePostgres();
+        await admin.query(`
+        grant usage on schema public to fixture_writer;
+        grant select on workflow_graphs, workflow_data to fixture_writer
+      `);
+        const storage = new PostgresWorkflowStorage(postgresQueryable);
+        expect(await storage.loadData()).toEqual([]);
+        expect(await storage.graphs()).toEqual([]);
+        expect(
+          await postgresQueryable.one(
+            "select row_security_active('workflow_graphs') as protected",
+          ),
+        ).toEqual({ protected: true });
+      } finally {
+        await closePostgres();
+      }
+    }),
+  30000,
 );
-
-afterAll(async () => {
-  await closePostgres();
-});

@@ -14,10 +14,11 @@ Only for an authenticated gateway that rewrites both Host and Origin, set `STUDI
 
 ## Start without a company list
 
-1. Open **New graph** in Studio. Add cards and wire the ports manually, or ask a connected Eve for a proposal. For manual source configuration, visit `/ingest?new`. Supply a market question, scope and contrary evidence.
-2. Review the sources. For unseeded discovery, allow keyless web search only. A website branch reads named sites within its limits; it does not discover those firms independently. Both preview and run can make real requests. Paid calls are disabled.
-3. Inspect source status and saved evidence, including original URL, observation time, hash and passages. Search snippets are not visited pages. A printed number is not registry confirmation. A rate limit or a skipped page is missing coverage, not a negative finding.
-4. Reopen the saved run rather than starting a new one to inspect evidence offline. The database contains the original bytes; keep the entire workspace private.
+1. Open **New graph** or visit `/ingest?new`. Describe the outcome in the goal field. For example, “Find UK food manufacturers where late order changes might create extra work. Show evidence for and against each lead.” You can leave the source selection to Eve.
+2. When connected, Eve can propose an editable graph using the installed tools. Review each card’s purpose, proposed searches or sites, limits and gaps. Revise or apply the proposal. Planning uses Gateway. Applying a proposal does not grant access or start collection. If Eve is offline, the field keeps your text while you stay on the page.
+3. Save the graph, check the requested permissions and run the intended revision. Inspect the original URL, observation time and cited passages. Treat an unread page or rate limit as a gap. Reopen a saved result for offline review and keep the workspace private.
+
+For direct control, use **Set up sources manually** at `/ingest?new&manual`. Manual collection previews and runs can make real source requests. A website branch reads the named sites within its limits.
 
 [Product and scope](product/PRODUCT_BRIEF.md) · [Execution and storage](docs/ARCHITECTURE.md) · [Ticket stack and hour plan](TICKETS.md)
 
@@ -92,7 +93,7 @@ Set `STUDIO_MCP_TOKEN` to a random value of at least 32 characters before starti
 
 The agent should call `read_guide` first. It can then read the step list, check and save graphs, start and stop runs, and collect approved drafts. It cannot answer a review or approve a draft. Those stay in the app.
 
-Use `ask_eve` to propose an editable plan. Pass a goal and the definition returned by `get_graph`, optionally naming a selected node. The proposal does not save a graph, authorize tools or start a run. On a connected workspace, each planning request requires `model.call` and has its own $1 ceiling. Use `replay_run` for a completed run. Item numbers in a replay summary apply only within that response.
+For a new graph, call `ask_eve` with just `goal`. To revise that preview, send the returned `base` as `definition`, plus `previous` containing the original `baseDigest` and `proposal`. To edit a saved graph, supply the definition from `get_graph` and optionally select a node. A proposal does not save a graph, authorize tools or start a run. Each planning request requires `model.call` and has its own $1 ceiling. Use `replay_run` for a completed run. Item numbers in a replay summary apply only within that response.
 
 On live data, an agent can start only runs that need no permissions. To allow more, list them in `STUDIO_MCP_GRANTS`, for example `companies-house.read,source.read`. Adding `model.call` lets each run spend up to $1.
 
@@ -109,6 +110,16 @@ The panel requires an explicit server-side `STUDIO_TENANT_ID`, an authenticated 
 Migration 002 adds the tenant-scoped brief table. Run migrations as a schema owner. Give the separate application role only the required table privileges (SELECT, INSERT and UPDATE for this table), without ownership or row-security bypass. The CLI and startup worker serialize pending migrations in one transaction. A failure rolls the batch back and the next request can retry startup. For application rollback, retain the table and revert the code. Verify actual grants and tenant separation before hosted rollout.
 
 To rehearse locally with `initdb` and `pg_ctl` on PATH, run `STUDIO_LOCAL_POSTGRES_TEST=1 npm test -- --maxWorkers=1 tests/business-postgres.test.ts`. The test creates a private disposable PostgreSQL cluster on a Unix socket, exercises concurrent migration, isolation and revocation, then stops and removes that cluster.
+
+## Release checks
+
+Quality runs on each pull request, merge group and push to main. After the production build and browser checks it runs five isolated Postgres checks. Each starts a temporary cluster on a private Unix socket. The release check boots the built app in hosted mode on loopback with a separate read-only application role, rejects an anonymous request and checks the protected workspace. It verifies that startup installed the migrations and that opening Studio left no graphs, runs, model reservations or external effects. To reproduce the database step after `npm run build`, put `initdb` and `pg_ctl` on PATH and run
+
+```sh
+STUDIO_LOCAL_POSTGRES_TEST=1 STUDIO_LOCAL_RELEASE_TEST=1 npx vitest run --maxWorkers=1 tests/*-postgres.test.ts tests/postgres-workflow.test.ts tests/hosted-smoke.test.ts
+```
+
+These checks use no cloud credentials. Before enabling preview deployment, verify that both pooled and migration connections target a dedicated preview database. Startup can apply migrations before the first authenticated request. Keep the runtime role separate from the schema owner and verify row security with the runtime login. Keep deployment disabled if a preview shares production credentials or can modify production data. A green build alone cannot establish live Gateway behaviour or a safe deployment.
 
 ## Hosted production on Vercel
 
