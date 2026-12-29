@@ -1,9 +1,7 @@
 import { createGateway, generateText, jsonSchema, Output } from "ai";
 import { z } from "zod";
-import type { GraphBuilderModel } from "../graph-builder";
 import type { PlannerModel } from "../source-planner";
 import type { provider } from "../source-planner/workflow";
-import { digest } from "../../workflow-operations/values";
 import {
   gatewayReceipt,
   requireWithinLimits,
@@ -167,45 +165,5 @@ export function createPlannerModel(connection: Connection): PlannerModel {
       costUsdCents: Math.ceil(costMicros / 10_000),
       json: text,
     };
-  };
-}
-
-export const builderLimits = {
-  maxInputBytes: 250_000,
-  maxOutputTokens: 16_000,
-  maxCostMicros: 2_000_000,
-  timeoutMs: 180_000,
-};
-
-// Limits apply to each call. buildGraph makes at most three.
-export function createGraphBuilderModel(
-  connection: Connection,
-  log?: CallLog,
-  limits = builderLimits,
-): GraphBuilderModel {
-  return {
-    async complete({ system, input, schema, signal }) {
-      const { model } = connection.endpoint;
-      const record = log?.({
-        version: digest({ model, system, schema, limits } as never),
-        model,
-        maxCostMicros: limits.maxCostMicros,
-      });
-      const { text, ...receipt } = await send(connection, {
-        system,
-        input,
-        schema,
-        strict: false,
-        signal,
-        ...limits,
-      });
-      record?.(receipt);
-      try {
-        return JSON.parse(text);
-      } catch {
-        // buildGraph reports the problem and may ask for a correction.
-        return text;
-      }
-    },
   };
 }

@@ -2,7 +2,7 @@ import { withWorkflow } from "workflow/next";
 
 const config = {
   devIndicators: false,
-  serverExternalPackages: ["quickjs-emscripten", "pg"],
+  serverExternalPackages: ["quickjs-emscripten", "pg", "eve"],
   experimental: { cpus: 1 },
   outputFileTracingRoot: process.cwd(),
 };

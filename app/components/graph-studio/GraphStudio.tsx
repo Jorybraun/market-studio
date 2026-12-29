@@ -745,7 +745,7 @@ export function GraphStudio() {
     if (!proposal || proposal.graph !== graph) return;
     if (proposal.baseDigest !== digest(definition)) {
       setProposal(null);
-      setReply("The graph changed since Eve answered. Ask again.");
+      setReply("This graph changed. Request another preview.");
       return;
     }
     try {
@@ -1085,6 +1085,7 @@ export function GraphStudio() {
               key={"eve-" + graph}
               empty={empty}
               testData={workspace.testData}
+              simulated={workspace.simulatedPlanner}
               proposal={previewing}
               reply={reply}
               disabled={locked}

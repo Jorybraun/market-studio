@@ -55,12 +55,10 @@ export const sampleQuestions = {
     "Find UK field service companies and check how signed job sheets reach billing.",
 };
 
-export function exampleBrief(goal: string): BriefFields | undefined {
-  const match = (
-    Object.keys(sampleQuestions) as (keyof typeof sampleQuestions)[]
-  ).find((key) => sampleQuestions[key] === goal.trim());
-  if (!match) return;
-  const s = examples[match];
+export type Example = keyof typeof sampleQuestions;
+
+export function exampleBrief(example: Example): BriefFields {
+  const s = examples[example];
   return {
     name: s.name,
     industries: s.industry.split(", "),
@@ -76,25 +74,21 @@ export function exampleBrief(goal: string): BriefFields | undefined {
 
 export function ResearchBrief({
   goal,
+  sample,
   fixture,
   busy,
   submit,
   close,
 }: {
   goal: string;
+  sample?: Example;
   fixture: boolean;
   busy: boolean;
   submit: (question: string, brief: BriefFields) => Promise<void>;
   close: () => void;
 }) {
   const [example, setExample] = useState<keyof typeof examples>(
-    goal.trim() === sampleQuestions.food
-      ? "food"
-      : goal.trim() === sampleQuestions.service
-        ? "service"
-        : goal.trim()
-          ? "custom"
-          : "food",
+    sample ?? (goal.trim() ? "custom" : "food"),
   );
   const selected = examples[example];
   return (

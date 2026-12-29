@@ -129,7 +129,7 @@ for (const pilot of [
   },
 ])
   test(
-    "Eve builds, checks and reopens a reviewed " + pilot.name + " plan",
+    "A sample builds, checks and reopens a reviewed " + pilot.name + " plan",
     async ({ page, baseURL }) => {
       await open(page, "market-plan");
       await page.getByRole("button", { name: "New graph" }).click();
@@ -144,7 +144,9 @@ for (const pilot of [
               : "Ice cream orders",
         })
         .click();
-      await page.getByRole("button", { name: "Ask Eve", exact: true }).click();
+      await page
+        .getByRole("button", { name: "Preview sample", exact: true })
+        .click();
       await expect(
         page.getByText(/Apply creates three reusable graphs/),
       ).toBeVisible();
@@ -1159,4 +1161,56 @@ test("a tool-only agent starts with no required company input", async ({
   await expect(
     page.getByRole("region", { name: "Technical contract" }),
   ).toContainText("companies-house.read");
+});
+
+test("scripted Eve edits a draft from conversation and MCP without treating a typed example as a sample", async ({
+  page,
+  baseURL,
+}) => {
+  await open(page, "market-plan");
+  await page.getByRole("button", { name: "New graph" }).click();
+  const eve = page.getByRole("region", { name: "Eve", exact: true });
+  const ask = eve.getByRole("textbox");
+  await expect(
+    eve.getByRole("heading", { name: "What should Eve build?" }),
+  ).toBeVisible();
+  await expect(eve).toContainText("scripted model");
+  await expect(page.getByLabel("Graph", { exact: true })).not.toHaveValue(
+    "market-plan",
+  );
+  const id = await page.getByLabel("Graph", { exact: true }).inputValue();
+  const call = await agent(baseURL);
+  const before = JSON.parse(await call("get_graph", { graph: id }));
+  expect(before.definition.nodes).toEqual([]);
+  const question =
+    "Find UK ice cream makers and check how wholesale order changes reach the packing team.";
+  await ask.fill(question);
+  await ask.press("Enter");
+  await expect(eve).toContainText("Eve · Simulated model · Preview");
+  await expect(eve).toContainText("Simulated market question");
+  expect(JSON.parse(await call("get_graph", { graph: id }))).toEqual(before);
+  await eve.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(eve).toContainText("scripted model");
+  await ask.fill("How are adjustments checked at the dispatch site?");
+  await ask.press("Enter");
+  await expect(eve).toContainText("Changes Example market");
+  await eve.getByRole("button", { name: "Apply", exact: true }).click();
+  await page.getByRole("button", { name: "Save r2", exact: true }).click();
+  await expect(page.getByLabel("Save state")).toContainText("Saved r2");
+  const saved = JSON.parse(await call("get_graph", { graph: id }));
+  expect(saved.definition.nodes[0].config.question).toBe(
+    "How are adjustments checked at the dispatch site?",
+  );
+  const update = JSON.parse(
+    await call("ask_eve", {
+      definition: saved.definition,
+      selected: "market",
+      goal: "Who checks returned jobs?",
+    }),
+  );
+  expect(update.source).toBe("simulation");
+  expect(update.preview.nodes[0].config.question).toBe(
+    "Who checks returned jobs?",
+  );
+  expect(JSON.parse(await call("get_graph", { graph: id }))).toEqual(saved);
 });

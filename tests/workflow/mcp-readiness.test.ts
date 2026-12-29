@@ -218,3 +218,30 @@ test("preflight uses fixture dependencies and grants without reading a provider"
   expect(search).not.toHaveBeenCalled();
   expect(read).not.toHaveBeenCalled();
 });
+
+test("MCP planning refuses an ungranted model before invoking Eve", async () => {
+  const { client, storage } = await setup();
+  const response = await client.callTool({
+    name: "ask_eve",
+    arguments: {
+      goal: "Research this market",
+      definition: {
+        schemaVersion: 1,
+        id: "fresh",
+        name: "Draft",
+        nodes: [],
+        edges: [],
+        inputs: {},
+        outputs: {},
+      },
+    },
+  });
+  expect(response.isError).toBe(true);
+  expect(response.content).toEqual([
+    expect.objectContaining({
+      text: expect.stringContaining("model.call grant"),
+    }),
+  ]);
+  expect(await storage.runs()).toEqual([]);
+  expect(await storage.graphs()).toEqual([]);
+});

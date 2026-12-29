@@ -1,4 +1,5 @@
-import { expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { mockModel } from "eve/evals";
 import { z } from "zod";
 import {
   buildGraph,
@@ -6,7 +7,7 @@ import {
   type GraphBuilderModel,
 } from "../../lib/agents/graph-builder";
 import { applyPatch } from "../../lib/agents/graph-builder/patch";
-import { createOperationCatalog } from "../../lib/workflow-operations";
+
 import { checkGraph } from "../../lib/workflow";
 import {
   operationKey,
@@ -72,54 +73,114 @@ const request = (more: Partial<BuildRequest> = {}): BuildRequest => ({
   signal: new AbortController().signal,
   ...more,
 });
-const replies = (...values: unknown[]) => {
-  const complete = vi.fn<GraphBuilderModel["complete"]>();
-  for (const value of values) complete.mockResolvedValueOnce(value);
-  return { complete };
-};
+// Synthetic model only. Real Eve selects and dispatches the registered Studio
+// tools, hands the outputs back to the model and decides when to end the turn.
+const network = vi.fn(async () => {
+  throw Error("External request in fixture");
+});
+beforeEach(() => vi.stubGlobal("fetch", network));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  expect(network).not.toHaveBeenCalled();
+});
+const call = (name: string, input: Record<string, unknown>) => ({
+  toolCalls: [{ name, input }],
+});
+function scripted(...values: Record<string, unknown>[]) {
+  const seen: { goal: string; tools: string[]; results: unknown[] }[] = [];
+  const model: GraphBuilderModel = () =>
+    mockModel(({ tools, lastUserMessage, toolResults }) => {
+      seen.push({
+        goal: lastUserMessage ?? "",
+        tools: tools.map((t) => t.name),
+        results: toolResults.map((t) => t.output),
+      });
+      const checked = z
+        .object({ valid: z.literal(true), draft: z.string() })
+        .safeParse(toolResults.at(-1)?.output);
+      if (checked.success)
+        return call("propose_workflow", { draft: checked.data.draft });
+      const next = values.shift();
+      return next ? call("validate_workflow", next) : "No proposal";
+    });
+  return { model, seen };
+}
 
-test("Eve compiles a natural-language market request with a repaired opposing query", async () => {
-  const catalog = createOperationCatalog({});
-  const goal =
-    "Find active dental practices in York where appointments might be booked by phone. Check for self-service portals.";
-  const research = {
-    name: "Appointment booking",
-    industries: ["86230"],
-    region: "York",
-    question: "How are appointments booked?",
-    clues: ["booking by phone"],
-    against: ["patient portal"],
-    supportingQuery: "York dentists telephone booking",
-    contraryQuery: "York dental self service booking",
+test("official Eve inspects a saved workflow and composes a validated, nested market graph", async () => {
+  const seen: string[][] = [];
+  const child = {
+    ...empty,
+    id: "discover",
+    name: "Choose companies",
+    nodes: [market],
+    edges: [wire],
   };
-  const model = replies(
-    { research: { ...research, contraryQuery: research.supportingQuery } },
-    { research },
-  );
-  const current = { definition: { ...empty, outputs: {} }, revision: 1 };
+  const root = {
+    ...proposal,
+    subgraphs: [child],
+    changes: [
+      {
+        type: "addNode",
+        node: {
+          id: "source",
+          kind: "subgraph",
+          title: "Research companies",
+          body: { graph: "discover", revision: 1 },
+        },
+      },
+      {
+        type: "connect",
+        edge: { ...wire, from: { ...wire.from, node: "source" } },
+      },
+    ],
+  };
+  const input = request();
+  const model: GraphBuilderModel = () =>
+    mockModel(({ tools, toolResults }) => {
+      seen.push(tools.map((t) => t.name).sort());
+      switch (toolResults.length) {
+        case 0:
+          return call("inspect_workflow", {});
+        case 1:
+          return call("list_capabilities", {});
+        case 2:
+          return call("inspect_operations", {
+            steps: [{ operation: "define-market", revision: 1 }],
+          });
+        case 3:
+          return call("validate_workflow", root);
+        case 4:
+          return call("propose_workflow", {
+            draft: z.object({ draft: z.string() }).parse(toolResults[3].output)
+              .draft,
+          });
+        default:
+          return "Did not end";
+      }
+    });
   const result = await buildGraph(
-    request({
-      current,
-      goal,
-      catalog,
-      validate: (graph, library) => checkGraph(graph, library, catalog),
-    }),
+    {
+      ...input,
+      validate: (g, library) => checkGraph(g, library, input.catalog),
+    },
     model,
   );
-  expect(model.complete.mock.calls[0][0].input).toContain(goal);
-  expect(model.complete.mock.calls[1][0].input).toContain("distinct search");
-  expect(result.status).toBe("proposed");
-  if (result.status !== "proposed") throw Error(result.problems.join(" "));
-  expect(result.proposal.subgraphs.map((s) => s.id)).toEqual([
-    "plan-sources",
-    "plan-companies",
-    "plan-read",
-  ]);
-  expect(result.preview.nodes[0]).toMatchObject({
-    config: { region: "York", industries: ["86230"] },
+  expect(result).toMatchObject({
+    status: "proposed",
+    proposal: { subgraphs: [child] },
+    preview: {
+      nodes: [{ kind: "subgraph", body: { graph: "discover", revision: 1 } }],
+    },
   });
-  expect(result.preview.id).toBe(current.definition.id);
-  expect(current.definition.nodes).toHaveLength(0);
+  expect(seen).toHaveLength(5);
+  expect(seen[0]).toEqual([
+    "abstain",
+    "inspect_operations",
+    "inspect_workflow",
+    "list_capabilities",
+    "propose_workflow",
+    "validate_workflow",
+  ]);
   expect(run).not.toHaveBeenCalled();
 });
 
@@ -128,14 +189,20 @@ test("Eve keeps ordinary edits available on blank graphs", async () => {
     request({
       current: { definition: { ...empty, outputs: {} }, revision: 1 },
     }),
-    replies({ edit: proposal }),
+    scripted({
+      ...proposal,
+      changes: [
+        { type: "setPorts", inputs: {}, outputs: empty.outputs },
+        ...proposal.changes,
+      ],
+    }).model,
   );
   expect(result.status).toBe("proposed");
 });
 
 test("eve_proposes_a_previewed_patch_without_running_or_changing_the_graph", async () => {
   const before = structuredClone(empty);
-  const result = await buildGraph(request(), replies(proposal));
+  const result = await buildGraph(request(), scripted(proposal).model);
   expect(result).toMatchObject({
     status: "proposed",
     baseRevision: 4,
@@ -146,20 +213,51 @@ test("eve_proposes_a_previewed_patch_without_running_or_changing_the_graph", asy
 });
 
 test("eve_repairs_a_proposal_the_compiler_rejects", async () => {
-  const model = replies(
+  const { model, seen } = scripted(
     { ...proposal, changes: proposal.changes.slice(0, 1) },
     proposal,
   );
   expect((await buildGraph(request(), model)).status).toBe("proposed");
-  expect(model.complete.mock.calls[1][0].input).toContain(
-    "Output market is not connected",
-  );
+  expect(seen[1].results).toEqual([
+    { valid: false, problems: ["Output market is not connected"] },
+  ]);
 });
 
-test("eve_stops_after_three_invalid_proposals", async () => {
-  const model = replies({}, {}, {}, proposal);
+test("Eve stops repeated invalid proposals at the framework step limit", async () => {
+  let calls = 0;
+  const model: GraphBuilderModel = () =>
+    mockModel(() => {
+      calls++;
+      return call("validate_workflow", {
+        ...proposal,
+        changes: [{ type: "grant" }],
+      });
+    });
   expect((await buildGraph(request(), model)).status).toBe("rejected");
-  expect(model.complete).toHaveBeenCalledTimes(3);
+  expect(calls).toBeLessThanOrEqual(8);
+  expect(calls).toBeGreaterThan(1);
+  expect(run).not.toHaveBeenCalled();
+});
+
+test("a tool cannot present an unchecked draft or authorize work with plain text", async () => {
+  const model: GraphBuilderModel = () =>
+    mockModel(({ toolResults }) =>
+      toolResults.length
+        ? JSON.stringify(proposal)
+        : call("propose_workflow", { draft: "invented" }),
+    );
+  expect((await buildGraph(request(), model)).status).toBe("rejected");
+  expect(run).not.toHaveBeenCalled();
+});
+
+test("Eve can abstain without pretending the operator approved a company", async () => {
+  const reason = "No dated site evidence. Check the registry identity first.";
+  const model: GraphBuilderModel = () =>
+    mockModel(() => call("abstain", { reason }));
+  expect(await buildGraph(request(), model)).toEqual({
+    status: "rejected",
+    problems: [reason],
+  });
 });
 
 test("new_subgraphs_are_checked_and_offered_at_revision_one", async () => {
@@ -167,7 +265,7 @@ test("new_subgraphs_are_checked_and_offered_at_revision_one", async () => {
   const validate = vi.fn<BuildRequest["validate"]>(() => []);
   const result = await buildGraph(
     request({ validate }),
-    replies({ ...proposal, subgraphs: [child] }),
+    scripted({ ...proposal, subgraphs: [child] }).model,
   );
   expect(result.status).toBe("proposed");
   expect(validate.mock.calls.map(([g]) => g.id)).toEqual([
@@ -181,7 +279,7 @@ test("new_subgraphs_are_checked_and_offered_at_revision_one", async () => {
 
 test("a_new_subgraph_cannot_replace_a_saved_graph", async () => {
   const bad = { ...proposal, subgraphs: [empty] };
-  const result = await buildGraph(request(), replies(bad, bad, bad));
+  const result = await buildGraph(request(), scripted(bad).model);
   expect(result).toEqual({
     status: "rejected",
     problems: expect.arrayContaining(["Graph ID already in use: plan"]),
@@ -203,17 +301,27 @@ test("removing_a_step_removes_its_connections", () => {
 
 test("eve knows which step the operator selected", async () => {
   const current = applyPatch(empty, [{ type: "addNode", node: market }]);
-  const model = replies(proposal);
-  await buildGraph(
+  const { model, seen } = scripted({
+    ...proposal,
+    changes: [
+      { type: "replaceNode", node: { ...market, title: "Revised" } },
+      { type: "connect", edge: wire },
+    ],
+  });
+  const result = await buildGraph(
     request({
       current: { revision: 4, definition: current },
       selected: "market",
     }),
     model,
   );
-  const sent = JSON.parse(model.complete.mock.calls[0][0].input);
-  expect(sent.selected).toEqual(market);
-  expect(model.complete.mock.calls[0][0].system).toContain(
-    'Words like "this" or "it" mean that step',
-  );
+  expect(JSON.parse(seen[0].goal)).toMatchObject({
+    selected: "market",
+    goal: "Find dental clinics",
+  });
+  expect(result).toMatchObject({
+    status: "proposed",
+    preview: { nodes: [{ title: "Revised" }] },
+  });
+  expect(current.nodes[0].title).toBe("Dental clinics");
 });

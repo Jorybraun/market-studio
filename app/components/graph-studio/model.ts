@@ -108,6 +108,7 @@ export type Workspace = {
   grants: { id: string; title: string; ready: boolean }[];
   runs: RunSnapshot[];
   testData: boolean;
+  simulatedPlanner?: boolean;
 };
 
 // Same shape as graphProposal in lib/agents/graph-builder.
@@ -122,6 +123,7 @@ export type GraphChange =
   | { type: "removeNode" | "disconnect"; id: string }
   | { type: "connect"; edge: GraphEdge };
 export type Proposal = {
+  source: "sample" | "eve" | "simulation";
   graph: string;
   baseDigest: string;
   proposal: {

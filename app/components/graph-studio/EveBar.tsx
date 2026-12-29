@@ -7,6 +7,7 @@ import {
   exampleBrief,
   sampleQuestions,
   type BriefFields,
+  type Example,
 } from "./ResearchBrief";
 
 function describe({ proposal, preview }: Proposal) {
@@ -40,6 +41,7 @@ export function EveBar({
   disabled,
   empty,
   testData,
+  simulated,
   about,
   ask,
   apply,
@@ -51,11 +53,17 @@ export function EveBar({
   about?: string;
   empty: boolean;
   testData: boolean;
+  simulated?: boolean;
   ask: (goal: string, brief?: BriefFields) => Promise<void>;
   apply: () => Promise<void>;
   dismiss: () => void;
 }) {
   const [goal, setGoal] = useState("");
+  const [sample, setSample] = useState<Example>();
+  const changeGoal = (text: string, example?: Example) => {
+    setGoal(text);
+    setSample(example);
+  };
   const [busy, setBusy] = useState(false);
   const [planning, setPlanning] = useState(false);
   return (
@@ -68,6 +76,7 @@ export function EveBar({
         <section hidden={!!proposal}>
           <ResearchBrief
             goal={goal}
+            sample={sample}
             fixture={testData}
             busy={busy}
             close={() => setPlanning(false)}
@@ -91,7 +100,14 @@ export function EveBar({
             role="region"
             aria-label="Proposed changes"
           >
-            <small>Eve · Preview</small>
+            <small>
+              {proposal.source === "sample"
+                ? "Research sample"
+                : proposal.source === "simulation"
+                  ? "Eve · Simulated model"
+                  : "Eve"}{" "}
+              · Preview
+            </small>
             <h2>{proposal.proposal.summary}</h2>
             <details
               className="gs-changes"
@@ -123,7 +139,7 @@ export function EveBar({
                 setBusy(true);
                 try {
                   await apply();
-                  setGoal("");
+                  changeGoal("");
                 } finally {
                   setBusy(false);
                 }
@@ -141,7 +157,9 @@ export function EveBar({
           {empty && <h2>What should Eve build?</h2>}
           {reply && <p role="status">{reply}</p>}
           {busy ? (
-            <p role="status">Eve is working…</p>
+            <p role="status">
+              {sample ? "Preparing sample…" : "Eve is working…"}
+            </p>
           ) : (
             about && <p>Changing “{about}”</p>
           )}
@@ -151,7 +169,10 @@ export function EveBar({
               if (goal.trim().length < 3) return;
               setBusy(true);
               try {
-                await ask(goal, empty ? exampleBrief(goal) : undefined);
+                await ask(
+                  goal,
+                  empty && sample ? exampleBrief(sample) : undefined,
+                );
               } finally {
                 setBusy(false);
               }
@@ -164,7 +185,7 @@ export function EveBar({
                 placeholder="Which companies should I find, and what should I check?"
                 value={goal}
                 maxLength={500}
-                onChange={(e) => setGoal(e.target.value)}
+                onChange={(e) => changeGoal(e.target.value)}
                 onKeyDown={(e) => {
                   if (
                     e.key === "Enter" &&
@@ -189,13 +210,13 @@ export function EveBar({
                   }
                   value={goal}
                   maxLength={500}
-                  onChange={(e) => setGoal(e.target.value)}
+                  onChange={(e) => changeGoal(e.target.value)}
                 />
               </>
             )}
             <button
               className="gs-icon"
-              aria-label="Ask Eve"
+              aria-label={empty && sample ? "Preview sample" : "Ask Eve"}
               disabled={busy || disabled || goal.trim().length < 3}
             >
               <ArrowUp size={14} />
@@ -206,14 +227,14 @@ export function EveBar({
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => setGoal(sampleQuestions.food)}
+                onClick={() => changeGoal(sampleQuestions.food, "food")}
               >
                 Ice cream orders
               </button>
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => setGoal(sampleQuestions.service)}
+                onClick={() => changeGoal(sampleQuestions.service, "service")}
               >
                 Field service billing
               </button>
@@ -227,10 +248,18 @@ export function EveBar({
               </button>
             </section>
           )}
-          {empty && testData && (
+          {empty && sample ? (
+            <p>Sample selected · Edit the question to use Eve.</p>
+          ) : testData ? (
             <p>
-              Test data · Choose an example or set criteria. Live models are
-              off.
+              {simulated
+                ? "Test data · Eve uses a scripted model. Live models are off."
+                : "Test data · Choose an example or set criteria. Live models are off."}
+            </p>
+          ) : (
+            <p>
+              Planning costs up to $1 per request. Review changes before
+              applying.
             </p>
           )}
         </>
