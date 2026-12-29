@@ -1229,8 +1229,10 @@ test("a scripted Eve specialist handoff is editable, reviewed and replayed on a 
       region: null,
       clues: ["amended orders by hand"],
       against: ["automatically sync revised orders"],
-      supportingQuery: "order amendments phone cutoff",
-      contraryQuery: "wholesale order amendment portal",
+      supportingQuery:
+        "UK ice cream manufacturer wholesale order changes phone cutoff",
+      contraryQuery:
+        "UK ice cream wholesale amend order online portal dispatch",
       kind: "workflow_step",
     }),
   );

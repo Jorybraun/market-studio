@@ -112,13 +112,30 @@ npm run build
 STUDIO_TEST_DATA=1 STUDIO_DIRECTORY=.studio/test-data npm start
 ```
 
-Open http://127.0.0.1:4180. Companies, contacts and model answers are stand-ins. No provider is called. Use a separate directory from your real workspace.
+Open [Graph Studio](http://127.0.0.1:4180/graph-studio). Companies and contacts are fictional. Use a separate directory from your real workspace. The live model is disabled in test mode.
+
+### Find and edit an agent
+
+Select **Add step** and choose **Agent** for a typed research task, or **Eve research specialist** to choose a follow-up for a company. The **Agents** tab also lists cards nested inside saved subgraphs. Open a card to review its goal, inputs, tools, stop conditions and spending limit. Connect the unanswered or unknown branch before running. Saving a new child revision leaves the parent pinned until you select the new revision there.
+
+For an offline conversation, start the test server with both `STUDIO_TEST_DATA=1` and `STUDIO_EVE_SIMULATION=1`. Open **New graph**, type a market question in Eve and inspect the preview before selecting **Apply**. Save the draft separately. This uses the Vercel Eve framework with scripted replies. It supports a limited set of edits and can abstain.
+
+The following checks use synthetic data. Run them after building, with port 4189 available. The browser case prepares an example market through MCP and edits the company investigation in Studio. The workflow cases change the evidence while keeping the company fixed.
+
+```sh
+npx playwright test browser/graph-studio.spec.ts --workers=1 -g "scripted Eve specialist handoff"
+npx vitest run --maxWorkers=1 tests/workflow/eve-market.test.ts
+```
+
+Review the selected route, quoted passage, uncertainty and next check in **Agents**. When a new review replaces the evidence behind an earlier decision, that recommendation is withdrawn. Replaying a saved run uses its journal. A missing receipt requires investigation before the result can be reused.
 
 ## Let agents build graphs over MCP
 
 Set `STUDIO_MCP_TOKEN` to a random value of at least 32 characters before starting the app. Then connect a local agent to `http://127.0.0.1:4180/api/mcp` (Streamable HTTP) with the header `Authorization: Bearer <token>`.
 
 The agent should call `read_guide` first. It can then read the step list, check and save graphs, start and stop runs, and collect approved drafts. It cannot answer a review or approve a draft. Those stay in the app.
+
+Use `ask_eve` to propose an editable plan. Pass a goal and the definition returned by `get_graph`, optionally naming a selected node. The proposal does not save a graph, authorize tools or start a run. On a connected workspace, each planning request requires `model.call` and has its own $1 ceiling. Use `plan_research` for the explicit market example. Use `replay_run` for a completed run. Item numbers in a replay summary apply only within that response.
 
 On live data, an agent can start only runs that need no permissions. To allow more, list them in `STUDIO_MCP_GRANTS`, for example `companies-house.read,source.read`. Adding `model.call` lets each run spend up to $1.
 
