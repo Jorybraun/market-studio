@@ -1400,3 +1400,198 @@ test("box-selected cards move together before release", async ({ page }) => {
   expect(await first.boundingBox()).toEqual(left);
   expect(await second.boundingBox()).toEqual(right);
 });
+
+test("the document inspector distinguishes stored bytes from a shortened preview and uncertain provenance", async ({
+  page,
+}, info) => {
+  const blocked = await preventAcquisition(page);
+  const address = "https://archive.example.org/notices";
+  const query = "library notices";
+  const body = Buffer.from(
+    "<p>Opening hours – winter</p><!--" + "é".repeat(200001) + "-->",
+  );
+  const markdown = "# Lending dates\nExtended loans on Fridays.";
+  const link = "https://catalogue.example.org/terms";
+  const lead = {
+    url: link,
+    title: "Lending result",
+    description: "Friday loans",
+    published: null,
+    query,
+  };
+  const run = savedHistory(info, (ingest) => {
+    const config: Plan = {
+      schemaVersion: 1,
+      kind: "ingestion",
+      revision: 1,
+      name: "Archive receipts",
+      brief: {
+        question: "Which notices changed?",
+        geography: "any",
+        clues: ["reading room"],
+        against: [],
+      },
+      limits: { attempts: 1, paidCalls: 0 },
+      sources: [
+        {
+          kind: "website",
+          id: "notice",
+          seeds: [address],
+          path: "/",
+          depth: 0,
+          pages: 1,
+        },
+        {
+          kind: "search",
+          id: "catalogue",
+          queries: [query],
+          results: 2,
+          read: 2,
+          account: false,
+          exclude: [],
+        },
+      ],
+    };
+    const version = ingest.save(config, 0);
+    const run = ingest.start(
+      version,
+      ["notice", "catalogue"],
+      false,
+      crypto.randomUUID(),
+    );
+    const base = {
+      publisher: "Archive",
+      dated: null,
+      dateBasis: null,
+      companies: [],
+      fixture: true as const,
+    };
+    const save = (
+      source: string,
+      documents: (Collected & { fixture: true })[],
+    ) => {
+      const state = ingest
+        .branches(run)
+        .find((b) => b.source === source)!.state;
+      state.status = "complete";
+      state.queue = [];
+      state.done = documents.filter((d) => d.kind === "page").map((d) => d.url);
+      state.fetched = state.done.length;
+      ingest.commit(run, 1, source, {
+        state,
+        label: "Local inspection only",
+        detail: {},
+        documents,
+      });
+    };
+    save("notice", [
+      {
+        ...base,
+        kind: "page",
+        title: "Winter hours",
+        url: address,
+        text: "Opening hours – winter",
+        raw: body,
+        receipt: {
+          requested: address,
+          status: 200,
+          redirects: [],
+          contentType: "text/html",
+          bytes: body.length,
+          attempt: 1,
+        },
+      },
+    ]);
+    save("catalogue", [
+      {
+        ...base,
+        kind: "result",
+        title: lead.title,
+        url: link,
+        text: lead.description,
+        raw: Buffer.from(JSON.stringify(lead)),
+        receipt: { tool: "context.dev", query },
+      },
+      {
+        ...base,
+        kind: "page",
+        title: "Lending dates",
+        url: link,
+        text: markdown,
+        raw: Buffer.from(markdown),
+        receipt: {
+          tool: "context.dev",
+          requested: link,
+          query,
+          request: "local-inspection",
+          attempt: 1,
+        },
+      },
+      {
+        ...base,
+        kind: "page",
+        title: "Older notice",
+        url: link + "/old",
+        text: "Older terms",
+        raw: Buffer.from("Older terms"),
+        receipt: { tool: "context.dev", query },
+      },
+    ]);
+    ingest.settle(run, 1);
+    return run;
+  });
+  await page.goto("/ingest?run=" + run);
+  await button(page, "Documents · 4").click();
+  const dialog = page.getByRole("dialog");
+  const infoPanel = dialog.getByRole("region", { name: "Stored capture" });
+  const inspect = async (title: string, form: string) => {
+    await page
+      .locator(".saved-evidence")
+      .getByRole("button", { name: new RegExp(title) })
+      .click();
+    await expect(infoPanel.getByText(form, { exact: true })).toBeVisible();
+    await expect(dialog).toContainText("fixture");
+    await expect(dialog).not.toContainText("Raw SHA-256");
+  };
+  const close = async () => {
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  };
+  await inspect("Winter hours", "Response body");
+  await expect(infoPanel).toContainText(
+    body.byteLength.toLocaleString("en-US") + " bytes stored",
+  );
+  await expect(infoPanel).toContainText("shortened to 200,000");
+  await expect(infoPanel).toContainText(
+    createHash("sha256").update(body).digest("hex"),
+  );
+  await page.screenshot({
+    path: info.outputPath("stored-response.png"),
+    animations: "disabled",
+  });
+  await dialog.getByText("UTF-8 preview of stored bytes").click();
+  expect(
+    await dialog
+      .locator("details[open] pre")
+      .evaluate((node) => node.textContent?.length),
+  ).toBe(200000);
+  await close();
+  await inspect("Lending result", "Reconstructed record");
+  await expect(infoPanel).toContainText("not shortened");
+  await close();
+  await inspect("Older notice", "Unknown representation");
+  await close();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await inspect("Lending dates", "Provider projection");
+  await expect(infoPanel).toContainText("Markdown");
+  await expect(infoPanel).toContainText("not shortened");
+  expect(
+    await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth),
+  ).toBe(true);
+  await page.screenshot({
+    path: info.outputPath("stored-markdown-phone.png"),
+    animations: "disabled",
+  });
+  await close();
+  expect(blocked).toEqual([]);
+});

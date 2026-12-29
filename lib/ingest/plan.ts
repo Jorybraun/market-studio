@@ -461,6 +461,18 @@ export type DocumentDetail = DocumentRow & {
   raw: string;
   receipt: unknown;
 };
+// Inspector-only metadata. Workflow evidence retains DocumentDetail.
+export type DocumentInspection = DocumentDetail & {
+  capture: {
+    representation:
+      | "response-body"
+      | "provider-projection"
+      | "reconstructed-record"
+      | "unknown";
+    bytes: number;
+    previewShortened: boolean;
+  };
+};
 export type Company = {
   number: string;
   name: string;

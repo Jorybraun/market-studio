@@ -69,7 +69,7 @@ import {
   webUrl,
   withinPath,
   type Company,
-  type DocumentDetail,
+  type DocumentInspection,
   type DocumentRow,
   type Firm,
   type IngestEvent,
@@ -2499,6 +2499,53 @@ function SavedEvidence({
   );
 }
 
+function StoredCapture({ detail }: { detail: DocumentInspection }) {
+  const capture = detail.capture;
+  const forms = {
+    "response-body": [
+      "Response body",
+      "Website response bytes after any transport decompression.",
+    ],
+    "provider-projection": [
+      "Provider projection",
+      "Page content in the search provider’s Markdown format.",
+    ],
+    "reconstructed-record": [
+      "Reconstructed record",
+      "One result encoded separately as JSON.",
+    ],
+    unknown: [
+      "Unknown representation",
+      "The saved source and receipt do not establish how these bytes were produced.",
+    ],
+  };
+  const [label, description] = forms[capture?.representation] ?? forms.unknown;
+  return (
+    <section className="surface" aria-label="Stored capture">
+      <strong>{label}</strong>
+      <p>{description}</p>
+      <p>
+        {capture ? (
+          <>
+            {capture.bytes.toLocaleString("en-US")}{" "}
+            {capture.bytes === 1 ? "byte" : "bytes"} stored · UTF-8 preview{" "}
+            {capture.previewShortened
+              ? "shortened to 200,000 characters"
+              : "not shortened"}
+          </>
+        ) : (
+          "Stored size and preview length unknown"
+        )}
+      </p>
+      <small>
+        SHA-256 of all stored bytes
+        <br />
+        <code style={{ overflowWrap: "anywhere" }}>{detail.hash}</code>
+      </small>
+    </section>
+  );
+}
+
 function DocumentDialog({
   row,
   close,
@@ -2507,13 +2554,13 @@ function DocumentDialog({
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [detail, setDetail] = useState<DocumentDetail>();
+  const [detail, setDetail] = useState<DocumentInspection>();
   const [error, setError] = useState(false);
   useEffect(() => {
     const node = dialog.current!;
     node.showModal();
     let cancelled = false;
-    call<DocumentDetail>("document", { id: row.id })
+    call<DocumentInspection>("document", { id: row.id })
       .then((doc) => {
         if (cancelled) return;
         if (
@@ -2567,7 +2614,7 @@ function DocumentDialog({
             {detail.dateBasis && "(" + detail.dateBasis + ")"}
           </p>
           <p>Observed · {detail.observed}</p>
-          <small>Raw SHA-256 · {detail.hash}</small>
+          <StoredCapture detail={detail} />
           {detail.mentions.map((m, i) => (
             <blockquote key={i}>
               <b>
@@ -2582,7 +2629,7 @@ function DocumentDialog({
             <pre>{JSON.stringify(detail.receipt, null, 2)}</pre>
           </details>
           <details>
-            <summary>Raw preview · up to 200,000 characters</summary>
+            <summary>UTF-8 preview of stored bytes</summary>
             <pre>{detail.raw}</pre>
           </details>
           <h3>Saved text</h3>
