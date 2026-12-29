@@ -1,3 +1,4 @@
+import { plan } from "../../ingest/plan";
 import { industries } from "../../contracts";
 import { industrySelections } from "./market-catalogue";
 import { draftGraphs } from "./validation";
@@ -127,6 +128,7 @@ export function reviewMarketDraft(
 ) {
   const seen = new Set<string>();
   const operations = new Set<string>();
+  const omissions: string[] = [];
   const sectors = registryScopes(root, library);
   const roles: ReturnType<typeof assignment>[] = [];
   let each = false,
@@ -152,6 +154,36 @@ export function reviewMarketDraft(
         continue;
       }
       operations.add(n.operation);
+      if (n.operation === "documents-from-sources" && n.revision === 1) {
+        // Only report known exclusions for the plans actually wired to
+        // this reader. A supplied plan is unknown until the graph runs.
+        const parents = (id: string) =>
+          g.nodes.filter((node) => incoming.get(id)?.includes(node.id));
+        for (const collector of parents(n.id)) {
+          if (
+            collector.kind !== "operation" ||
+            collector.operation !== "collect-sources"
+          )
+            continue;
+          for (const source of parents(collector.id)) {
+            if (
+              source.kind !== "operation" ||
+              source.operation !== "define-sources"
+            )
+              continue;
+            const set = plan.shape.sources.safeParse(source.config.sources);
+            if (!set.success) continue;
+            const omitted = set.data.filter((s) => s.kind !== "website").length;
+            if (omitted)
+              omissions.push(
+                `${ref} / ${n.id} excludes ${omitted} of ${set.data.length} sources from ${source.id}. ` +
+                  (omitted === set.data.length
+                    ? "This plan has no website pages to share. Review the unavailable route."
+                    : "Only approved public HTTPS pages can reach this reader."),
+              );
+          }
+        }
+      }
       if (
         (n.operation === "define-sources" || n.operation === "plan-sources") &&
         strings(n.config.against).some((s) => s.trim())
@@ -172,7 +204,6 @@ export function reviewMarketDraft(
     "freeze-cohort",
   ].some((id) => operations.has(id));
   if (!market && !roles.length && !sectors.length && !sources.length) return;
-  const omissions: string[] = [];
   if (market) {
     if (
       Object.values(root.inputs).some(

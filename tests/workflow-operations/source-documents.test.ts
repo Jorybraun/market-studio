@@ -12,6 +12,8 @@ import {
   type Json,
 } from "../../lib/workflow";
 import { handle } from "../../lib/workflow-api";
+import { loadLibrary } from "../../lib/workflow/graph";
+import { buildManifest } from "../../lib/workflow/manifest";
 import {
   createOperationCatalog,
   portTypes,
@@ -139,7 +141,7 @@ it("honors page and text bounds without turning omitted pages into negative evid
 });
 
 it("rejects a supplied run, a subgraph relay and an adjacent collector while preserving old unsealed replay", async () => {
-  const { db, storage, workflow, finish } = local();
+  const { db, storage, workflow, finish, catalog } = local();
   const draft = pagesGraph("legacy");
   const outputLinks = [
     "collect.collected > output.saved",
@@ -173,13 +175,45 @@ it("rejects a supplied run, a subgraph relay and an adjacent collector while pre
   });
   const inputs = { saved: port("source-run") };
   const copied = { saved: earlier.outputs!.saved };
-  const injected = await finish(
+  async function rejected(
+    definition: GraphDefinition,
+    inputs: Record<string, Json> = {},
+  ) {
+    const reason = "Connect run directly";
+    const issues = await workflow.check(definition);
+    expect(issues.join()).toContain(reason);
+    // A previously queued graph can predate authoring checks. Keep the
+    // runtime denial exercised using its own immutable definition and pins.
+    const ref = await storage.saveGraph(definition, 0);
+    const start = {
+      ...ref,
+      inputs,
+      event: { type: "manual", id: definition.id },
+      grants: grant,
+    };
+    await expect(workflow.start(start)).rejects.toThrow(reason);
+    const library = await loadLibrary(definition, (ref) => storage.graph(ref));
+    const queued = await storage.createRun({
+      ...start,
+      id: "queued-" + definition.id,
+      asOf: "2026-12-29T00:00:00.000Z",
+      seed: "queued",
+      manifest: buildManifest(
+        [{ revision: ref.revision, definition }, ...library],
+        catalog,
+        {},
+      ),
+    });
+    while (await workflow.work());
+    return (await storage.run(queued.id))!;
+  }
+  const injected = await rejected(
     graph("copy", inputs, exits, [share], ["input.saved > pages.run", ...send]),
     copied,
   );
   expect(injected.error).toContain("original Collect");
   expect(await storage.effects(injected.id)).toHaveLength(0);
-  const relay = await finish(
+  const relay = await rejected(
     graph(
       "relay",
       {},
@@ -189,7 +223,7 @@ it("rejects a supplied run, a subgraph relay and an adjacent collector while pre
     ),
   );
   expect(relay.error).toContain("original Collect");
-  const sibling = await finish(
+  const sibling = await rejected(
     graph(
       "sibling",
       inputs,

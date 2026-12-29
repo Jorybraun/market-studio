@@ -107,15 +107,56 @@ function recursion(
   }
 }
 
+// A source-run value by itself conveys no access to stored pages. Match
+// the direct producer that the host will check again against the journal.
+function documentInputProblems(graph: GraphDefinition) {
+  const problems = new Map<string, string>();
+  const collectors = new Set(
+    graph.nodes.flatMap((node) =>
+      node.kind === "operation" &&
+      node.operation === "collect-sources" &&
+      node.revision === 1
+        ? [node.id]
+        : [],
+    ),
+  );
+  for (const node of graph.nodes) {
+    if (
+      node.kind !== "operation" ||
+      node.operation !== "documents-from-sources" ||
+      node.revision !== 1
+    )
+      continue;
+    const wires = graph.edges.filter(
+      ({ to }) => to.node === node.id && to.port === "run",
+    );
+    if (
+      !wires.length ||
+      wires.some(
+        ({ from }) =>
+          !collectors.has(from.node) ||
+          !["collected", "partial", "unknown"].includes(from.port),
+      )
+    )
+      problems.set(
+        node.id,
+        `Node "${node.id}": Connect run directly to collected, partial or unknown on Collect from sources (collect-sources@1) in this graph. Graph inputs and subgraph outputs cannot pass collection permissions.`,
+      );
+  }
+  return problems;
+}
+
 /** Every reason this graph cannot be saved or run. Empty means it is valid. */
 export function checkGraph(
   graph: GraphDefinition,
   library: Library,
   catalog: OperationCatalog,
 ): string[] {
+  const documentIssues = documentInputProblems(graph);
   const issues = [
     ...modelProblems(graph, catalog),
     ...agentHandoffProblems(graph),
+    ...documentIssues.values(),
   ];
   const sources = new Map<string, Record<string, Port> | null>([
     ["input", graph.inputs],
@@ -193,7 +234,11 @@ export function checkGraph(
 
   for (const [node, ports] of targets)
     for (const [name, { required }] of Object.entries(ports ?? {}))
-      if (required && !used.has(`in ${node}.${name}`))
+      if (
+        required &&
+        !used.has(`in ${node}.${name}`) &&
+        !(name === "run" && documentIssues.has(node))
+      )
         issues.push(`Node "${node}": connect required input "${name}"`);
   for (const node of graph.nodes) {
     const ports = sources.get(node.id);
@@ -239,6 +284,7 @@ export function pinnedAuthorityProblems(
   return children.flatMap(({ definition, revision }) =>
     [
       ...agentInputProblems(definition),
+      ...documentInputProblems(definition).values(),
       ...modelProblems(definition, catalog),
     ].map((issue) => definition.id + "@" + revision + ": " + issue),
   );

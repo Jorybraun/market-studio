@@ -1380,6 +1380,133 @@ test("operators compare two completed runs without editing the graph or acceptin
   ]);
 });
 
+test("an operator wires a collector to saved page limits and two focused Eve cards without dispatch", async ({
+  page,
+}) => {
+  const actions: string[] = [];
+  let edgeCount = 0;
+  page.on("request", (request) => {
+    if (
+      request.method() !== "POST" ||
+      new URL(request.url()).pathname !== "/api/workflow"
+    )
+      return;
+    const { op, definition } = request.postDataJSON();
+    if (op === "check") edgeCount = definition.edges.length;
+    else if (op !== "open") actions.push(op);
+  });
+  await page.setViewportSize({ width: 1540, height: 1140 });
+  await page.goto("/");
+  await expect(page.getByLabel("Save state")).toHaveText("Unsaved draft");
+  const details = page.getByLabel("Step details");
+  const menu = page.getByRole("region", { name: "Add a step" });
+  const add = async (title: string) => {
+    await page.getByRole("button", { name: "Add step", exact: true }).click();
+    await menu.getByLabel("Search steps").fill(title);
+    await menu.getByText(title, { exact: true }).click();
+    await expect(details.getByLabel("Title", { exact: true })).toHaveValue(
+      title,
+    );
+  };
+  const reader = "Read collected website pages";
+  await add("Collect from sources");
+  await add(reader);
+  const needs = details.getByLabel("Needs setup");
+  await expect(needs).toContainText("Connect run directly");
+  const pages = details.getByLabel("max pages", { exact: true });
+  const length = details.getByLabel("characters per page", { exact: true });
+  await pages.fill("4");
+  await length.fill("650");
+  for (const exit of ["collected", "partial", "unknown"]) {
+    await details
+      .getByLabel("Connect run", { exact: true })
+      .selectOption({ label: "Collect from sources, " + exit });
+  }
+  await expect(details).not.toContainText("Connect run directly");
+  const agents = [
+    ["Notice reader", "Quote each dated change in the collected notices."],
+    [
+      "Independent checker",
+      "Look for a dated counterexample or leave the claim unanswered.",
+    ],
+  ];
+  for (const [name, goal] of agents) {
+    await add("Agent");
+    await details.getByLabel("Title", { exact: true }).fill(name);
+    await details
+      .getByRole("textbox", { name: "goal", exact: true })
+      .fill(goal);
+    const inputs = details.getByRole("group", { name: "inputs", exact: true });
+    await inputs.getByRole("button", { name: "Add", exact: true }).click();
+    await inputs.getByLabel("name").fill("evidence");
+    await inputs.getByLabel("type").selectOption("documents");
+    for (const exit of ["complete", "partial"]) {
+      await details
+        .getByLabel("Connect evidence", { exact: true })
+        .selectOption({ label: reader + ", " + exit });
+    }
+    await expect(
+      details.getByRole("button", {
+        name: "Disconnect " + reader + " from evidence",
+      }),
+    ).toHaveCount(2);
+  }
+  const card = (name: string) =>
+    page.locator(".gs-card").getByRole("heading", { name, exact: true });
+  await expect.poll(() => edgeCount).toBe(7);
+  await expect(page.locator(".react-flow__edge")).toHaveCount(7);
+  for (const [name, goal] of agents) {
+    await card(name).click();
+    await expect(
+      details.getByRole("textbox", { name: "goal", exact: true }),
+    ).toHaveValue(goal);
+    await expect(
+      details.getByRole("button", {
+        name: "Disconnect " + reader + " from evidence",
+      }),
+    ).toHaveCount(2);
+  }
+  if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1") {
+    // Put the two agents on separate rows before the canvas fits the output.
+    const first = (await card(agents[0][0]).boundingBox())!;
+    for (const [i, [name]] of agents.entries()) {
+      const box = (await card(name).boundingBox())!;
+      await page.mouse.move(box.x + 15, box.y + 8);
+      await page.mouse.down();
+      await page.mouse.move(first.x + 15, first.y + (i ? 90 : -168), {
+        steps: 12,
+      });
+      await page.mouse.up();
+    }
+  }
+  await card(reader).click();
+  await details
+    .getByRole("button", { name: "Add unavailable as graph output" })
+    .click();
+  await expect.poll(() => edgeCount).toBe(8);
+  await expect(page.locator(".react-flow__edge")).toHaveCount(8);
+  await expect(needs).toHaveCount(0);
+  await details.getByLabel("Title", { exact: true }).scrollIntoViewIfNeeded();
+  await expect(pages).toHaveValue("4");
+  await expect(length).toHaveValue("650");
+  await expect(
+    details.getByRole("button", {
+      name: "Disconnect Collect from sources from run",
+    }),
+  ).toHaveCount(3);
+  await expect(
+    page.getByRole("button", { name: "Run", exact: true }),
+  ).toBeDisabled();
+  await expect(details).not.toContainText("Connect run directly");
+  if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1") {
+    await page.screenshot({
+      path: test.info().outputPath("saved-page-handoffs.png"),
+      animations: "disabled",
+    });
+  }
+  expect(actions).toEqual([]);
+});
+
 test("manual agent cards connect supplied records, edit a typed handoff and keep alternate routes without dispatch", async ({
   page,
   baseURL,
