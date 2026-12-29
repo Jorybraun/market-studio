@@ -9,6 +9,7 @@ import { cohortOperations } from "./cohorts";
 import { toJson, type CatalogOperation, type OperationPolicy } from "./define";
 import type { OperationDependencies } from "./dependencies";
 import { marketOperations } from "./markets";
+import { nativeStudyOperations } from "./eve-study";
 import { specialistOperation } from "./specialist";
 import { configurableAgents } from "./agent";
 import { agentOperations } from "./agents";
@@ -45,6 +46,7 @@ export function createOperationCatalog(
     ...cohortOperations,
     ...enrichmentOperations(dependencies),
     ...agentOperations(dependencies),
+    ...nativeStudyOperations(dependencies),
     ...routingOperations,
     ...statisticsOperations,
     ...eventOperations(dependencies.findData),

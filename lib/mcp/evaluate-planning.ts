@@ -15,6 +15,7 @@ import {
 import { digest } from "../workflow/json";
 import type { Effect, Outcome, WorkflowStorage } from "../workflow/storage";
 import { studyEvidence } from "../workflow/study-evidence";
+import { designAction, reviewAction } from "../workflow/study-tools";
 import { studyAction } from "../workflow-operations/investigator";
 import {
   digest as cohortDigest,
@@ -155,10 +156,37 @@ function snapshot(
 const receipt = z.object({
   id: z.string().trim().min(1),
   model: z.string().trim().min(1),
+  framework: z.string().startsWith("eve@").optional(),
 });
-const answer = z.object({
+const legacyAnswer = z.strictObject({
   text: z.string(),
   costMicros: z.int().nonnegative().nullable(),
+});
+const nativeAnswer = legacyAnswer.extend({
+  cost: z.int().nonnegative(),
+  response: z.object({
+    finishReason: z.object({ unified: z.enum(["stop", "tool-calls"]) }),
+    content: z.array(
+      z.discriminatedUnion("type", [
+        z.object({ type: z.literal("text") }),
+        z.object({
+          type: z.literal("tool-call"),
+          toolName: z.string(),
+          input: z.string(),
+        }),
+      ]),
+    ),
+  }),
+});
+const spendRefusal = z.object({
+  state: z.literal("done"),
+  grant: z.literal("model.call"),
+  costMicros: z.literal(0),
+  receipt: receipt.extend({
+    id: z.literal("spend-cap"),
+    framework: z.string().startsWith("eve@"),
+  }),
+  value: z.strictObject({ response: z.null(), cost: z.literal(0) }),
 });
 
 // Match the actual operation paths so a receipt from another round or an
@@ -171,7 +199,11 @@ function verifyStudyCalls(
 ) {
   if (study.stop === "empty cohort" && effects.length)
     throw Error("Unexpected model calls for empty cohort");
-  function replies<S extends z.ZodType>(node: Outcome | undefined, schema: S) {
+  function replies<S extends z.ZodType>(
+    node: Outcome | undefined,
+    schema: S,
+    normalize: typeof reviewAction | typeof designAction,
+  ) {
     if (!node) throw Error("Missing recorded study outcome");
     // Timestamps may tie in storage. The step keys are local to each path.
     const calls = effects
@@ -180,7 +212,12 @@ function verifyStudyCalls(
     if (!calls.length) throw Error("Missing completed study model receipt");
     return calls.map((effect, i) => {
       const proof = receipt.safeParse(effect.receipt).data;
-      const value = answer.safeParse(effect.value).data;
+      const native = proof?.framework
+        ? nativeAnswer.safeParse(effect.value).data
+        : undefined;
+      const value = proof?.framework
+        ? native
+        : legacyAnswer.safeParse(effect.value).data;
       if (
         effect.grant !== "model.call" ||
         effect.key !== "study:" + (i + 1) ||
@@ -193,9 +230,21 @@ function verifyStudyCalls(
       if (mode === "live" && /^(fixture-|test-|local$)/.test(proof.id))
         throw Error("Study model receipt disagrees with run provenance");
       try {
+        const reply = schema.parse(JSON.parse(value.text));
+        // Native replay consumes the tool call. Its normalized copy cannot
+        // independently attest a proposal or verdict.
+        if (native) {
+          const calls = native.response.content.filter(
+            (item) => item.type === "tool-call",
+          );
+          if (calls.length !== 1) throw Error("Expected one study action");
+          const { toolName, input } = calls[0];
+          if (!isDeepStrictEqual(reply, normalize(toolName, JSON.parse(input))))
+            throw Error("Inconsistent study action");
+        }
         return {
           model: proof.model,
-          reply: schema.parse(JSON.parse(value.text)),
+          reply,
         };
       } catch {
         throw Error("Invalid recorded study model reply");
@@ -214,7 +263,7 @@ function verifyStudyCalls(
         isDeepStrictEqual(studyPitch.safeParse(o.value).data?.study, state(i)),
     );
     const pitch = studyPitch.safeParse(designer?.value).data;
-    const design = replies(designer, studyAction);
+    const design = replies(designer, studyAction, designAction);
     const last = design.at(-1)!.reply;
     const inspections = design
       .slice(0, -1)
@@ -234,7 +283,7 @@ function verifyStudyCalls(
         o.port === (i + 1 === study.rounds ? "complete" : "next") &&
         isDeepStrictEqual(o.value, state(i + 1)),
     );
-    const checks = replies(critic, critique);
+    const checks = replies(critic, critique, reviewAction);
     if (
       checks.length !== 1 ||
       checks[0].model === pitch.author ||
@@ -246,7 +295,10 @@ function verifyStudyCalls(
     const terminal = outcomes.find(
       (o) => o.port === "complete" && isDeepStrictEqual(o.value, study),
     );
-    if (replies(terminal, studyAction).at(-1)!.reply.action !== "stop")
+    if (
+      replies(terminal, studyAction, designAction).at(-1)!.reply.action !==
+      "stop"
+    )
       throw Error("Missing recorded designer abstention");
   }
 }
@@ -267,6 +319,8 @@ async function score(storage: Storage, expected: z.infer<typeof label>) {
     e.key.startsWith("study:"),
   );
   verifyStudyCalls(result.data, outcomes, effects, mode);
+  // Keep a denied reservation in the journal for replay. No request was sent.
+  const dispatched = effects.filter((e) => !spendRefusal.safeParse(e).success);
   const observed = {
     first: history[0]?.proposal.kind ?? null,
     priority:
@@ -295,12 +349,12 @@ async function score(storage: Storage, expected: z.infer<typeof label>) {
       observed,
       checks,
       pass: Object.values(checks).every(Boolean),
-      calls: effects.length,
-      reportedCostMicros: effects.reduce(
+      calls: dispatched.length,
+      reportedCostMicros: dispatched.reduce(
         (sum, e) => sum + (e.costMicros ?? 0),
         0,
       ),
-      unknownCostCalls: effects.filter((e) => e.costMicros === null).length,
+      unknownCostCalls: dispatched.filter((e) => e.costMicros === null).length,
     },
   };
 }
