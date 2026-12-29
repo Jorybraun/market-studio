@@ -40,6 +40,74 @@ async function agent(baseURL: string | undefined) {
   };
 }
 
+test("Studio opens a general unsaved workflow before samples and saves it only on request", async ({
+  page,
+  baseURL,
+}) => {
+  const call = await agent(baseURL);
+  const writes: string[] = [];
+  page.on("request", (req) => {
+    if (
+      new URL(req.url()).pathname === "/api/workflow" &&
+      req.method() === "POST"
+    ) {
+      const op = req.postDataJSON().op;
+      if (["save", "saveData", "start", "propose"].includes(op))
+        writes.push(op);
+    }
+  });
+  await page.goto("/");
+  const selector = page.getByLabel("Graph", { exact: true });
+  const eve = page.getByRole("region", { name: "Eve", exact: true });
+  await expect(selector.locator("option:checked")).toHaveText(
+    "Untitled workflow",
+  );
+  const id = await selector.inputValue();
+  await expect(page.getByLabel("Save state")).toHaveText("Unsaved draft");
+  await expect(
+    page.getByRole("button", { name: "Run", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    eve.getByRole("button", { name: "Workflow", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(eve.getByRole("textbox")).toHaveAttribute(
+    "placeholder",
+    /workflow/,
+  );
+  await expect(eve.getByText("Ice cream orders")).toHaveCount(0);
+  const samples = eve.getByRole("button", { name: "Samples", exact: true });
+  for (const [width, height] of [
+    [390, 844],
+    [1280, 800],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(samples).toBeInViewport({ ratio: 1 });
+    await expect(eve.getByRole("button", { name: "Ask Eve" })).toBeInViewport({
+      ratio: 1,
+    });
+    if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1")
+      await page.screenshot({
+        path: test.info().outputPath("blank-workflow-" + width + ".png"),
+        animations: "disabled",
+      });
+  }
+  await samples.click();
+  await eve.getByRole("button", { name: "Ice cream orders" }).click();
+  await eve.getByRole("button", { name: "Workflow", exact: true }).click();
+  await expect(eve.getByRole("textbox")).toHaveValue("");
+  expect(writes).toEqual([]);
+  expect(JSON.parse(await call("list_graphs"))).not.toContainEqual(
+    expect.objectContaining({ graph: id }),
+  );
+  await page.getByRole("button", { name: "Graph settings" }).click();
+  await page.getByLabel("Graph name").fill("Routing sketch");
+  await page.getByRole("button", { name: "Save r1", exact: true }).click();
+  await expect(page.getByLabel("Save state")).toHaveText("Saved r1");
+  expect(writes).toEqual(["save"]);
+  await open(page, id);
+  await expect(selector.locator("option:checked")).toHaveText("Routing sketch");
+});
+
 test("Eve keeps the graph and review actions visible on small and large screens", async ({
   page,
 }) => {
@@ -53,6 +121,7 @@ test("Eve keeps the graph and review actions visible on small and large screens"
     page.getByRole("region", { name: "Research brief" }),
   ).toHaveCount(0);
   await expect(page.getByLabel("Needs setup")).toHaveCount(0);
+  await eve.getByRole("button", { name: "Samples", exact: true }).click();
   await eve.getByRole("button", { name: "Ice cream orders" }).click();
   await eve.getByRole("textbox").press("Enter");
   const apply = eve.getByRole("button", { name: "Apply", exact: true });
@@ -136,6 +205,7 @@ for (const pilot of [
       await expect(page.getByRole("button", { name: "Add step" })).toHaveCount(
         1,
       );
+      await page.getByRole("button", { name: "Samples", exact: true }).click();
       await page
         .getByRole("button", {
           name:
@@ -325,6 +395,7 @@ test("an enrichment goal exposes editable specialists and links the reviewed com
 }) => {
   await open(page, "market-plan");
   await page.getByRole("button", { name: "New graph" }).click();
+  await page.getByRole("button", { name: "Samples", exact: true }).click();
   await page.getByRole("button", { name: "Search criteria" }).click();
   const brief = page.getByRole("region", { name: "Research brief" });
   await brief
@@ -380,6 +451,7 @@ test("a region with no fixture matches shows source coverage, not a confirmed em
 }) => {
   await open(page, "market-plan");
   await page.getByRole("button", { name: "New graph" }).click();
+  await page.getByRole("button", { name: "Samples", exact: true }).click();
   await page.getByRole("button", { name: "Search criteria" }).click();
   await page.getByLabel("Region", { exact: true }).fill("Bristol");
   await page.getByRole("button", { name: "Preview plan" }).click();
@@ -1712,6 +1784,113 @@ test("two approvals with changed coverage queue one reviewable Eve follow-up and
   await page.reload();
   await expect(sourcesAfterDecision).toContainText("Dismissed before planning");
   await expect(sourcesAfterDecision.getByRole("link")).toHaveCount(2);
+});
+
+test("a card can search supplied records without public access and keeps that choice when reopened", async ({
+  page,
+  baseURL,
+}) => {
+  const call = await agent(baseURL);
+  const { type } = await call("save_data", {
+    baseRevision: 0,
+    definition: {
+      id: "terms-" + crypto.randomUUID(),
+      name: "Studio policy terms",
+      fields: [{ name: "term", kind: "text" }],
+    },
+  }).then(JSON.parse);
+  await page.goto("/");
+  const selector = page.getByLabel("Graph", { exact: true });
+  await expect(selector.locator("option:checked")).toHaveText(
+    "Untitled workflow",
+  );
+  const id = await selector.inputValue();
+  await page.getByRole("button", { name: "Graph settings" }).click();
+  const details = page.getByLabel("Step details");
+  await details.getByLabel("Graph name").fill("Policy check");
+  await details.getByRole("button", { name: "Add input", exact: true }).click();
+  await details
+    .getByRole("group", { name: "Inputs", exact: true })
+    .getByLabel("Type")
+    .selectOption("Item<" + type + ">[]");
+  await page.getByRole("button", { name: "Add step" }).click();
+  await page
+    .getByRole("region", { name: "Add a step" })
+    .getByRole("button", { name: /^Agent Give/ })
+    .click();
+  const tools = details.getByRole("group", { name: "Tools and sources" });
+  const reader = tools.getByLabel("read-page");
+  await reader.check();
+  await tools
+    .getByRole("textbox", { name: "Exact page 1", exact: true })
+    .fill("https://desk.example/rules");
+  await expect(page.locator('.gs-card[data-agent="true"]')).toContainText(
+    "desk.example/rules",
+  );
+  await tools.getByRole("button", { name: "Remove exact page 1" }).click();
+  await expect(reader).not.toBeChecked();
+  await expect(
+    tools.getByRole("button", { name: "Add lookup" }),
+  ).toBeDisabled();
+  const inputs = details.getByRole("group", { name: "inputs", exact: true });
+  await inputs.getByRole("button", { name: "Add", exact: true }).click();
+  await inputs.getByLabel("name").fill("terms");
+  await inputs.getByLabel("type").selectOption("Item<" + type + ">[]");
+  const outputs = details.getByRole("group", { name: "outputs", exact: true });
+  await outputs.getByRole("button", { name: "Add", exact: true }).click();
+  await outputs.getByLabel("name").fill("finding");
+  await outputs.getByLabel("type").selectOption(type);
+  await details
+    .getByLabel("Connect terms")
+    .selectOption({ label: "Graph inputs, value" });
+  for (const port of ["finding", "unanswered"])
+    await details
+      .getByRole("button", { name: "Add " + port + " as graph output" })
+      .click();
+  await tools.getByRole("button", { name: "Add lookup" }).click();
+  await tools.getByLabel("Tool name").fill("find_terms");
+  await tools.getByLabel("Tool description").fill("Find a matching cited term");
+  await expect(tools.getByLabel("Lookup input")).toHaveValue("terms");
+  await expect(page.locator('.gs-card[data-agent="true"]')).toContainText(
+    "find_terms",
+  );
+  await expect(
+    details.getByRole("region", { name: "Technical contract" }),
+  ).not.toContainText("source.read");
+  await page.getByRole("button", { name: "Save r1", exact: true }).click();
+  await expect(page.getByLabel("Save state")).toHaveText("Saved r1");
+  const saved = JSON.parse(await call("get_graph", { graph: id })).definition;
+  expect(saved.nodes[0]).toMatchObject({
+    revision: 4,
+    config: { tools: [], lookups: [{ input: "terms", name: "find_terms" }] },
+  });
+  expect(saved.nodes[0].config.allowedPages).toBeUndefined();
+  const positions = await page
+    .locator(".gs-card")
+    .evaluateAll((cards) =>
+      Object.fromEntries(
+        cards.map((c) => [
+          c.querySelector("h3")?.textContent,
+          c.getBoundingClientRect().left,
+        ]),
+      ),
+    );
+  expect(positions["Graph inputs"]).toBeLessThan(positions.Agent);
+  expect(positions.Agent).toBeLessThan(positions["Graph outputs"]);
+  await open(page, id);
+  await page.locator('.gs-card[data-agent="true"] h3').click();
+  await expect(tools.getByLabel("Tool name")).toHaveValue("find_terms");
+  await tools.getByLabel("Tool description").scrollIntoViewIfNeeded();
+  await expect(reader).not.toBeChecked();
+  if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1")
+    await page.screenshot({
+      path: test.info().outputPath("supplied-lookup.png"),
+      animations: "disabled",
+    });
+  await page.getByRole("tab", { name: "Agents" }).click();
+  await expect(page.getByRole("region", { name: "Agent cards" })).toContainText(
+    "find_terms",
+  );
 });
 
 test("a blank canvas becomes an editable connected agent graph with typed handoffs, a saved run and offline replay", async ({

@@ -4,6 +4,11 @@ import { runJournaledEve } from "../agents/workflow-models/journal";
 import type { Json, OperationContext } from "../workflow/contract";
 import type { AgentModel } from "./agent";
 import { documentView } from "./eve-input";
+import {
+  type bindInputs,
+  lookupArgs,
+  lookupInstructions,
+} from "./input-lookup";
 import { conform } from "./function";
 import { citations, uncited, type Grounding } from "./grounding";
 import { readWith, type Tool } from "./tools";
@@ -17,6 +22,7 @@ type Card = {
   model: AgentModel;
   allowed: Tool[];
   known: Grounding;
+  lookups?: ReturnType<typeof bindInputs>;
   input: unknown;
   find?: FindData;
   config: {
@@ -33,6 +39,7 @@ export async function runEveCard({
   model,
   allowed,
   known,
+  lookups,
   input,
   find,
   config,
@@ -88,16 +95,38 @@ export async function runEveCard({
       }),
     ]),
   );
+  const local = Object.fromEntries(
+    (lookups?.entries ?? []).map((entry) => [
+      entry.name,
+      defineTool({
+        description: entry.description,
+        inputSchema: lookupArgs,
+        execute(args) {
+          context.signal.throwIfAborted();
+          if (selected || reads >= maxSteps)
+            return { problem: "Read limit reached" };
+          reads++;
+          const result = entry.search(args);
+          known.add(result.matches);
+          return result;
+        },
+      }),
+    ]),
+  );
   const result = await runJournaledEve({
     context,
     adapter: model,
-    instructions: cardInstructions,
+    instructions: lookups
+      ? cardInstructions + "\n" + lookupInstructions
+      : cardInstructions,
+    viewDigest: lookups?.digest,
     input,
     spendingLimitCents,
     maxSteps,
     toolSignal: controller.signal,
     tools: {
       ...readers,
+      ...local,
       answer: defineTool({
         description:
           "Submit one declared, typed output with exact citations. Fix validation errors before finishing.",

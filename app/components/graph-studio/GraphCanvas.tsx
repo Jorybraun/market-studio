@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { nestedAgents } from "./nested-agents";
+import { toolNames } from "./AgentTools";
 import { stepLayout } from "./step-layout";
 import type {
   GraphDefinition,
@@ -39,6 +40,7 @@ import {
   operationOf,
   nativeCard,
   teamCanvas,
+  showGraphInputs,
   typeLabel,
   portsOf,
   titleOf,
@@ -62,7 +64,12 @@ type CardData = {
   boundary: boolean;
   overview?: boolean;
   agents?: ReturnType<typeof nestedAgents>;
-  assignment?: { tools: string[]; steps: number; cap: number };
+  assignment?: {
+    tools: string[];
+    steps: number;
+    cap: number;
+    sources: string[];
+  };
   types?: Record<string, string>;
   team?: boolean;
 };
@@ -223,6 +230,17 @@ function CardView({ data, selected }: NodeProps<Card>) {
               ? data.assignment.tools.join(" · ")
               : "Inputs only"}
           </span>
+          {data.assignment.sources.length > 0 && (
+            <span
+              className="gs-card-scope"
+              title={data.assignment.sources.join("\n")}
+            >
+              {data.assignment.sources[0]}
+              {data.assignment.sources.length > 1
+                ? " +" + (data.assignment.sources.length - 1)
+                : ""}
+            </span>
+          )}
           <span>
             {data.assignment.steps} steps · $
             {(data.assignment.cap / 100).toFixed(2)}
@@ -356,7 +374,15 @@ function describe(node: GraphNode, context: Context) {
         icon: "agent" as const,
         line: String(c.goal ?? node.brief),
         assignment: {
-          tools: Array.isArray(c.tools) ? c.tools.map(String) : [],
+          tools: toolNames(c),
+          sources:
+            Array.isArray(c.tools) && c.tools.includes("read-page")
+              ? Array.isArray(c.allowedPages) && c.allowedPages.length
+                ? c.allowedPages.map(String)
+                : Array.isArray(c.sites) && c.sites.length
+                  ? c.sites.map(String)
+                  : ["Any public site"]
+              : [],
           steps: Number(c.maxSteps ?? (specialist ? 5 : 6)),
           cap: Number(c.spendingLimitCents ?? (specialist ? 20 : 10)),
         },
@@ -464,7 +490,7 @@ export function GraphCanvas(props: Props) {
   const nodes = useMemo<Card[]>(() => {
     const team = teamCanvas(definition);
     const ids = [
-      ...(team ? [] : ["input"]),
+      ...(showGraphInputs(definition) ? ["input"] : []),
       ...definition.nodes.map((n) => n.id),
     ];
     if (Object.keys(definition.outputs).length) ids.push("output");

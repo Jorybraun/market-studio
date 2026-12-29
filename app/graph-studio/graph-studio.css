@@ -329,6 +329,7 @@
   font-size: 11px;
   color: var(--muted);
 }
+.gs-card-authority .gs-card-scope,
 .gs-card-authority span:first-child {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -345,7 +346,7 @@
   overflow: hidden;
   white-space: nowrap;
 }
-.gs-card[data-roster] .gs-ports span small {
+.gs-card:is([data-roster], [data-agent]) .gs-ports span small {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -660,10 +661,14 @@
 .gs-eve[data-stage="start"] {
   bottom: 50%;
   transform: translate(-50%, 50%);
-  width: min(540px, calc(100% - 32px));
+  width: min(580px, calc(100% - 32px));
   padding: 20px;
   max-height: calc(100% - 24px);
   overflow: auto;
+}
+.gs-eve[data-stage="start"] > p:last-child {
+  color: var(--muted);
+  font-size: 11px;
 }
 .gs-eve[data-stage="start"] h2 {
   font-size: 21px;
@@ -829,6 +834,10 @@
   .gs-eve[data-stage="start"] {
     padding: 14px;
   }
+  .gs .gs-intent button {
+    padding-inline: 4px;
+    font-size: 12px;
+  }
 }
 .gs-eve > section:not(.gs-starters) {
   max-height: min(72dvh, 630px);
@@ -839,6 +848,10 @@
   display: flex;
   gap: 4px;
   flex-wrap: wrap;
+}
+.gs-starters h4 {
+  flex-basis: 100%;
+  margin-bottom: 4px;
 }
 .gs-starters button {
   font-size: 12px;
@@ -1040,6 +1053,40 @@
 .gs-rows {
   display: grid;
   gap: 7px;
+}
+.gs-tools {
+  padding: 10px;
+  background: var(--tint);
+  border-radius: 8px;
+  line-height: 1.45;
+}
+.gs-reader,
+.gs-lookup,
+.gs-scope {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.gs-reader,
+.gs-lookup {
+  padding: 10px;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--card);
+}
+.gs-reader p {
+  color: var(--muted);
+}
+.gs-reader button {
+  justify-self: start;
+}
+.gs-scope .gs-line {
+  align-items: flex-end;
+}
+.gs-scope label {
+  min-width: 0;
+  flex: 1;
 }
 .gs-rows legend {
   font-size: 12px;

@@ -1,6 +1,6 @@
 # Market Studio
 
-Read `product/PRODUCT_BRIEF.md` before changing the application. It is the current product authority: define a market, discover and resolve companies, enrich a frozen cohort, turn dated evidence into verified facts, and evaluate candidate signals against later outcomes. The first vertical slice stops at a reviewed research packet.
+Read `product/PRODUCT_BRIEF.md` before changing the application. The platform is the product. Treat the market investigation and all other examples as optional workflows. Read the platform work orders before extending a pilot.
 
 Read the [research system decision log](product/RESEARCH_SYSTEM.md) and [current work orders](TICKETS.md#research-system-work-orders) before scoping work. Distinguish agreed behaviour, proposed designs and verified implementation. Lead generation starts with a market. A one-company graph is an explicit option.
 
@@ -14,7 +14,7 @@ For system boundaries, agent authority, storage or eval work, read `docs/ARCHITE
 
 Build a reusable agentic graph builder inside Market Studio. Use the official Vercel Eve framework for the conversational agent. Verify the package, agent definition, registered tools and a real framework invocation. A model adapter, a scripted fixture or a chat label alone cannot establish that Eve runs. Remove LangGraph and both custom Eve impersonations. Preserve the visual editor, full workflows, nested subgraphs, typed inputs and outputs, saved revisions, the permissions model, receipts, holds and offline replay. Keep the company CRM, evidence history and dashboard drill-downs in Studio.
 
-Start from a market thesis or an explicit single-company brief. Give Eve bounded tools to inspect and edit work, delegate to visible specialists, challenge weak evidence, reconsider priorities and abstain. Code validates contracts and enforces budgets, identity, claims and review. Prove that a changed piece of evidence produces a justified decision on a held-out case. Scope seller goals, reviewed memory and attachment access to the authenticated business. Keep prospect history separate.
+Start from a blank diagram or the operator's chosen workflow. One Eve owns composition and supervision. Give specialists their own goals, tools, sources, typed boundaries, traceable handoffs and ways to abstain. Use deterministic code for contracts, scheduling, budgets, provenance and review. A fixed example, name-matching router or scripted response cannot establish that an agent chose good work. Test unrelated designs and change one piece of evidence on the same saved revision. Keep authoring, runtime permissions and deployment separate. Keep tenant context separate from prospect history. The engine can be reconsidered against those requirements. Use the existing runner until a change is justified and verified.
 
 ## Factory and integration
 

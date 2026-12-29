@@ -1,5 +1,18 @@
 # Market Studio delivery stack
 
+## Platform work orders · 29 December 2026
+
+These take precedence over vertical examples. Preserve the research pilots as acceptance cases.
+
+| Assignment | Owner and write paths | Evidence required |
+| --- | --- | --- |
+| PLATFORM-01 · Canvas and orchestration | Studio owner · `app/components/graph-studio/`, `app/graph-studio/`, `lib/agents/graph-builder/`, associated browser and workflow tests | Start blank. Author unrelated designs, connect editable agents and subgraphs, inspect routes, revise one card and keep the rest. Reopen an old run. |
+| PLATFORM-02 · Agent tools and sources | Integration owner · `lib/workflow-operations/`, `lib/mcp/`, workflow storage and migrations, corresponding tests | Configure a named tool on a single card. Run with a previously unseen supplied source. Check isolation, claims, failure, oversize input, changed evidence and offline replay. |
+| PLATFORM-03 · Runtime oversight | Integration owner · `lib/mcp/`, `lib/workflow/`, `lib/agents/graph-builder/` by coordination, associated tests | Eve can inspect a pinned run, identify a failure or skipped branch and propose the smallest graph edit. No unrequested run, permission, approval or publication. |
+| PLATFORM-04 · Release and evaluation | Integration owner · `docs/`, `tests/`, `lib/mcp/`, `lib/workflow/` | Compare an unpublished draft against a known revision, validate dependencies and permissions, verify rollback and inspect logs. Test unfamiliar briefs independently before claiming model quality. Hosted deployment and live provider checks remain separate. |
+
+## GTM reference workflow
+
 This stack implements the architecture in `Data-driven GTM system for Algo Soup`. The first real vertical slice is deliberately narrow:
 
 > Starting with no account list, identify UK firms that provide buy-side acquisition search, build a canonical company registry, enrich each company from dated public evidence, and produce a reviewed research packet showing possible workflow problems, contrary evidence, unknowns and source coverage.

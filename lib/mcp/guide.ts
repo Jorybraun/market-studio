@@ -1,9 +1,11 @@
-export const guideVersion = 16;
+export const guideVersion = 17;
 
 // What an agent must know to build a good graph without reading this repository.
 export const guide = `# Market Studio builder guide, version ${guideVersion}
 
-Market Studio finds companies in a market, researches them with evidence, qualifies them, and prepares approved email drafts. It never sends email. You build the graph. The server runs exactly what was saved.
+Market Studio builds editable agent workflows. Start with the outcome, inputs, evidence, human decisions and stop conditions for this particular job. Use ask_eve for a proposal or begin_graph_edit to sketch one card at a time. Choose the roles, tools and edges that the job needs. The server runs a specific saved revision only when separately requested or triggered. A draft is never an execution grant.
+
+For general automation, use events, typed records, agents, functions, approval steps and subgraphs as appropriate. Each agent chooses an output, can use only its assigned tools and can leave the question unanswered. Start with a small test and inspect which edges fired. For research, enrichment or outbound preparation, use the relevant concepts below. Studio never sends email.
 
 ## Go-to-market basics
 
@@ -20,8 +22,8 @@ Market Studio finds companies in a market, researches them with evidence, qualif
 ## Working order
 
 1. Call list_operations and list_graphs. Reuse a graph before writing a new one.
-2. Agree the market, the exclusions and what a good result looks like.
-3. Build small graphs, then join them: define, find, resolve, research, verify, qualify, review, draft.
+2. Decide what a good result and a justified stop look like. For lead discovery, define the market and exclusions.
+3. Link small graphs where useful. A market example could discover candidates, resolve identities, research, verify, qualify, review and prepare drafts. A record transformation may need only one step.
 4. Call get_operation with the pinned revision for each step. An omitted revision means 1. New research plans use revision 2 for read-facts and verify-facts, with unique locators and verifier evidence restricted to the supplied context.
 5. Call check_graph until it reports no issues, then save_graph. Saving never runs anything.
 6. Call preflight_graph with the saved graph ID and revision. Check mode, missingGrants and each pinned graph's issues and missingDependencies. In fixture mode the connections and permissions are for test data only. A clean check cannot verify provider access, input values, live coverage or available spend.
@@ -40,7 +42,8 @@ Market Studio finds companies in a market, researches them with evidence, qualif
 ## Tools and agents
 
 - A tool step makes one read with an installed connector and returns documents. Use it when you already know what to read.
-- Use agent revision 3 for a new Eve card. Give it a goal, a prompt, typed inputs and outputs, allowed tools, assumptions, stop conditions and a spending limit. Keep existing revision pins for replay.
+- Use agent revision 4 for new Eve cards. Give each card a goal, a prompt, typed inputs and outputs, allowed tools, assumptions, stop conditions and a spending limit. Keep existing revision pins for replay.
+- Turn a supplied record or list input into a search tool with lookups, for example [{name:"find_terms",description:"Find policy clauses in the supplied handbook",input:"terms"}]. Declare terms as a data type or Item<data:clause@1>[] and wire it to the card. You can assign up to eight distinct inputs and names. Allow at least two steps. Names use lowercase letters, digits and underscores and start with a letter. The binding confers no additional grants. The model chooses query, optional field and offset. Search is case-insensitive and returns up to five matching cited fields. The complete bound input stays in the run and out of the initial model request. A missing match cannot establish the absence of a fact.
 - For new per-company work use company-specialist revision 2 inside a reusable body. Call list_research_skills and select the relevant versioned procedures in skills. Name each decision and wire its routes plus unknown. Return the company through the chosen branch for packet review. Keep existing revision 1 pins for replay.
 - Include inspect_evidence and inspect_contrary in tools. Add inspect_coverage for automation-v1 and inspect_handoff for challenge-v1. A challenge needs an earlier, current Eve decision with citations in scope for the same company and site. A rules route does not qualify.
 - Set maxSteps to at least the number of skills plus the number of distinct required inspections plus one final decision. Each skill loads through eve__skill. A skill grants no permissions. Keep a separate spending limit and let the specialist abstain.
@@ -70,7 +73,7 @@ Use ask_eve to propose a dashboard on a graph. Choose coverage, contradictions, 
 ## Build a graph one card or edge at a time
 
 1. Call begin_graph_edit with graph and baseRevision. Use 0 for a new graph. Keep the draft ID and version. Drafts are separate from runnable revisions and expire after 24 hours without an edit.
-2. Use get_operation for agent revision 3 or company-specialist revision 2. Use save_data for new typed records. Call edit_graph with draft, version and changes. Add one card with {type:"addNode",node:{id,title,kind:"operation",operation:"agent",revision:3,config}}. Use configureNode with id and config to change only selected settings. Use replaceNode to repin a subgraph.
+2. Use get_operation for agent revision 4 or company-specialist revision 2. Use save_data for new typed records. Call edit_graph with draft, version and changes. Add one card with {type:"addNode",node:{id,title,kind:"operation",operation:"agent",revision:4,config}}. Use configureNode with id and config to change only selected settings. Use replaceNode to repin a subgraph.
 3. Give each agent meaningful output routes. Connect them using {type:"connect",edge:{id:"handoff",from:{node:"scout",port:"found"},to:{node:"reviewer",port:"finding"}}}. Set graph boundaries with setPorts and wire unanswered or unknown as well. Use disconnect with an edge id to rewire. A card emits on one named output. Its recipients can run only when their required inputs arrive.
 4. Use the returned version after every edit. Call inspect_agent_graph with draft or graph plus revision. Add node for one card and its wires. Inspect nested bodies using their exact pins. Missing wires can remain in the draft. A failed edit does not advance the version.
 5. When ready call save_graph_edit with draft and version. Reopen if another writer saved a revision. Preflight separately before running. Saving a nested body does not move parent pins.

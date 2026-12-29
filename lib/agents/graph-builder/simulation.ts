@@ -161,7 +161,8 @@ export const simulatedPlanner: GraphBuilderModel = () =>
         return terms.length
           ? call("lookup_industries", { terms })
           : call("abstain", {
-              reason: "Give the simulation a GB industry label or code.",
+              reason:
+                "Try a fictional brief from Agent graph or a research sample. Other workflows can be built with Add step.",
             });
       }
       if (
@@ -172,7 +173,7 @@ export const simulatedPlanner: GraphBuilderModel = () =>
       )
         return call("abstain", {
           reason:
-            "This simulation edits a market question or adds a handoff to a company investigation.",
+            "This scripted model cannot make that change. Edit the steps directly or use a supported sample.",
         });
       const existing = graph.data.nodes[0];
       if (
@@ -196,7 +197,7 @@ export const simulatedPlanner: GraphBuilderModel = () =>
       if (!existing && !code)
         return call("abstain", {
           reason:
-            "The simulation needs one unambiguous GB registry label or code.",
+            "This scripted model supports two or three fictional .example pages or one unambiguous GB registry label or code. Use Add step for other workflows.",
         });
       const node = existing ?? {
         id: "market",

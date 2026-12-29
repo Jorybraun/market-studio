@@ -450,9 +450,10 @@ export function nativeCard(node: GraphNode) {
   );
 }
 export const teamCanvas = (graph: GraphDefinition) =>
-  graph.nodes.length > 1 &&
-  graph.nodes.every(nativeCard) &&
-  !Object.keys(graph.inputs).length;
+  graph.nodes.length > 1 && graph.nodes.every(nativeCard);
+
+export const showGraphInputs = (graph: GraphDefinition) =>
+  !teamCanvas(graph) || Object.keys(graph.inputs).length > 0;
 
 export function place(
   definition: GraphDefinition,
@@ -461,7 +462,7 @@ export function place(
   const next: GraphLayout = {};
   const team = teamCanvas(definition);
   const waiting = new Set([
-    ...(team ? [] : ["input"]),
+    ...(showGraphInputs(definition) ? ["input"] : []),
     ...definition.nodes.map((n) => n.id),
   ]);
   if (Object.keys(definition.outputs).length) waiting.add("output");
