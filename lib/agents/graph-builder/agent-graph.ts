@@ -12,6 +12,7 @@ import {
 } from "../../workflow-operations/input-lookup";
 import { toolIds } from "../../workflow-operations/tools";
 import { agentGraphProblems } from "./agent-routes";
+import { graphPatch } from "./patch";
 import { graphProposal, type GraphProposal } from "./proposal";
 
 export {
@@ -24,7 +25,14 @@ const port = z.string().regex(/^[a-z][a-zA-Z0-9]{0,39}$/);
 const line = z.string().trim().min(3).max(500);
 const route = z.strictObject({
   name: port,
-  record: id.describe("ID of one of the new record types"),
+  record: id.describe("Record type ID. Use recordRevision for a saved type."),
+  recordRevision: z
+    .int()
+    .positive()
+    .optional()
+    .describe(
+      "Exact revision from list_capabilities or list_data. Omit only for a new record defined in this proposal.",
+    ),
   list: z
     .boolean()
     .optional()
@@ -55,7 +63,12 @@ export const agentGraph = z.strictObject({
   name: z.string().trim().min(1).max(100),
   summary: graphProposal.shape.summary,
   assumptions: graphProposal.shape.assumptions,
-  data: z.array(dataDefinition).min(1).max(12),
+  data: z
+    .array(dataDefinition)
+    .max(12)
+    .describe(
+      "Only new record definitions. Use [] to reuse saved types exclusively.",
+    ),
   inputs: z
     .array(route.omit({ when: true }))
     .max(12)
@@ -87,12 +100,46 @@ export const agentGraph = z.strictObject({
 });
 export type AgentGraph = z.infer<typeof agentGraph>;
 
+// MCP drafts reference previously saved types. Only Eve's preview can
+// propose new schemas, which require a separate review and save.
+const pinnedRoute = route.extend({ recordRevision: z.int().positive() });
+export const savedAgentTeam = agentGraph.pick({ name: true }).extend({
+  inputs: z
+    .array(pinnedRoute.omit({ when: true }))
+    .max(12)
+    .optional(),
+  agents: z
+    .array(
+      agentGraph.shape.agents.element.extend({
+        routes: z.array(pinnedRoute).min(1).max(8),
+      }),
+    )
+    .min(2)
+    .max(12),
+});
+type HasRecord = (id: string, revision: number) => boolean;
+
 // The model supplies the nodes, output contracts, fan-out, joins and exits.
 // Materialize its choices as ordinary editable Studio cards and typed wires.
 export function agentProposal(
   plan: AgentGraph,
   revision: 3 | 4 = 4,
+  saved?: HasRecord,
 ): GraphProposal {
+  return graphProposal.parse({
+    summary: plan.summary,
+    assumptions: plan.assumptions,
+    subgraphs: [],
+    data: plan.data,
+    changes: teamChanges(plan, revision, saved),
+  });
+}
+
+export function teamChanges(
+  plan: Omit<AgentGraph, "summary" | "assumptions">,
+  revision: 3 | 4,
+  saved?: HasRecord,
+) {
   const inputs = new Map<string, Map<string, string>>();
   for (const { id } of plan.agents) {
     if (inputs.has(id) || id === "input" || id === "output")
@@ -108,10 +155,25 @@ export function agentProposal(
       to: { node: to, port: input },
     });
   const records = new Set(plan.data.map((d) => d.id));
-  const typeOf = (r: { record: string; list?: boolean }) => {
-    if (!records.has(r.record))
-      throw Error("Define the record " + r.record + " before using it");
-    const item = dataType(r.record, 1);
+  const typeOf = (
+    r: Pick<z.infer<typeof route>, "record" | "recordRevision" | "list">,
+  ) => {
+    const { record, recordRevision } = r;
+    if (recordRevision !== undefined) {
+      if (records.has(record))
+        throw Error(
+          "Choose either a new or a saved definition for " + record + ".",
+        );
+      if (!saved?.(record, recordRevision))
+        throw Error(
+          "Unknown saved record revision " + dataType(record, recordRevision),
+        );
+    } else if (!records.has(record)) {
+      throw Error(
+        "Define the record " + record + " or specify its saved recordRevision.",
+      );
+    }
+    const item = dataType(record, recordRevision ?? 1);
     return r.list ? listOf(item) : item;
   };
   const supplied = new Map<string, Port>();
@@ -214,16 +276,10 @@ export function agentProposal(
     edges,
   });
   if (problems.length) throw Error(problems.join(" "));
-  return graphProposal.parse({
-    summary: plan.summary,
-    assumptions: plan.assumptions,
-    subgraphs: [],
-    data: plan.data,
-    changes: [
-      { type: "rename", name: plan.name },
-      { type: "setPorts", inputs: graphInputs, outputs: graphOutputs },
-      ...nodes.map((node) => ({ type: "addNode", node })),
-      ...edges.map((edge) => ({ type: "connect", edge })),
-    ],
-  });
+  return graphPatch.parse([
+    { type: "rename", name: plan.name },
+    { type: "setPorts", inputs: graphInputs, outputs: graphOutputs },
+    ...nodes.map((node) => ({ type: "addNode", node })),
+    ...edges.map((edge) => ({ type: "connect", edge })),
+  ]);
 }

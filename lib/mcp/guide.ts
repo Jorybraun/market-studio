@@ -1,4 +1,4 @@
-export const guideVersion = 21;
+export const guideVersion = 22;
 
 // What an agent must know to build a good graph without reading this repository.
 export const guide = `# Market Studio builder guide, version ${guideVersion}
@@ -87,6 +87,12 @@ Use ask_eve to propose a dashboard on a graph. Choose coverage, contradictions, 
 5. Call compare_graph_edit with draft and version. Check the card, edge, permission, listener and dependency changes and the draft preflight. Its root revision is null. An event listener can receive future events once its revision becomes latest. No comparison runs a connector or confirms provider availability.
 6. When ready call save_graph_edit with draft and version. Reopen if another writer saved a revision. Preflight separately before running. Saving a nested body does not move parent pins.
 7. To roll back a definition, use begin_graph_edit with the current baseRevision and an earlier restoreRevision on the same graph. Compare and save separately. The restore keeps the latest layout for matching cards and creates a new revision when the definition differs. It never changes old runs or reverses effects.
+
+## Compose a team in a blank draft
+
+For a connected team of 2–12 agents use compose_agent_graph with draft, version and team. Give the team a name, optional inputs and agents. Choose each role, tool scope, question, stop conditions and routes. Use list_data first. On every input and route set record to the saved type ID and recordRevision to the exact positive revision. Set list to true for keyed rows. Include targets such as [{agent:"reviewer",input:"observation"}] for a handoff or [{agent:"output",input:"finding"}] for a final result. Give each route a name and when to use it. All targets on the selected route receive that record. Each agent also has an unanswered exit.
+
+The tool updates only the draft. A failed composition leaves its version unchanged. Inspect individual cards with inspect_agent_graph, refine them using edit_graph, then compare before saving. For a single card or a mixed workflow use edit_graph. For help designing the team or proposing new schemas use ask_eve.
 
 ## Ask Eve to compose or revise a workflow
 

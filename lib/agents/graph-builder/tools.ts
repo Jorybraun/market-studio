@@ -148,11 +148,32 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
     }),
     list_capabilities: defineTool({
       description:
-        "List available operations, specialist skills, data types and reusable graph revisions. Only these resources and new drafts are available.",
-      inputSchema: z.strictObject({ offset: z.int().nonnegative().default(0) }),
-      execute({ offset }) {
+        "List operations, specialist skills, data types and reusable graph revisions. Large catalogues list schema summaries. Pass record with id and revision to inspect its exact fields. Use next as offset on the same query for more.",
+      inputSchema: z.strictObject({
+        offset: z.int().nonnegative().default(0),
+        record: z.strictObject({ id, revision: z.int().positive() }).optional(),
+      }),
+      execute({ offset, record }) {
         signal.throwIfAborted();
-        return bounded({
+        if (record) {
+          const saved = request.data.find(
+            (d) =>
+              d.definition.id === record.id && d.revision === record.revision,
+          );
+          if (!saved) return { problem: "Unknown saved record revision." };
+          // Twelve fields fit even with the maximum descriptions and JSON escaping.
+          const { fields, ...schema } = saved.definition;
+          const page = fields.slice(offset, offset + 12);
+          const end = offset + page.length;
+          return bounded({
+            revision: saved.revision,
+            definition: { ...schema, fields: page },
+            fieldCount: fields.length,
+            offset,
+            next: end < fields.length ? end : null,
+          });
+        }
+        const catalogue = {
           skills: skillCatalogue,
           models: request.models ?? { specialists: [], facts: [] },
           operations: [...catalog.values()].map(
@@ -170,11 +191,29 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
               revision,
               name: definition.name,
             })),
-          data: request.data.slice(offset, offset + 30),
           next:
             Math.max(library.length, request.data.length) > offset + 30
               ? offset + 30
               : null,
+        };
+        const data = request.data.slice(offset, offset + 30);
+        const full = bounded({ ...catalogue, data });
+        if (!("problem" in full)) return full;
+        // Preserve all IDs on the page. Incrementing offset to shrink a
+        // response would make the oldest revisions unreachable.
+        return bounded({
+          ...catalogue,
+          data: data.map(({ definition, revision }) => ({
+            revision,
+            definition: {
+              id: definition.id,
+              name: definition.name,
+              fieldCount: definition.fields.length,
+            },
+          })),
+          schemaSummaries: true,
+          nextCheck:
+            "Inspect a record with list_capabilities and its exact id and revision.",
         });
       },
     }),

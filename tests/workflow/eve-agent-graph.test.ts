@@ -108,7 +108,7 @@ const contrary =
 async function trial(
   passage: string,
   lookup = false,
-  supplied?: "direct" | "compose",
+  supplied?: "direct" | "compose" | "saved",
 ) {
   const design = agentGraph.parse(plan);
   if (supplied) {
@@ -231,20 +231,90 @@ async function trial(
     readPage: page,
     agentModels: new Map([[model, reader]]),
   };
-  const stored: AgentGraph["data"] = [];
+  const file = workspace();
+  const records = connect(file, createOperationCatalog());
   const catalog = createOperationCatalog({
     ...dependencies,
-    findData: (id, rev) =>
-      rev === 1 ? stored.find((d) => d.id === id) : undefined,
+    findData: (id, rev) => records.storage.data(id, rev),
   });
-  const file = workspace();
   const s = connect(file, catalog);
+  if (supplied === "saved") {
+    const [definition] = design.data;
+    const incompatible = {
+      ...definition,
+      fields: Array.from({ length: 40 }, (_, i) => ({
+        ...definition.fields[0],
+        name: "other" + i,
+        description: "界".repeat(500),
+      })),
+    };
+    await s.storage.saveData(incompatible, 0);
+    await s.storage.saveData(definition, 1);
+    await s.storage.saveData(incompatible, 2);
+    design.data = [];
+    design.inputs![0].recordRevision = 2;
+    for (const a of design.agents)
+      for (const route of a.routes) route.recordRevision = 2;
+  }
   const models = {
     missing: [],
     graphBuilderModel: () =>
       mockModel(({ tools, toolResults }) => {
         expect(tools.map((t) => t.name)).toContain("compose_agent_graph");
         if (!toolResults.length) return call("inspect_workflow", {});
+        if (supplied === "saved") {
+          if (toolResults.length === 1) return call("list_capabilities", {});
+          if (toolResults.length === 2) {
+            expect(
+              Buffer.byteLength(JSON.stringify(toolResults[1].output)),
+            ).toBeLessThanOrEqual(64_000);
+            expect(toolResults[1].output).toMatchObject({
+              schemaSummaries: true,
+              data: [
+                { revision: 1, definition: { id: record, fieldCount: 40 } },
+                { revision: 2, definition: { id: record, fieldCount: 1 } },
+                { revision: 3 },
+              ],
+            });
+            return call("list_capabilities", {
+              record: { id: record, revision: 1 },
+            });
+          }
+          if (toolResults.length === 3) {
+            expect(toolResults[2].output).toMatchObject({
+              revision: 1,
+              fieldCount: 40,
+              next: 12,
+            });
+            return call("list_capabilities", {
+              record: { id: record, revision: 1 },
+              offset: 12,
+            });
+          }
+          if (toolResults.length === 4) {
+            expect(toolResults[3].output).toMatchObject({
+              revision: 1,
+              definition: {
+                fields: expect.arrayContaining([
+                  expect.objectContaining({ name: "other12" }),
+                ]),
+              },
+              offset: 12,
+              next: 24,
+            });
+            return call("list_capabilities", {
+              record: { id: record, revision: 2 },
+            });
+          }
+          if (toolResults.length === 5) {
+            expect(toolResults[4].output).toMatchObject({
+              revision: 2,
+              definition: plan.data[0],
+              next: null,
+            });
+            return call("compose_agent_graph", design);
+          }
+        }
         if (toolResults.length === 1)
           return supplied === "direct"
             ? call("validate_workflow", agentProposal(design))
@@ -277,10 +347,8 @@ async function trial(
     );
   expect(await s.storage.graphs()).toEqual([]);
   expect(page).not.toHaveBeenCalled();
-  for (const data of proposal.proposal.data) {
-    await s.storage.saveData(data, 0);
-    stored.push(data);
-  }
+  if (supplied === "saved") expect(proposal.proposal.data).toEqual([]);
+  for (const data of proposal.proposal.data) await s.storage.saveData(data, 0);
   const ref = await save(s, proposal.preview);
   async function execute(currentPassage: string) {
     const before = dispatched.length;
@@ -433,6 +501,61 @@ it("both authoring paths can start at supplied typed records and use a named loo
   expect(first.outputs).toMatchObject({
     manual: { reason: { evidence: [{ quote: manual }] } },
   });
+});
+
+it("Eve composes a lookup team with a saved record revision across supporting, contrary and missing inputs", async () => {
+  const result = await trial(manual, false, "saved");
+  expect(result.definition.inputs.evidence.type).toBe(
+    "Item<data:observation@2>[]",
+  );
+  expect(result.definition.outputs.manual.type).toBe("data:observation@2");
+  expect(result.definition.nodes[1]).toMatchObject({
+    config: { inputs: [{ name: "observation", type: "data:observation@2" }] },
+  });
+  expect(result.outputs).toMatchObject({
+    manual: { reason: { value: manual } },
+  });
+  const opposite = await result.repeatWith(contrary);
+  expect(opposite.states).toMatchObject({
+    registrar: "skipped",
+    exceptions: "complete",
+  });
+  expect(opposite.outputs).toMatchObject({
+    automation: { reason: { value: contrary } },
+  });
+  const missing = await result.repeatWith("Opening hours only.");
+  expect(missing.states).toMatchObject({
+    registrar: "skipped",
+    exceptions: "skipped",
+  });
+  expect(missing.outputs).toHaveProperty("unanswered1");
+});
+
+it("Eve can mix new and pinned records but cannot silently rebind a saved contract", () => {
+  const design = agentGraph.parse(plan);
+  design.inputs = [
+    {
+      name: "brief",
+      record: "ticket",
+      recordRevision: 4,
+      targets: [{ agent: "intake", input: "brief" }],
+    },
+  ];
+  const available = (id: string, rev: number) => id === "ticket" && rev === 4;
+  const draft = agentProposal(design, 4, available);
+  expect(draft.data).toEqual(plan.data);
+  const preview = applyPatch(initial, draft.changes);
+  expect(preview.inputs.brief.type).toBe("data:ticket@4");
+  expect(preview.outputs.manual.type).toBe("data:observation@1");
+  expect(() => agentProposal(design, 4, () => false)).toThrow(
+    /Unknown saved record/,
+  );
+  delete design.inputs[0].recordRevision;
+  expect(() => agentProposal(design, 4, available)).toThrow(/recordRevision/);
+  design.inputs[0] = { ...design.inputs[0], record, recordRevision: 1 };
+  expect(() => agentProposal(design, 4, () => true)).toThrow(
+    /either a new or a saved/,
+  );
 });
 
 it("rejects an orphan, missing recipient, unknown record and an unscoped reader", () => {
