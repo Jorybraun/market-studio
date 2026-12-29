@@ -2331,6 +2331,241 @@ async function routingGraph(baseURL: string | undefined) {
   return { call, id };
 }
 
+test("Studio and HTTP MCP check expected exits, show a counterexample and leave deliberate abstention unverified", async ({
+  page,
+  baseURL,
+}) => {
+  const { call, id } = await routingGraph(baseURL);
+  const { definition } = JSON.parse(await call("get_graph", { graph: id }));
+  const { defaultConfig } = JSON.parse(
+    await call("get_operation", { operation: "agent", revision: 3 }),
+  );
+  const { type } = definition.outputs.result;
+  definition.inputs = { record: { type, required: true } };
+  definition.nodes[0].config = {
+    ...definition.nodes[0].config,
+    inputs: [{ name: "entry", type, required: true }],
+    code: 'return {output:input.entry.note.value==="Manual review"?"other":"valid",value:input.entry};',
+  };
+  definition.nodes.push({
+    id: "reader",
+    title: "Check the note",
+    kind: "operation",
+    operation: "agent",
+    revision: 3,
+    config: {
+      ...defaultConfig,
+      goal: "Verify the restriction from a cited policy.",
+      prompt: "Require an exact policy passage.",
+      inputs: [{ name: "note", type, required: true }],
+      outputs: [{ name: "finding", type }],
+      tools: [],
+      maxSteps: 2,
+    },
+  });
+  definition.outputs.finding = { type, required: false };
+  definition.outputs.gap = { type: "unanswered", required: false };
+  definition.edges.push(
+    {
+      id: "record",
+      from: { node: "input", port: "record" },
+      to: { node: "route", port: "entry" },
+    },
+    {
+      id: "inspect",
+      from: { node: "route", port: "valid" },
+      to: { node: "reader", port: "note" },
+    },
+    {
+      id: "answer",
+      from: { node: "reader", port: "finding" },
+      to: { node: "output", port: "finding" },
+    },
+    {
+      id: "gap",
+      from: { node: "reader", port: "unanswered" },
+      to: { node: "output", port: "gap" },
+    },
+  );
+  await call("save_graph", { baseRevision: 1, definition });
+  const check = (
+    id: string,
+    port: string | null,
+    status = port ? "complete" : "skipped",
+  ) => ({ path: [id], expected: [{ status, port, invocations: 1 }] });
+  const manual = [
+    check("route", "other"),
+    check("extra", "check"),
+    check("reader", null),
+  ];
+  const gap = [
+    check("route", "valid"),
+    check("extra", null),
+    check("reader", "unanswered"),
+  ];
+  async function record(value: string, grants = ["model.call"]) {
+    const { run } = JSON.parse(
+      await call("start_run", {
+        graph: id,
+        revision: 2,
+        requestId: crypto.randomUUID(),
+        inputs: { record: { note: { value, evidence: [] } } },
+        grants,
+      }),
+    );
+    await expect
+      .poll(async () => JSON.parse(await call("inspect_run", { run })).status)
+      .toBe("complete");
+    return run as string;
+  }
+  const first = await record("Manual review");
+  const second = await record("Check policy");
+  const extraGrant = await record("Check policy", [
+    "model.call",
+    "source.read",
+  ]);
+  const comparison = JSON.parse(
+    await call("compare_runs", { before: extraGrant, after: second }),
+  );
+  expect(comparison).toMatchObject({
+    grantChanges: { added: 0, removed: 1, limitsRaised: 0, limitsLowered: 0 },
+    routes: [],
+    runtimePinsChanged: false,
+  });
+  expect(JSON.stringify(comparison)).not.toContain("source.read");
+  const cases = [
+    { run: first, checks: manual },
+    { run: second, checks: gap },
+  ];
+  const batch = JSON.parse(await call("evaluate_run_routes", { cases }));
+  expect(batch.totals).toEqual({
+    total: 6,
+    matched: 6,
+    mismatched: 0,
+    unscorable: 0,
+  });
+  expect(JSON.stringify(batch)).not.toContain("Check policy");
+  const checks = [
+    manual[0],
+    gap[1],
+    check("reader", "unanswered", "abstained"),
+  ];
+  const mcp = JSON.parse(
+    await call("evaluate_run_routes", { cases: [{ run: second, checks }] }),
+  );
+  expect(mcp.totals).toEqual({
+    total: 3,
+    matched: 1,
+    mismatched: 1,
+    unscorable: 1,
+  });
+  const before = await call("inspect_run", { run: second });
+  await open(page, id);
+  await page.getByLabel("Runs", { exact: true }).selectOption(second);
+  await page.getByRole("button", { name: "Inspect run history" }).click();
+  const history = page.getByRole("region", { name: "Run history" });
+  const baseline = history.getByRole("combobox", { name: /Compare with run/ });
+  await baseline.selectOption(extraGrant);
+  await history.getByRole("button", { name: "Compare runs" }).click();
+  const diff = history.getByRole("region", { name: "Run comparison" });
+  await expect(diff).toContainText("Grants added 0 · removed 1");
+  await expect(diff).toContainText("No recorded route changes.");
+  await baseline.selectOption("");
+  await history.getByText("Check expected routes", { exact: true }).click();
+  const panel = history.getByRole("region", { name: "Expected routes" });
+  const submit = panel.getByRole("button", {
+    name: "Check routes",
+    exact: true,
+  });
+  const results = panel.getByRole("region", { name: "Route check results" });
+  const requests: string[] = [];
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname === "/api/workflow" && r.method() === "POST")
+      requests.push(r.postDataJSON().op);
+  });
+  const field = (name: string) =>
+    panel.getByRole("combobox", { name, exact: true });
+  async function choose(i: number, card: string, exit: string) {
+    if (i) await panel.getByRole("button", { name: "Add exit" }).click();
+    await field("Card").nth(i).selectOption({ label: card });
+    await field("Expected exit").nth(i).selectOption({ label: exit });
+  }
+  await expect(submit).toBeDisabled();
+  await choose(0, "Choose path · route", "Exit · other");
+  await choose(1, "Extra check · extra", "skipped");
+  await choose(2, "Check the note · reader", "Abstain by choice");
+  expect(requests).toEqual([]);
+  await page.route(
+    "**/api/workflow",
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: { error: "History temporarily unavailable." },
+      }),
+    { times: 1 },
+  );
+  await submit.click();
+  await expect(panel.getByRole("alert")).toHaveText(
+    "History temporarily unavailable.",
+  );
+  const result = page.waitForResponse(
+    (r) =>
+      new URL(r.url()).pathname === "/api/workflow" &&
+      r.request().postDataJSON().op === "evaluateRunRoutes",
+  );
+  await submit.click();
+  expect(await (await result).json()).toEqual(mcp);
+  await expect(results).toContainText(
+    "1 matched · 1 mismatched · 1 unscorable",
+  );
+  await expect(results).toContainText("Choose path · mismatched");
+  await expect(results.locator("code")).toHaveText([
+    "route",
+    "extra",
+    "reader",
+  ]);
+  await expect(results).toContainText("complete · valid × 1");
+  await expect(results).toContainText(
+    "Deliberate abstention cannot be verified",
+  );
+  if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1") {
+    await results.scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: test.info().outputPath("route-counterexample.png"),
+      animations: "disabled",
+    });
+  }
+  await field("Expected exit").nth(0).selectOption({ label: "Exit · valid" });
+  await expect(results).toHaveCount(0);
+  await field("Expected exit")
+    .nth(2)
+    .selectOption({ label: "Exit · unanswered" });
+  await choose(3, "Check the note · reader", "Abstain by choice");
+  await expect(submit).toBeDisabled();
+  await panel.getByRole("button", { name: "Remove expectation 4" }).click();
+  await submit.click();
+  await expect(results).toContainText(
+    "3 matched · 0 mismatched · 0 unscorable",
+  );
+  await expect(results).toContainText("Synthetic conformance");
+  if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1") {
+    await results.scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: test.info().outputPath("route-checks.png"),
+      animations: "disabled",
+    });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await history.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  ).toBe(true);
+  expect(requests).toEqual(Array(3).fill("evaluateRunRoutes"));
+  expect(await call("inspect_run", { run: second })).toBe(before);
+  expect(JSON.parse(await call("replay_run", { run: second })).status).toBe(
+    "same",
+  );
+});
+
 test("operators compare two completed runs without editing the graph or accepting a stale or truncated route history", async ({
   page,
   baseURL,
@@ -2401,6 +2636,9 @@ test("operators compare two completed runs without editing the graph or acceptin
   const report = await response.json();
   await expect(diff).toContainText(/Run \d+ · r1 → Run \d+ · r2/);
   await expect(diff).toContainText("Changed · Choose path → Choose exception");
+  await expect(diff).toContainText(
+    "Recorded grants and spending limits unchanged.",
+  );
   await expect(diff).toContainText("Recorded steps");
   await expect(diff).not.toContainText(
     "Recorded operations or dependencies changed.",
@@ -2436,6 +2674,7 @@ test("operators compare two completed runs without editing the graph or acceptin
           ...report,
           partial: true,
           runtimePinsChanged: true,
+          grantChanges: null,
           before: { ...report.before, omittedGroups: 3 },
         },
       }),
@@ -2444,6 +2683,9 @@ test("operators compare two completed runs without editing the graph or acceptin
   await compare.click();
   await expect(diff).toContainText(
     "Route comparison unavailable for truncated traces.",
+  );
+  await expect(diff).toContainText(
+    "Recorded grants and spending limits unavailable",
   );
   await expect(paths).toHaveCount(0);
   await expect(diff).not.toContainText("complete · valid");

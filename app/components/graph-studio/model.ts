@@ -3,6 +3,7 @@ import {
   previousPreview,
   type GraphProposal,
 } from "../../../lib/agents/graph-builder/proposal";
+import { routeEvaluationInput } from "../../../lib/workflow/run-evaluation";
 import { followUpRequest } from "../../../lib/workflow/follow-up";
 import {
   graphDefinition,
@@ -190,6 +191,10 @@ export const command = z.discriminatedUnion("op", [
     payload: z.json().optional(),
     inputs: z.record(z.string(), z.json()).default({}),
     grants: z.array(z.string().min(1).max(80)).max(20),
+  }),
+  routeEvaluationInput.extend({
+    op: z.literal("evaluateRunRoutes"),
+    workspace,
   }),
   z.strictObject({
     op: z.literal("compareRuns"),

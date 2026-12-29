@@ -1212,6 +1212,56 @@
 .gs-explain dd {
   margin: 0;
 }
+.gs-evaluate {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+  font-size: 12px;
+}
+.gs-evaluate summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.gs-evaluate .gs-run-diff {
+  padding-top: 8px;
+}
+.gs-evaluate fieldset {
+  padding: 8px;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.gs-evaluate label {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.gs-evaluate select,
+.gs-evaluate input {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.gs-expected-exit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px auto;
+  align-items: end;
+  gap: 5px;
+}
+.gs-evaluate .gs-run-diff dl {
+  display: block;
+}
+.gs-evaluate dl > div {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+  gap: 6px;
+}
+.gs-evaluate p {
+  margin: 3px 0;
+}
 .gs-run-compare,
 .gs-run-diff {
   display: grid;

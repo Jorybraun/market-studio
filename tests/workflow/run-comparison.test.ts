@@ -105,6 +105,62 @@ test("a recorded comparison separates changed card settings, wiring and observed
     );
 });
 
+test("comparison counts changes to unused grants and shared limits separately from recorded calls", async () => {
+  const s = connect(workspace(), catalogOf(add, threshold), {
+    dependencies: { data: "test" },
+  });
+  const ref = await save(s, climb);
+  const record = async (limits: Record<string, number>) => {
+    const run = await s.workflow.start({
+      ...ref,
+      event: { id: crypto.randomUUID(), type: "test" },
+      inputs: { state: 4 },
+      grants: Object.entries(limits).map(([id, budgetMicros]) => ({
+        id,
+        budgetMicros,
+      })),
+    });
+    await s.drain();
+    return run.id;
+  };
+  const before = await record({ privateA: 0, privateB: 163821, privateC: 2 });
+  const same = await record({ privateC: 2, privateB: 163821, privateA: 0 });
+  const after = await record({
+    privateD: 0,
+    privateB: 0,
+    privateC: 42,
+    privateE: 5,
+  });
+  expect((await compareRuns(s.storage, before, same)).grantChanges).toEqual({
+    added: 0,
+    removed: 0,
+    limitsRaised: 0,
+    limitsLowered: 0,
+  });
+  const comparison = await compareRuns(s.storage, before, after);
+  expect(comparison).toMatchObject({
+    grantChanges: { added: 2, removed: 1, limitsRaised: 1, limitsLowered: 1 },
+    routes: [],
+    runtimePinsChanged: false,
+  });
+  expect(JSON.stringify(comparison)).not.toMatch(/private|163821|budgetMicros/);
+  const saved = (await s.storage.runStructure(before))!;
+  for (const grants of [
+    "?",
+    "null",
+    '[{"id":"bad","budgetMicros":-1}]',
+    '[{"id":"bad","budgetMicros":0,"scope":"unknown"}]',
+  ]) {
+    vi.spyOn(s.storage, "runStructure").mockResolvedValueOnce({
+      ...saved,
+      grants,
+    });
+    expect(
+      (await compareRuns(s.storage, before, after)).grantChanges,
+    ).toBeNull();
+  }
+});
+
 test("redacted routes ignore completion order and withhold changes on truncated traces", () => {
   const items = Array.from({ length: 3 }, (_, i) => ({
     sequence: i + 1,

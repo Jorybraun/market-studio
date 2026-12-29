@@ -9,7 +9,11 @@ import {
   mcpGraphProblems,
   registerGraphEdits,
 } from "./graph-edits";
-import { inspectionContext } from "../workflow/run-inspection";
+import {
+  inspectionContext,
+  evaluateRunRoutes,
+} from "../workflow/run-inspection";
+import { routeEvaluationInput } from "../workflow/run-evaluation";
 import { compareRuns } from "../workflow/run-comparison";
 import { recordedOutputs } from "../workflow/run-history";
 import { skillCatalogue } from "../agents/eve-skills";
@@ -722,10 +726,20 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
     },
   );
   mcp.registerTool(
+    "evaluate_run_routes",
+    {
+      description:
+        "Check expected exit counts on completed runs of one pinned graph revision with identical runtime and grants. Group all exits per card path, using item:* or pass:* inside bodies. Missing and truncated traces are unscorable. An unanswered exit cannot verify deliberate abstention or quality. Read-only, no model or replay.",
+      inputSchema: routeEvaluationInput,
+      annotations: reads,
+    },
+    async (args) => text(await evaluateRunRoutes(storage, args)),
+  );
+  mcp.registerTool(
     "compare_runs",
     {
       description:
-        "Compare the observed paths, calls, decisions and handoffs of two distinct completed runs of one graph in one recorded data mode. Compares root cards and wiring using their saved revisions. Never runs the graph. Does not score quality or compare record contents.",
+        "Compare observed paths, calls, decisions and handoffs of two distinct completed runs of one graph in one recorded data mode. Compare root cards, wiring and counts of changes to saved grants and limits, including unused grants. Never runs the graph. Does not score quality or compare record contents.",
       inputSchema: {
         before: z.string().min(1).max(80),
         after: z.string().min(1).max(80),

@@ -7,6 +7,12 @@ import {
 } from "./run-history";
 import type { Queryable } from "../db/sql";
 import type { Manifest } from "./manifest";
+import type { Library } from "./graph";
+import {
+  checkRoutes,
+  routeChoices,
+  routeEvaluationInput,
+} from "./run-evaluation";
 import { digest } from "./json";
 import type { Effect, RunStatus, WorkflowStorage } from "./storage";
 type Observation = Pick<
@@ -103,7 +109,11 @@ export async function readRunStructure(
     revision: number;
     status: RunStatus;
     manifest: string;
-  }>("select graph,revision,status,manifest from workflow_runs where id=?", id);
+    grants: string;
+  }>(
+    "select graph,revision,status,manifest,grants from workflow_runs where id=?",
+    id,
+  );
   if (!head) return;
   const trace = await db.many<Omit<Observation, "path"> & { path: string }>(
     "select sequence,path,status,attempt,port from workflow_trace where run=? order by sequence",
@@ -168,6 +178,55 @@ export async function readRunStructure(
   };
 }
 
+// Kept out of the public inspection report and model context. Compare the
+// run grants themselves, never the subset requested or used by its cards.
+function recordedGrants(raw: string) {
+  let grants: unknown;
+  try {
+    grants = JSON.parse(raw);
+  } catch {
+    return;
+  }
+  if (
+    !Array.isArray(grants) ||
+    grants.some(
+      (g) =>
+        !g ||
+        Object.keys(g).length !== 2 ||
+        typeof g.id !== "string" ||
+        !g.id ||
+        !Number.isSafeInteger(g.budgetMicros) ||
+        g.budgetMicros < 0,
+    ) ||
+    new Set(grants.map((g) => g.id)).size !== grants.length
+  )
+    return;
+  return new Map<string, number>(
+    grants
+      .map(({ id, budgetMicros }) => [id, budgetMicros] as const)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
+}
+
+function evaluationIdentity(
+  run: { graph: string; revision: number; manifest: Manifest },
+  pins: { root: GraphDefinition; library: Library },
+  grants: ReadonlyMap<string, number> | undefined,
+) {
+  if (!grants) return;
+  for (const { definition, revision } of [
+    { definition: pins.root, revision: run.revision },
+    ...pins.library,
+  ]) {
+    for (const node of definition.nodes) {
+      if (node.kind !== "operation") continue;
+      const key = definition.id + "@" + revision + "/" + node.id;
+      if (!/^[a-f0-9]{64}$/.test(run.manifest.operations[key] ?? "")) return;
+    }
+  }
+  return digest([run.graph, run.revision, run.manifest, [...grants]]);
+}
+
 /** Only structural observations. A trace summary, exception or receipt can
  * contain source text, customer data or untrusted instructions. */
 export async function inspectionContext(
@@ -194,8 +253,11 @@ export async function inspectionContext(
   const { decisions, handoffs, recent } = decisionHistory(pins, run.decisions);
   const data = manifest.dependencies.data;
   const mode = data === "test" || data === "live" ? data : "unknown";
+  const grants = recordedGrants(run.grants);
   return {
     ...pins,
+    grants,
+    evaluationIdentity: evaluationIdentity(run, pins, grants),
     // Keep this internal. Only the comparison boolean can leave Studio.
     // Ignore renumbering the root revision when its operations are identical.
     runtimeFingerprint: digest({
@@ -257,7 +319,91 @@ export async function runHistory(storage: WorkflowStorage, id: string) {
     handoffs,
     recent,
     ...trail,
+    routeChoices:
+      status === "complete" && mode !== "unknown" && context.evaluationIdentity
+        ? routeChoices(context)
+        : undefined,
   };
 }
 
 export type RunHistory = NonNullable<Awaited<ReturnType<typeof runHistory>>>;
+
+// Evaluation, unlike a visual diff, requires the same exact revision, operation
+// pins, dependencies and recorded ceilings, even for grants that went unused.
+export async function evaluateRunRoutes(
+  storage: WorkflowStorage,
+  input: unknown,
+) {
+  const parsed = routeEvaluationInput.safeParse(input);
+  if (!parsed.success)
+    throw Error(
+      "Use completed run IDs, structural card paths and positive exit counts.",
+    );
+  const { cases } = parsed.data;
+  if (new Set(cases.map((c) => c.run)).size !== cases.length)
+    throw Error("Duplicate run in route checks.");
+  const checks = cases.flatMap((c) => c.checks);
+  if (
+    checks.length > 100 ||
+    checks.reduce((n, c) => n + c.expected.length, 0) > 200
+  )
+    throw Error("Use at most 100 card checks and 200 expected exits.");
+  let baseline:
+    | {
+        graph: string;
+        revision: number;
+        mode: "test" | "live";
+        identity: string;
+      }
+    | undefined;
+  const results = [];
+  const totals = {
+    matched: 0,
+    mismatched: 0,
+    unscorable: 0,
+    total: checks.length,
+  };
+  for (const entry of cases) {
+    const context = await inspectionContext(storage, entry.run).catch(
+      () => undefined,
+    );
+    if (
+      !context ||
+      context.report.status !== "complete" ||
+      (context.report.mode !== "test" && context.report.mode !== "live") ||
+      !context.evaluationIdentity
+    )
+      throw Error(
+        "Choose complete runs with verified graph pins, grants and a known data mode.",
+      );
+    const { graph, revision, mode } = context.report;
+    if (baseline && baseline.identity !== context.evaluationIdentity)
+      throw Error(
+        "Use one graph revision, data mode, runtime and identical recorded grants and budgets.",
+      );
+    baseline ??= {
+      graph,
+      revision,
+      mode,
+      identity: context.evaluationIdentity,
+    };
+    const rows = checkRoutes(context, entry.checks);
+    for (const row of rows) totals[row.outcome]++;
+    results.push({ run: entry.run, checks: rows });
+  }
+  if (!baseline) throw Error("Choose a run.");
+  const { graph, revision, mode } = baseline;
+  return {
+    graph,
+    revision,
+    mode,
+    totals,
+    cases: results,
+    evidence:
+      mode === "test" ? "Synthetic conformance" : "Recorded route conformance",
+    limitation:
+      "Checks only the selected paths and grouped exit counts. Intent, field support and quality are unverified. No independent labels or promotion approval.",
+  };
+}
+
+export type RouteEvaluation = Awaited<ReturnType<typeof evaluateRunRoutes>>;

@@ -75,6 +75,24 @@ function graphChanges(before: GraphDefinition, after: GraphDefinition) {
   };
 }
 
+// Compare saved authority separately from observed calls. Even an unused
+// grant matters. Neither its identifier nor the amount leaves the server.
+function grantChanges(
+  before: ReadonlyMap<string, number> | undefined,
+  after: ReadonlyMap<string, number> | undefined,
+) {
+  if (!before || !after) return null;
+  const diff = { added: 0, removed: 0, limitsRaised: 0, limitsLowered: 0 };
+  for (const [id, limit] of before) {
+    const next = after.get(id);
+    if (next === undefined) diff.removed++;
+    else if (next > limit) diff.limitsRaised++;
+    else if (next < limit) diff.limitsLowered++;
+  }
+  for (const id of after.keys()) if (!before.has(id)) diff.added++;
+  return diff;
+}
+
 const counts = ({
   revision,
   invocations,
@@ -120,6 +138,7 @@ export async function compareRuns(
     before: counts(a.report),
     after: counts(b.report),
     runtimePinsChanged: a.runtimeFingerprint !== b.runtimeFingerprint,
+    grantChanges: grantChanges(a.grants, b.grants),
     ...graphChanges(a.root, b.root),
     ...changedRoutes(a.report, b.report),
   };

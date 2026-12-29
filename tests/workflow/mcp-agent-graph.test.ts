@@ -194,6 +194,7 @@ test("an MCP-authored handoff runs only after a cited observation and skips the 
     graph: "linen",
     mode: "test",
     partial: false,
+    grantChanges: { added: 0, removed: 0, limitsRaised: 0, limitsLowered: 0 },
     cards: { added: [], removed: [], changed: [] },
     wiringChanged: false,
     before: { revision: 1, effects: { sourceReads: 1 } },
