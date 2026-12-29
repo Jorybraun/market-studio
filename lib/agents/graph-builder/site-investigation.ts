@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { leadOnlyURL, leadGap } from "../../research/lead-source";
 import { graphDefinition, id, type GraphDefinition } from "../../workflow";
 import { isSiteReview, siteReview } from "../../workflow/company-review";
 import { researchModelRefs } from "../../workflow-operations/models";
@@ -113,6 +114,7 @@ export function siteInvestigation(
         throw Error(
           "Use canonical HTTPS pages without credentials, ports, queries or fragments.",
         );
+      if (leadOnlyURL(page)) throw Error(leadGap);
       return url.hostname;
     }),
   );
