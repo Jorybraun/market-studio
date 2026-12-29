@@ -1,3 +1,4 @@
+import type { LanguageModel } from "ai";
 import { isIP } from "node:net";
 import { z } from "zod";
 import type { Json } from "../workflow/contract";
@@ -34,6 +35,8 @@ export type AgentModelVersion = {
 };
 export type AgentModel = {
   version: AgentModelVersion;
+  // Native tool calls for new Eve cards. Earlier revisions retain their pins.
+  languageModel?: () => Exclude<LanguageModel, string>;
   // The most one call with this input can cost.
   worstCost(call: AgentCall): number;
   complete(

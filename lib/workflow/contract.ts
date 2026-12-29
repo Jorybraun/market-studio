@@ -104,6 +104,8 @@ export type OperationContext = {
   // a foreach.
   path: readonly string[];
   signal: AbortSignal;
+  // A graph input alone cannot prove another operation obtained a result.
+  hasModelEvidence?(fingerprint: string): Promise<boolean>;
   // Every provider or model call goes through here. The runtime checks the grant,
   // reserves budget, and journals the result. Replay returns the journaled result.
   // A call with an unknown outcome is held and never sent again automatically.
@@ -147,6 +149,13 @@ export type Operation = {
   listens?(config: unknown): { event: string; type: string };
   // The version of what this config uses, such as a model. Each run pins it.
   pin?(config: unknown): string;
+  // Bind a narrow claim digest to the journal key that generated it.
+  modelEvidence?(value: Json): {
+    fingerprint: string;
+    key: string;
+    model: string;
+    fixture: boolean;
+  }[];
   // Why this config cannot run on this server, if it cannot.
   unready?(config: unknown): string | undefined;
   run(

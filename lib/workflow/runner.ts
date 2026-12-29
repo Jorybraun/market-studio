@@ -23,6 +23,7 @@ import {
   type Library,
 } from "./graph";
 import { digest, toJson } from "./json";
+import { ModelEvidence } from "./model-evidence";
 import { buildManifest, requiredGrants } from "./manifest";
 import {
   LeaseLost,
@@ -463,6 +464,7 @@ const stopped = (key: string) =>
   Error(`Stopped after "${key}" returned no confirmed outcome`);
 
 class LiveHost implements Host {
+  private readonly evidence: ModelEvidence;
   readonly signal: AbortSignal;
   private readonly storage: WorkflowStorage;
   private readonly catalog: OperationCatalog;
@@ -489,6 +491,10 @@ class LiveHost implements Host {
     this.lease = lease;
     this.signal = signal;
     this.effectTimeoutMs = effectTimeoutMs;
+    this.evidence = new ModelEvidence(
+      run.manifest.dependencies.data,
+      (path, key) => storage.effect(run.id, path, key),
+    );
   }
 
   note(...args: Parameters<Host["note"]>) {
@@ -502,7 +508,11 @@ class LiveHost implements Host {
   async operation(...[node, path, inputs]: Call) {
     // On decision or lease recovery only unfinished work can run again.
     const saved = await this.storage.outcome(this.run.id, path);
-    if (saved) return saved;
+    if (saved) {
+      const op = this.catalog.get(operationKey(node.operation, node.revision))!;
+      this.evidence.observe(op, path, saved.value);
+      return saved;
+    }
     const prior = this.failures.get(pathKey(path));
     if (prior && !this.retry) throw prior;
     const waits = (await this.storage.holds(this.run.id, path)).filter(
@@ -527,6 +537,7 @@ class LiveHost implements Host {
       operation.effect === "pure" ? [] : grantsOf(operation, config),
       cardLimitMicros(config),
     );
+    effects.context.hasModelEvidence = this.evidence.has;
     let result: OperationResult;
     try {
       result = await operation.run(effects.context, {
@@ -545,6 +556,7 @@ class LiveHost implements Host {
         { path: [...path], port, value },
         summary,
       );
+      this.evidence.observe(operation, path, value);
       return { port, value };
     }
     await this.storage.hold(this.lease, {
@@ -710,6 +722,7 @@ function abortable<T>(
 }
 
 class ReplayHost implements Host {
+  private readonly evidence: ModelEvidence;
   readonly signal = new AbortController().signal;
   readonly results = new Map<string, { port: string; value: Json }>();
   readonly missing: Replay["missing"] = [];
@@ -727,6 +740,10 @@ class ReplayHost implements Host {
     for (const effect of effects)
       this.effects.set(pathKey([...effect.path, effect.key]), effect);
     this.holds = new Map(holds.map((hold) => [hold.id, hold]));
+    this.evidence = new ModelEvidence(
+      run.manifest.dependencies.data,
+      async (path, key) => this.effects.get(pathKey([...path, key])),
+    );
   }
 
   async note() {}
@@ -756,6 +773,7 @@ class ReplayHost implements Host {
         asOf: this.run.asOf,
         seed: this.run.seed,
         event: startedBy(this.run),
+        hasModelEvidence: this.evidence.has,
         path,
         signal: this.signal,
         effect: async <T extends Json>(
@@ -779,6 +797,7 @@ class ReplayHost implements Host {
       if (result.type === "emit") {
         const { port, value } = result;
         this.results.set(pathKey(path), { port, value });
+        this.evidence.observe(operation, path, value);
         return { port, value };
       }
       const hold = this.holds.get(waitHold(this.run.id, path, index));

@@ -3,7 +3,7 @@ import type {
   GraphDefinition,
   GraphNode,
 } from "../../../lib/workflow/contract";
-import { operationOf, type Workspace } from "./model";
+import { operationOf, words, type RunSnapshot, type Workspace } from "./model";
 
 type Agent = Extract<GraphNode, { kind: "operation" }>;
 type Card = {
@@ -15,12 +15,14 @@ type Card = {
 
 export function AgentRoster({
   graph,
+  run,
   workspace,
   resolve,
   open,
   viewing,
 }: {
   graph: GraphDefinition;
+  run?: RunSnapshot;
   workspace: Workspace;
   resolve: (id: string, revision: number) => GraphDefinition | undefined;
   open: (path: string[], id: string) => void;
@@ -51,6 +53,7 @@ export function AgentRoster({
     }
   }
   collect(graph, [], []);
+  const handoffs = run?.specialistHandoffs ?? [];
   return (
     <section className="gs-trace" aria-label="Agent cards">
       <div>
@@ -61,6 +64,44 @@ export function AgentRoster({
             : "Open a card to edit its latest draft. A saved parent keeps its pinned revision."}
         </p>
       </div>
+      {handoffs.length > 0 && (
+        <section aria-label="Specialist handoffs">
+          <h3>Specialist handoffs</h3>
+          <small>
+            {run?.dataMode === "test" ? "Fictional test data · " : ""}Research
+            suggestions for review
+          </small>
+          {handoffs.map((h, index) => (
+            <details key={index}>
+              <summary>
+                {h.company} · {words(h.specialist)} →{" "}
+                {h.route ? words(h.route) : "Abstained"}
+              </summary>
+              <p>{h.reason}</p>
+              <p>Unknown — {h.unknown}</p>
+              <p>
+                <strong>Next check</strong> · {h.nextCheck}
+              </p>
+              {h.citations.map((c) => (
+                <div key={c.claimId}>
+                  <blockquote>{c.excerpt}</blockquote>
+                  <a href={c.url} target="_blank" rel="noreferrer">
+                    {new URL(c.url).hostname}
+                  </a>
+                  <small>
+                    {c.fixture && "Fixture · "}
+                    {c.verdict === "contradicted"
+                      ? "Contrary passage"
+                      : "Supported passage"}{" "}
+                    · {c.dated?.slice(0, 10) ?? "Undated"} · Observed{" "}
+                    {c.observedAt.slice(0, 10)}
+                  </small>
+                </div>
+              ))}
+            </details>
+          ))}
+        </section>
+      )}
       {!cards.length && (
         <p>No agent cards yet. Add an agent or ask Eve to design one.</p>
       )}
@@ -85,7 +126,17 @@ export function AgentRoster({
                 ? node.config.prompt
                 : node.brief || description}
             </span>
+            {typeof node.config.goal === "string" && (
+              <span>{node.config.goal}</span>
+            )}
             {tools.length > 0 && <small>{tools.join(" · ")}</small>}
+            {typeof node.config.maxSteps === "number" &&
+              typeof node.config.spendingLimitCents === "number" && (
+                <small>
+                  {node.config.maxSteps} steps · Up to $
+                  {(node.config.spendingLimitCents / 100).toFixed(2)}
+                </small>
+              )}
           </button>
         );
       })}

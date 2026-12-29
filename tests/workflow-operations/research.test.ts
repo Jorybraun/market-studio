@@ -1,4 +1,6 @@
 import { shown } from "../../lib/workflow-operations/function";
+import { digest } from "../../lib/workflow/json";
+import { agentHandoffs } from "../../app/components/graph-studio/agent-handoffs";
 import { researchModelKey } from "../../lib/workflow-operations/dependencies";
 import { researchModelRefs } from "../../lib/workflow-operations/models";
 import { createServer } from "node:http";
@@ -464,6 +466,73 @@ it("reads and independently verifies a fact, then packages it for review", async
   expect(packet).toMatchObject({
     port: "approved",
     value: { note: "Checked" },
+  });
+});
+
+it("a reread under the same claim ID cannot relabel an earlier specialist handoff", async () => {
+  const { studio, cohort, checked } = await facts("supported");
+  const [claim] = checked.value.claims;
+  const decision = {
+    agent: "eve:fixture@" + "b".repeat(64),
+    reason: "See the checked quote.",
+    choice: "research",
+    unknown: "Volume is uncertain.",
+    nextCheck: "Confirm with the operator.",
+    evidence: [claim.id],
+    evidenceDigests: { [claim.id]: digest(claim) },
+  };
+  const review = async (claims: typeof checked.value.claims) => {
+    const member = {
+      ...checked.value,
+      claims,
+      decisions: { analyst: decision },
+    };
+    const packet = await studio.emit(
+      "review-packet",
+      { cohort: { ...cohort.value, members: [member] } },
+      {},
+      { decision: { choice: "approved", note: "Checked" } },
+    );
+    return packet.value;
+  };
+  const first = await review([claim]);
+  expect(first.companies[0].decisions.analyst.choice).toBe("research");
+  expect(agentHandoffs(first)).toMatchObject([{ route: "research" }]);
+  const replacement = {
+    ...claim,
+    check: {
+      ...(claim.check as object),
+      passage: {
+        ...(claim.check as { passage: object }).passage,
+        excerpt: "Another finding on the same page.",
+      },
+    },
+  };
+  for (const claims of [[replacement], [claim, replacement], []]) {
+    const stale = structuredClone(first);
+    stale.companies[0].facts = claims;
+    expect(agentHandoffs(stale)).toEqual([]);
+    const changed = await review(claims);
+    const row = changed.companies[0];
+    expect(row.decisions.analyst).toMatchObject({ choice: null, evidence: [] });
+    expect(row.unknowns).toContainEqual(
+      expect.stringMatching(/analyst: .*evidence/i),
+    );
+    expect(agentHandoffs(changed)).toMatchObject([
+      { specialist: "analyst", route: null, citations: [] },
+    ]);
+    expect(changed.id).not.toBe(first.id);
+  }
+  expect(first.companies[0].decisions.analyst).toEqual(decision);
+  const reread = await studio.emit(
+    "read-facts",
+    { company: { ...checked.value, decisions: { analyst: decision } } },
+    { kind: "work_volume" },
+  );
+  expect(reread.value.claims[0].id).toBe(claim.id);
+  expect(reread.value.decisions.analyst).toMatchObject({
+    choice: null,
+    evidence: [],
   });
 });
 

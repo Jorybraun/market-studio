@@ -19,8 +19,10 @@ import {
   researchModelKey,
   type OperationDependencies,
 } from "./dependencies";
+import { withClaimProof } from "./claim-proof";
 import { savedEvidence } from "./evidence";
 import { enrichmentStudyOperations } from "./investigator";
+import { currentDecisions } from "./packet";
 import { choices } from "./routing";
 import { digest, type Claim, type Company } from "./values";
 
@@ -499,15 +501,13 @@ export function agentOperations(dependencies: OperationDependencies) {
         }
         const ids = new Set(claims.map((c) => c.id));
         const proposed = claims.filter((c) => c.status === "proposed").length;
+        const next = {
+          ...company,
+          claims: [...company.claims.filter((c) => !ids.has(c.id)), ...claims],
+        };
         return {
           port: proposed ? "read" : "unknown",
-          value: {
-            ...company,
-            claims: [
-              ...company.claims.filter((c) => !ids.has(c.id)),
-              ...claims,
-            ],
-          },
+          value: { ...next, decisions: currentDecisions(next) },
           summary:
             `${company.row.company_name}: ${proposed} proposed from ${claims.length} passages` +
             (collected.length > claims.length
@@ -595,6 +595,7 @@ export function agentOperations(dependencies: OperationDependencies) {
             check: toJson(check),
           });
         }
+        const next = { ...company, claims };
         const count = (status: Claim["status"]) =>
           claims.filter((c) => c.status === status).length;
         return {
@@ -604,17 +605,17 @@ export function agentOperations(dependencies: OperationDependencies) {
             : count("supported")
               ? "supported"
               : "unknown",
-          value: { ...company, claims },
+          value: { ...next, decisions: currentDecisions(next) },
           summary: `${company.row.company_name}: ${count("supported")} supported, ${count("contradicted")} contradicted, ${count("unknown") + count("proposed")} unknown`,
         };
       },
     });
   return [
     decide,
-    read(1),
-    verify(1),
-    read(2),
-    verify(2),
+    withClaimProof(read(1), "read"),
+    withClaimProof(verify(1), "verify"),
+    withClaimProof(read(2), "read"),
+    withClaimProof(verify(2), "verify"),
     ...enrichmentStudyOperations(dependencies),
   ];
 }

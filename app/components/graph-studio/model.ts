@@ -73,6 +73,9 @@ export type RunSnapshot = {
   trace: TraceEvent[];
   holds: Hold[];
   reviewedPackets?: { choice: string; payload: Json }[];
+  specialistHandoffs?: ReturnType<
+    typeof import("./agent-handoffs").agentHandoffs
+  >;
   experiments?: import("../../../lib/workflow/enrichment-study").StudyState;
   observations?: { key: string; value: Json; verified?: boolean }[];
   incomplete?: {
@@ -298,7 +301,7 @@ export const reusable = (node: GraphNode) =>
     ? undefined
     : ["function", "custom-function"].includes(node.operation)
       ? "function"
-      : node.operation === "agent"
+      : ["agent", "company-specialist"].includes(node.operation)
         ? "agent"
         : undefined;
 

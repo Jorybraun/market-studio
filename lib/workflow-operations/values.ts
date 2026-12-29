@@ -149,7 +149,10 @@ const company = z.strictObject({
     z.strictObject({
       choice: z.string().nullable(),
       reason: z.string(),
+      unknown: z.string().min(1).max(500).optional(),
+      nextCheck: z.string().min(1).max(500).optional(),
       evidence: z.array(z.string()),
+      evidenceDigests: z.record(hash, hash).optional(),
       agent: z.string(),
     }),
   ),
