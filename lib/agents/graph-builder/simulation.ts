@@ -21,6 +21,28 @@ export const simulatedPlanner: GraphBuilderModel = () =>
       if (checked.success)
         return call("propose_workflow", { draft: checked.data.draft });
       const graph = graphDefinition.safeParse(toolResults[0].output);
+      if (graph.success && toolResults.length === 1) {
+        const loop = graph.data.nodes.find((n) => n.kind === "loop");
+        if (
+          loop &&
+          graph.data.outputs.experiments?.type === "enrichment-study"
+        ) {
+          const { goal } = z
+            .object({ goal: z.string() })
+            .parse(JSON.parse(lastUserMessage ?? "{}"));
+          return call("validate_workflow", {
+            summary: "Simulated study title change",
+            assumptions: ["The loop body and limits stay pinned."],
+            subgraphs: [],
+            changes: [
+              {
+                type: "replaceNode",
+                node: { ...loop, title: goal.slice(0, 120) },
+              },
+            ],
+          });
+        }
+      }
       if (
         graph.success &&
         toolResults.length === 1 &&

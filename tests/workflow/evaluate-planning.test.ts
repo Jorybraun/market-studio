@@ -12,6 +12,7 @@ import { sha256 } from "../../lib/research/passages";
 import { Store } from "../../lib/store";
 import { toJson } from "../../lib/workflow/json";
 import type { Effect, Run } from "../../lib/workflow/storage";
+import { nativeStudyOperations } from "../../lib/workflow-operations/eve-study";
 import { enrichmentStudyOperations } from "../../lib/workflow-operations/investigator";
 import { researchModelRefs } from "../../lib/workflow-operations/models";
 import {
@@ -49,6 +50,7 @@ const asOf = "2026-01-01T00:00:00.000Z";
 const goal = "What could explain a delay in processing returns?";
 
 type FixtureOptions = {
+  native?: boolean;
   alterClaim?: (claim: Claim) => void;
   origin?: "fixture" | "live";
   url?: string;
@@ -224,7 +226,11 @@ async function setup(options: FixtureOptions = {}) {
     async (_, { inputs }) =>
       emit(toJson(await sample(String(inputs.scenario), options)), "cohort"),
   );
-  const catalog = catalogOf(source, ...enrichmentStudyOperations(dependencies));
+  const catalog = catalogOf(
+    source,
+    ...enrichmentStudyOperations(dependencies),
+    ...(options.native ? nativeStudyOperations(dependencies) : []),
+  );
   const session = connect(file, catalog, { dependencies: { data: "test" } });
   const {
     definitions: [body, root],
@@ -275,9 +281,25 @@ async function setup(options: FixtureOptions = {}) {
 }
 
 test("scores changed evidence against independent first-action, priority and stop labels", async () => {
-  const { storage, workflow, run } = await setup();
+  await scoreEvidenceChange(false);
+});
+
+test("native Eve earns adaptation credit only when the changed passage requires a different decision", async () => {
+  await scoreEvidenceChange(true);
+});
+
+async function scoreEvidenceChange(native: boolean) {
+  const { storage, workflow, run } = await setup({ native });
   const before = await run("supported");
   const after = await run("contrary");
+  if (native) {
+    for (const id of [before, after]) {
+      const effects = await storage.effects(id);
+      expect(effects).toHaveLength(8);
+      for (const effect of effects)
+        expect(effect.receipt).toMatchObject({ framework: "eve@1.30.0" });
+    }
+  }
   const args = suite(before, after);
   const report = await evaluatePlanning(storage, args);
   expect(report).toMatchObject({
@@ -316,7 +338,7 @@ test("scores changed evidence against independent first-action, priority and sto
     adaptation: { value: 0 },
     pairs: [{ actionChanged: true, pass: false }],
   });
-});
+}
 
 test("keeps empty cohorts in the denominator and distinguishes no proposal from abstention", async () => {
   const { storage, run } = await setup();
