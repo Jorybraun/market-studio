@@ -12,6 +12,7 @@ import { followUpReview } from "../../../lib/workflow/follow-up";
 import { evidence } from "../../../lib/workflow/data";
 import { Status } from "./GraphCanvas";
 import { ResearchList } from "./ResearchList";
+import { HistoryPanel } from "./RunHistory";
 import { CompanySummary } from "./CompanySummary";
 import {
   graphKey,
@@ -630,6 +631,19 @@ export function Trace({
       <small>
         {root?.name} r{run.revision}
       </small>
+      {root && (
+        <HistoryPanel
+          key={JSON.stringify([
+            run.id,
+            run.state,
+            run.trace.at(-1)?.sequence,
+            run.holds.map((h) => h.id),
+          ])}
+          id={run.id}
+          title={(path) => pathTitles(path, root, revisions).join(" / ")}
+          onShow={onShow}
+        />
+      )}
       {run.holds.map((h) => (
         <Decision
           key={h.path.join("/") + h.attempt}

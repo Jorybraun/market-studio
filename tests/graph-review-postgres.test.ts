@@ -80,6 +80,8 @@ it.skipIf(process.env.STUDIO_LOCAL_POSTGRES_TEST !== "1")(
         expect(current?.report.effects).toMatchObject({
           modelCalls: 1,
           sourceReads: 1,
+          done: 1,
+          started: 0,
           unknown: 1,
           unpriced: 1,
           reservedMicros: 200,

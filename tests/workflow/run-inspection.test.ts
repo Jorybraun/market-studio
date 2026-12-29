@@ -2,7 +2,13 @@ import { mockModel } from "eve/evals";
 import { expect, test, vi } from "vitest";
 import { buildGraph, type BuildRequest } from "../../lib/agents/graph-builder";
 import { createOperationCatalog } from "../../lib/workflow-operations";
-import { summarizeTrace } from "../../lib/workflow/run-inspection";
+import { runHistory, summarizeTrace } from "../../lib/workflow/run-inspection";
+import {
+  decisionHistory,
+  recordedOutputs,
+} from "../../lib/workflow/run-history";
+import { digest } from "../../lib/workflow/json";
+import type { Run } from "../../lib/workflow/storage";
 import type { TraceEvent } from "../../lib/workflow/contract";
 import { body, graph, op, port } from "./fixture";
 import { connect, workspace, save, start } from "./workspace";
@@ -69,6 +75,34 @@ test("Eve sees only transitive run pins and cannot read the workspace catalogue,
   const reviewRun = await start(s, ref, {});
   await s.workflow.save({ ...child, name: secret }, 1);
   await s.workflow.save({ ...child, id: "other", name: secret }, 0);
+  const history = await runHistory(s.storage, reviewRun);
+  expect(history?.outputOrigins).toEqual([
+    {
+      output: "scope",
+      path: ["inner", "inner", "target"],
+      port: "market",
+      graph: "child",
+      revision: 1,
+      operation: "define-market",
+      operationRevision: 1,
+    },
+  ]);
+  expect(JSON.stringify(history)).not.toContain(secret);
+  const run = (await s.storage.run(reviewRun))!;
+  const changed = structuredClone(run);
+  changed.manifest.graphs["child@1"] = "wrong";
+  expect(await recordedOutputs(s.storage, changed)).toEqual({
+    outputOrigins: [],
+    unresolvedOutputs: ["scope"],
+  });
+  expect(
+    (
+      await recordedOutputs(s.storage, {
+        ...run,
+        outputs: { scope: "changed" },
+      })
+    ).outputOrigins,
+  ).toEqual([]);
   const effects = vi.spyOn(s.storage, "effects");
   const full = vi.spyOn(s.storage, "run");
   const data = vi.spyOn(s.storage, "allData");
@@ -142,6 +176,84 @@ const event: TraceEvent = {
   summary: secret,
   at: secret,
 };
+test("a custom sent choice does not establish a sender report or hide call recovery", () => {
+  const root = graph("desk", {}, {}, [op("choose", "ask-person")], []);
+  const row = {
+    kind: "wait",
+    path: '["choose"]',
+    choice: "sent",
+    actor: "operator",
+    decided_at: "2026-02-01T12:00:00Z",
+  } as const;
+  const history = decisionHistory({ root, library: [] }, [
+    row,
+    { ...row, kind: "effect", choice: "stop" },
+    { ...row, kind: "effect", choice: "retry" },
+    { ...row, choice: secret },
+  ]);
+  expect(history.recent.map(({ kind, choice }) => [kind, choice])).toEqual([
+    ["wait", "sent"],
+    ["effect", "stop"],
+    ["effect", "retry"],
+    ["wait", "other"],
+  ]);
+  expect(history.handoffs.reportedSent).toBe(0);
+  expect(history.decisions).toMatchObject({ operator: 4, retries: 1 });
+  expect(JSON.stringify(history)).not.toContain(secret);
+});
+
+test("output attribution reads only the pinned emitter and leaves ambiguous or mismatched exits unresolved", async () => {
+  const root = graph(
+    "desk",
+    {},
+    { report: port("number"), ambiguous: port("number") },
+    [op("primary", "number"), op("other", "number")],
+    [
+      "primary.n > output.report",
+      "primary.n > output.ambiguous",
+      "other.n > output.ambiguous",
+    ],
+  );
+  const run: Run = {
+    graph: root.id,
+    revision: 1,
+    status: "complete",
+    id: "run",
+    traceId: "trace",
+    event: { id: "event", type: "example" },
+    inputs: {},
+    asOf: "2026-01-01",
+    seed: "seed",
+    grants: [],
+    manifest: {
+      graphs: { "desk@1": digest(root) },
+      operations: {},
+      dependencies: {},
+    },
+    outputs: { report: 4, ambiguous: 4 },
+    error: null,
+    createdAt: "2026-01-01",
+  };
+  const row = { path: ["primary"], port: "n", value: 4 };
+  const outcome = vi.fn(async () => row);
+  const storage = { graph: async () => root, outcome };
+  const trail = await recordedOutputs(storage, run);
+  expect(outcome).toHaveBeenCalledExactlyOnceWith("run", ["primary"]);
+  expect(trail.unresolvedOutputs).toEqual(["ambiguous"]);
+  expect(trail.outputOrigins).toMatchObject([
+    { path: ["primary"], output: "report", port: "n" },
+  ]);
+  for (const wrong of [{ path: ["other"] }, { port: "other" }, { value: 8 }]) {
+    outcome.mockResolvedValueOnce({ ...row, ...wrong });
+    expect((await recordedOutputs(storage, run)).outputOrigins).toEqual([]);
+  }
+  outcome.mockClear();
+  expect(
+    (await recordedOutputs(storage, { ...run, status: "held" })).outputOrigins,
+  ).toEqual([]);
+  expect(outcome).not.toHaveBeenCalled();
+});
+
 test("inspection counts the last status per item and withholds trace content and keys", () => {
   const report = summarizeTrace([
     event,
@@ -217,6 +329,21 @@ test.each(["batch", "authority", "ordinary", "other-card"] as const)(
               revision: 1,
               mode: "test",
               status: "failed",
+              decisions: {
+                operator: 0,
+                agent: 0,
+                timer: 0,
+                other: 0,
+                pending: 0,
+                retries: 0,
+              },
+              handoffs: {
+                offered: 0,
+                claimed: 0,
+                reportedSent: 0,
+                reportedFailed: 0,
+                unresolved: 0,
+              },
               ...summarizeTrace([
                 { ...event, status: "failed", path: ["reader"] },
                 { ...event, status: "skipped", path: ["peer"] },
@@ -226,6 +353,7 @@ test.each(["batch", "authority", "ordinary", "other-card"] as const)(
                 sourceReads: 0,
                 other: 0,
                 started: 0,
+                done: 0,
                 unknown: 1,
                 reportedCostMicros: 0,
                 unpriced: 1,
