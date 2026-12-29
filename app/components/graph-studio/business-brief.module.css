@@ -1,0 +1,70 @@
+.dialog {
+  width: min(540px, calc(100vw - 24px));
+  margin: auto;
+  padding: 22px;
+  max-height: calc(100dvh - 40px);
+  background: var(--card);
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+  box-shadow: 0 12px 64px #12182026;
+}
+.dialog::backdrop {
+  background: #161c2a55;
+}
+.dialog[open],
+.dialog form,
+.dialog fieldset,
+.dialog label,
+.dialog article {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.dialog fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.dialog label {
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.dialog :is(input, textarea) {
+  width: 100%;
+  font-weight: 400;
+  min-width: 0;
+}
+.dialog :is(article, h3) {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.dialog p {
+  line-height: 1.5;
+  color: var(--muted);
+  white-space: pre-line;
+}
+.dialog button {
+  justify-self: start;
+}
+.dialog h2 {
+  font-size: 20px;
+}
+.dialog h3 {
+  font-size: 16px;
+}
+.dialog article {
+  background: var(--paper);
+  padding: 12px;
+  border-radius: 8px;
+}
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}

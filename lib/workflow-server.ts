@@ -160,7 +160,13 @@ const state = globalThis as typeof globalThis & {
   workflowServer?: ReturnType<typeof create>;
   workflowWorkers?: () => Promise<void>;
 };
-export const workflowServer = () => (state.workflowServer ??= create());
+export const workflowServer = () =>
+  (state.workflowServer ??= create().catch((error) => {
+    // All callers share one startup attempt. A later request can retry a
+    // transient initialization failure without restarting the process.
+    state.workflowServer = undefined;
+    throw error;
+  }));
 
 export async function wakeWorkflows() {
   const { workflow } = await workflowServer();

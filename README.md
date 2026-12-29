@@ -143,6 +143,16 @@ Paid web search is off unless `STUDIO_CONTEXT_DEV_CALLS` is set. It is the total
 
 Market Studio never sends email. The agent claims an approved draft, sends it from its own account, then reports the result and any reply. Each draft can be claimed once.
 
+## Review a private business brief
+
+In an authenticated hosted workspace, open **Business brief** to review the seller's offer, goals, constraints and lessons. Each reference contains a title and a reviewed summary. Revoking a reference removes that summary from the current record. Reopen the latest revision before retrying a conflicting edit. The brief remains separate from prospect records, graph inputs, model context and MCP. It does not upload files or provide automatic memory to Eve.
+
+The panel requires an explicit server-side `STUDIO_TENANT_ID`, an authenticated HTTPS session and separate UI and MCP credentials. It stays closed in local and test mode. This version binds one business to a server configuration.
+
+Migration 002 adds the tenant-scoped brief table. Run migrations as a schema owner. Give the separate application role only the required table privileges (SELECT, INSERT and UPDATE for this table), without ownership or row-security bypass. The CLI and startup worker serialize pending migrations in one transaction. A failure rolls the batch back and the next request can retry startup. For application rollback, retain the table and revert the code. Verify actual grants and tenant separation before hosted rollout.
+
+To rehearse locally with `initdb` and `pg_ctl` on PATH, run `STUDIO_LOCAL_POSTGRES_TEST=1 npm test -- --maxWorkers=1 tests/business-postgres.test.ts`. The test creates a private disposable PostgreSQL cluster on a Unix socket, exercises concurrent migration, isolation and revocation, then stops and removes that cluster.
+
 ## Hosted production on Vercel
 
 Local `npm run studio` stays SQLite, loopback and QuickJS. Production uses Neon Postgres, Vercel Workflows and AI Gateway. Do not deploy until that is separately approved.

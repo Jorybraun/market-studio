@@ -14,6 +14,7 @@ import { AgentRoster } from "./AgentRoster";
 import type { AccountEntry } from "./account-history";
 import { errorText, send } from "./client";
 import { Config } from "./Config";
+import { BusinessBrief } from "./BusinessBrief";
 import { EveBar } from "./EveBar";
 import type { BriefFields } from "./ResearchBrief";
 import { GraphCanvas, Status, type Flow, type Selection } from "./GraphCanvas";
@@ -863,6 +864,7 @@ export function GraphStudio() {
         <button disabled={fetching} onClick={() => openAccounts()}>
           {fetching ? "Loading…" : "Companies"}
         </button>
+        <BusinessBrief />
         <span className="gs-state" role="status" aria-label="Save state">
           {viewing && run
             ? `Showing r${run.revision} from run ${run.number}`
