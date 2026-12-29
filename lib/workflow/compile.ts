@@ -12,6 +12,9 @@ import { BudgetExceeded, LeaseLost, type Note } from "./storage";
 type Values = Record<string, Json>;
 type Path = readonly string[];
 type OperationNode = Extract<GraphNode, { kind: "operation" }>;
+type Incoming = (
+  input: string,
+) => { node: OperationNode; port: string } | undefined;
 type ForeachNode = Extract<GraphNode, { kind: "foreach" }>;
 
 // The live host owns the journal. Replay uses a read-only host.
@@ -21,6 +24,7 @@ export interface Host {
     node: OperationNode,
     path: Path,
     inputs: Values,
+    incoming: Incoming,
   ): Promise<{ port: string; value: Json }>;
   note(note: Note): Promise<void>;
   collected?(path: Path): string | undefined;
@@ -184,7 +188,21 @@ export class Program {
             });
             return {};
           }
-          return this.execute(node, path, values);
+          // Resolve the edge that actually delivered this input. Never look
+          // through graph inputs, subgraphs, siblings or previous iterations.
+          return this.execute(node, path, values, (input) => {
+            const edge = incoming(node.id).find(
+              ({ from, to }) =>
+                to.port === input &&
+                Object.hasOwn(settled.get(from.node)!, from.port),
+            );
+            if (!edge || edge.from.node === "input") return;
+            const producer = definition.nodes.find(
+              (n) => n.id === edge.from.node,
+            );
+            if (producer?.kind === "operation")
+              return { node: producer, port: edge.from.port };
+          });
         });
         settled.set(node.id, outputs);
         return Object.keys(outputs);
@@ -205,6 +223,7 @@ export class Program {
     node: GraphNode,
     path: Path,
     inputs: Values,
+    incoming: Incoming,
   ): Promise<Values> {
     if (node.kind === "operation") {
       // Never hold a slot while waiting for a nested graph to acquire one.
@@ -212,7 +231,12 @@ export class Program {
       else await new Promise<void>((resolve) => this.waiting.push(resolve));
       try {
         this.host.signal.throwIfAborted();
-        const { port, value } = await this.host.operation(node, path, inputs);
+        const { port, value } = await this.host.operation(
+          node,
+          path,
+          inputs,
+          incoming,
+        );
         return { [port]: value };
       } finally {
         const next = this.waiting.shift();

@@ -110,6 +110,16 @@ export type OperationContext = {
   signal: AbortSignal;
   // A graph input alone cannot prove another operation obtained a result.
   hasModelEvidence?(fingerprint: string): Promise<boolean>;
+  // Only for the saved-page reader. The host resolves the actual direct
+  // collector in this invocation. No caller-selected journal keys or paths.
+  collectionProof?(input: string): Promise<
+    | {
+        path: readonly string[];
+        inputHash: string;
+        seal: string;
+      }
+    | undefined
+  >;
   // Every provider or model call goes through here. The runtime checks the grant,
   // reserves budget, and journals the result. Replay returns the journaled result.
   // A call with an unknown outcome is held and never sent again automatically.
