@@ -5,7 +5,8 @@ import type {
   Json,
   OperationCatalog,
 } from "./contract";
-import { findGraph, nodePorts, type Library } from "./graph";
+import { findGraph, type Library } from "./graph";
+import { compileWorkflow } from "./langgraph";
 import { BudgetExceeded, LeaseLost, type Note } from "./storage";
 
 type Values = Record<string, Json>;
@@ -82,6 +83,11 @@ async function parallel<T, R>(
   await Promise.all(
     Array.from({ length: Math.min(limit, list.length) }, worker),
   );
+  settle(errors);
+  return results;
+}
+
+function settle(errors: { index: number; error: unknown }[]) {
   if (errors.length) {
     errors.sort((a, b) => a.index - b.index);
     const first =
@@ -93,13 +99,16 @@ async function parallel<T, R>(
       errors[0];
     throw first.error;
   }
-  return results;
 }
 
-/** Walk a pinned DAG from its inputs. A committed operation is its checkpoint.
+/** LangGraph schedules the pinned cards. Studio journals each operation.
  * Body calls have their own input/port maps and share only the host and limit.
  */
 export class Program {
+  private readonly graphs = new Map<
+    GraphDefinition,
+    ReturnType<typeof compileWorkflow>
+  >();
   private active = 0;
   private readonly waiting: (() => void)[] = [];
 
@@ -154,24 +163,19 @@ export class Program {
       return values;
     };
 
-    // A skipped source still settles with no ports. Joins wait for *all*
-    // sources, including those on a longer branch or an optional input.
-    const pending = new Set(definition.nodes);
-    while (pending.size) {
-      const ready = [...pending].filter(({ id }) =>
-        incoming(id).every(({ from }) => settled.has(from.node)),
-      );
-      if (!ready.length) throw Error("Graph cannot advance");
-      await parallel(ready, parallelism, async (node) => {
+    let compiled = this.graphs.get(definition);
+    if (!compiled) {
+      compiled = compileWorkflow(definition, this.library, this.catalog);
+      this.graphs.set(definition, compiled);
+    }
+    const stops = await compiled.invoke(
+      Object.keys(inputs),
+      async (node, skipped) => {
         const path = [...scope, node.id];
         const outputs = await this.guard(path, async () => {
+          // Read even on a skip so a duplicate arrival still fails closed.
           const values = read(node.id);
-          const ports = nodePorts(node, this.library, this.catalog);
-          if (
-            Object.entries(ports.inputs).some(
-              ([name, port]) => port.required && !Object.hasOwn(values, name),
-            )
-          ) {
+          if (skipped) {
             await this.host.note({
               path,
               status: "skipped",
@@ -183,9 +187,11 @@ export class Program {
           return this.execute(node, path, values);
         });
         settled.set(node.id, outputs);
-        pending.delete(node);
-      });
-    }
+        return Object.keys(outputs);
+      },
+      parallelism,
+    );
+    settle(stops);
     return this.guard(scope, async () => {
       const outputs = read("output");
       for (const [name, { required }] of Object.entries(definition.outputs))
