@@ -1,3 +1,5 @@
+import { Ingest } from "../../lib/ingest/store";
+import { pagesGraph } from "../workflow-operations/source-documents";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { expect, onTestFinished, test, vi } from "vitest";
@@ -522,4 +524,94 @@ test("an unfinished pinned child blocks an otherwise valid MCP graph", async () 
   await expect(call("save_graph_edit", { draft, version: 2 })).rejects.toThrow(
     /child@1.*add at least one node/,
   );
+});
+
+test("MCP blocks supplied page runs on full saves, draft edits and pinned preflight, and accepts a repaired direct branch", async () => {
+  const file = workspace();
+  const records = connect(file, createOperationCatalog());
+  const { call, workflow, storage } = await open(file, Date.now, {
+    ingest: new Ingest(records.store),
+  });
+  const def = pagesGraph("letters");
+  const forged = {
+    ...def,
+    inputs: { supplied: port("source-run", false) },
+    edges: [
+      ...def.edges,
+      {
+        id: "extra",
+        from: { node: "input", port: "supplied" },
+        to: { node: "pages", port: "run" },
+      },
+    ],
+  };
+  const reason = "Connect run directly";
+  const check = await call("check_graph", { definition: forged });
+  expect(check.issues).toEqual([
+    { node: "pages", message: expect.stringContaining(reason) },
+  ]);
+  await expect(
+    call("save_graph", { definition: forged, baseRevision: 0 }),
+  ).rejects.toThrow(reason);
+  // An operator can retain unfinished work. Neither that draft nor a pin
+  // of it becomes runnable by going through another entry point.
+  await workflow.save(forged, 0);
+  const parent = graph(
+    "archive",
+    {},
+    def.outputs,
+    [body("linked", "subgraph", def.id)],
+    Object.keys(def.outputs).map(
+      (exit) => "linked." + exit + " > output." + exit,
+    ),
+  );
+  const parentRef = await storage.saveGraph(parent, 0);
+  expect((await call("check_graph", { definition: parent })).issues).toEqual([
+    { message: expect.stringContaining('letters@1: Node "pages": ' + reason) },
+  ]);
+  await expect(
+    call("save_graph", { definition: parent, baseRevision: 1 }),
+  ).rejects.toThrow(reason);
+  expect((await call("preflight_graph", parentRef)).checks[1].issues).toEqual([
+    expect.stringContaining(reason),
+  ]);
+  await expect(
+    workflow.start({
+      ...parentRef,
+      event: { type: "manual", id: "check" },
+      inputs: {},
+      grants: [],
+    }),
+  ).rejects.toThrow(reason);
+
+  const { draft } = await call("begin_graph_edit", {
+    graph: def.id,
+    baseRevision: 1,
+  });
+  await expect(call("save_graph_edit", { draft, version: 1 })).rejects.toThrow(
+    reason,
+  );
+  const fixed = await call(
+    "edit_graph",
+    edit(draft, 1, { type: "disconnect", id: "extra" }),
+  );
+  expect(fixed.issueCount).toBe(0);
+  const ref = await call("save_graph_edit", { draft, version: fixed.version });
+  expect(ref.revision).toBe(2);
+  const result = await call("preflight_graph", { graph: def.id, revision: 2 });
+  expect(result.checks[0].issues).toEqual([]);
+  expect(result.requiredGrants).toEqual(["source.read"]);
+  await expect(
+    workflow.start({
+      graph: def.id,
+      revision: 2,
+      inputs: {},
+      event: { type: "manual", id: "unapproved" },
+      grants: [],
+    }),
+  ).rejects.toThrow("Grant first: source.read");
+  expect((await call("preflight_graph", parentRef)).checks[1].issues).toEqual([
+    expect.stringContaining(reason),
+  ]);
+  expect(await storage.runs()).toEqual([]);
 });

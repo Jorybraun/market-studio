@@ -96,6 +96,22 @@ function choices(node: Card, access: SourceAccess): Choice[] {
       }
     });
   }
+  if (operation === "documents-from-sources" && node.revision === 1) {
+    const { maxPages, charactersPerPage } = config;
+    return [
+      {
+        name: "Saved website excerpts",
+        scope: [
+          typeof maxPages === "number" && typeof charactersPerPage === "number"
+            ? `Up to ${maxPages} saved ${maxPages === 1 ? "page" : "pages"}, ${charactersPerPage} characters per page.`
+            : "Check the saved page and character limits.",
+          "Uses the connected collection only. No new requests or permissions.",
+          "Only approved public HTTPS pages qualify. Search results, registry records and unsafe pages are excluded.",
+          "Partial can mean gaps, shortened text or omitted pages. Unavailable means no usable excerpt.",
+        ],
+      },
+    ];
+  }
   if (operation === "collect-sources")
     return [
       {
@@ -245,7 +261,12 @@ export function sourceReview(
         selections,
       });
       if (changed && before) {
-        if (!why && node.operation !== "collect-sources")
+        if (
+          !why &&
+          !["collect-sources", "documents-from-sources"].includes(
+            node.operation,
+          )
+        )
           problems.push(
             node.id +
               ": Explain why these sources answer the goal in the card brief.",

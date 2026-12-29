@@ -1,3 +1,4 @@
+import { pagesGraph, send } from "../workflow-operations/source-documents";
 import { sourceReview } from "../../lib/agents/graph-builder/source-review";
 import { expect, it } from "vitest";
 import {
@@ -509,4 +510,103 @@ it("new page-reader pins expose exact scope, reject broad reads and flag run-tim
   expect(check(scoped).sources[0].selections[0].scope).toEqual([
     "Site · public.example",
   ]);
+});
+
+it("Eve rejects injected and relayed collection inputs on revisions and nested pins", () => {
+  const draft = pagesGraph("leaf");
+  const bad = graph(
+    "leaf",
+    { run: port("source-run") },
+    draft.outputs,
+    [draft.nodes[3]],
+    ["input.run > pages.run", ...send],
+  );
+  const parent = graph(
+    "review",
+    { run: port("source-run") },
+    draft.outputs,
+    [body("sub", "subgraph", "leaf")],
+    [
+      "input.run > sub.run",
+      ...Object.keys(draft.outputs).map(
+        (key) => "sub." + key + " > output." + key,
+      ),
+    ],
+  );
+  const problems = (def: GraphDefinition) =>
+    propose(def, ["91020"]).problems.join("\n");
+  expect(problems(bad)).toContain("Connect run directly");
+  expect(
+    propose(
+      parent,
+      [],
+      [
+        { revision: 1, definition: bad },
+        { revision: 2, definition: draft },
+      ],
+    ).problems.join(),
+  ).toContain('leaf@1: Node "pages": Connect run directly');
+  const wrong = structuredClone(draft);
+  const collector = wrong.nodes.find((n) => n.id === "collect")!;
+  if (collector.kind === "operation") collector.revision = 2;
+  expect(problems(wrong)).toContain("Connect run directly");
+  expect(problems(draft)).not.toContain("Connect run directly");
+  const supplied = { ...bad, nodes: [op("pages", "companies-from-sources")] };
+  expect(propose(bad, [], [], supplied).problems.join()).toContain(
+    "Connect run directly",
+  );
+});
+
+it("Eve previews the pinned excerpt limits and exclusions without another source selection or request", () => {
+  const child = pagesGraph("notices", true);
+  const parent = graph(
+    "reader",
+    {},
+    child.outputs,
+    [body("inside", "subgraph", "notices")],
+    Object.keys(child.outputs).map(
+      (port) => "inside." + port + " > output." + port,
+    ),
+  );
+  const library = [{ revision: 1, definition: child }];
+  const current = draftGraphs(parent, library);
+  const prior = structuredClone(current);
+  prior.get("notices@1")!.nodes.pop();
+  const selected = sourceReview(current, access, prior);
+  expect(selected.problems).toEqual([]);
+  const preview = reviewMarketDraft(
+    parent,
+    library,
+    catalog,
+    selected.sources,
+  )!;
+  const entry = preview.sources.find((s) => s.step === "pages")!;
+  expect(entry.graph).toBe("notices@1");
+  expect(entry.selections).toHaveLength(1);
+  const scope = entry.selections[0].scope.join(" ");
+  expect(scope).toContain("3 saved pages, 120 characters per page");
+  expect(scope).toContain("No new requests or permissions");
+  expect(scope).toContain("Unavailable means no usable excerpt");
+  expect(preview.omissions.join()).toContain(
+    "notices@1 / pages excludes 1 of 3 sources",
+  );
+  const only = pagesGraph("index-only", true);
+  const plan = only.nodes[1];
+  if (plan.kind === "operation") plan.config.sources = [searches];
+  expect(reviewMarketDraft(only, [], catalog)?.omissions.join()).toContain(
+    "no website pages to share",
+  );
+  const edited = structuredClone(child);
+  const card = edited.nodes[3];
+  if (card.kind === "operation")
+    card.config = { maxPages: 1, charactersPerPage: 550 };
+  const choices = sourceReview(
+    draftGraphs(edited, []),
+    access,
+    draftGraphs(child, []),
+  );
+  expect(choices.problems).toEqual([]);
+  expect(
+    choices.sources.find((s) => s.step === "pages")!.selections[0].scope[0],
+  ).toContain("550 characters");
 });
