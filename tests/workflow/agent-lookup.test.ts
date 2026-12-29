@@ -1,5 +1,7 @@
 import { mockModel } from "eve/evals";
 import { expect, test } from "vitest";
+import type { Proposal } from "../../app/components/graph-studio/model";
+import { handle } from "../../lib/workflow-api";
 import { dataDefinition, dataType, listOf } from "../../lib/workflow/data";
 import {
   createOperationCatalog,
@@ -158,6 +160,143 @@ test("a named Eve lookup searches a supplied source, withholds unrelated records
   expect(await execute("no", "The file is archived annually.")).toMatchObject({
     missing: { reason: "No cited approval clause." },
   });
+});
+
+test("approving one Eve goal edit changes the actual lookup and leaves the first run replayable", async () => {
+  const queries: string[] = [];
+  const adapter: AgentModel = {
+    version: {
+      model,
+      revision: 1,
+      maxInputBytes: 100000,
+      maxOutputTokens: 1000,
+      timeoutMs: 10000,
+      price: { input: 0.1, output: 0.1 },
+    },
+    worstCost: () => 0,
+    async complete() {
+      throw Error("Called legacy model");
+    },
+    languageModel: () =>
+      mockModel(({ lastUserMessage, toolResults }) => {
+        if (!toolResults.length) {
+          const { goal } = JSON.parse(lastUserMessage!);
+          queries.push(goal);
+          return call("find_terms", { query: goal, field: "rule" });
+        }
+        const { matches } = toolResults[0].output as {
+          matches: ReturnType<typeof clause>[];
+        };
+        if (!matches.length)
+          return call("unanswered", {
+            reason: "No cited clause for this term.",
+          });
+        const { value, evidence } = matches[0];
+        return call("answer", {
+          output: "found",
+          value: {
+            rule: { value, evidence },
+            other: { value: null, evidence: [] },
+          },
+        });
+      }),
+  };
+  const dependencies = {
+    agentModels: new Map([[model, adapter]]),
+    findData: (id: string, rev: number) =>
+      id === "clause" && rev === 1 ? definition : undefined,
+  };
+  const catalog = createOperationCatalog(dependencies);
+  const s = connect(workspace(), catalog);
+  await s.storage.saveData(definition, 0);
+  const reviewer = op("review", "agent", {
+    ...config,
+    goal: "approval",
+    prompt: "Search for the supplied term and quote the relevant rule.",
+  });
+  if (reviewer.kind !== "operation") throw Error("Expected an agent");
+  const card = { ...reviewer, revision: 4 };
+  const root = graph(
+    "policy",
+    { manual: port(listOf(type)) },
+    { result: port(type, false), missing: port("unanswered", false) },
+    [card],
+    [
+      "input.manual > review.terms",
+      "review.found > output.result",
+      "review.unanswered > output.missing",
+    ],
+  );
+  const source = clause("Two signatures for authorization");
+  const inputs = {
+    manual: [{ key: "file", value: { rule: source, other: clause(secret) } }],
+  };
+  async function run(ref: { graph: string; revision: number }) {
+    const { id } = await s.workflow.start({
+      ...ref,
+      event: { id: "same-input", type: "policy" },
+      inputs,
+      grants: [{ id: "model.call", budgetMicros: 500000 }],
+    });
+    await s.drain();
+    const result = await summary(s, id);
+    expect(result.status, result.error ?? "").toBe("complete");
+    return { id, outputs: result.outputs };
+  }
+  const first = await run(await save(s, root));
+  expect(first.outputs).toMatchObject({
+    missing: { reason: "No cited clause for this term." },
+  });
+  const edited = { ...card, config: { ...card.config, goal: "authorization" } };
+  const graphBuilderModel = () =>
+    mockModel(({ toolResults, lastUserMessage }) => {
+      expect(JSON.stringify({ toolResults, lastUserMessage })).not.toContain(
+        source.value,
+      );
+      if (!toolResults.length) return call("inspect_workflow", {});
+      if (toolResults.length === 1) return call("inspect_run", {});
+      if (toolResults.length === 2) {
+        expect(toolResults[1].output).toMatchObject({
+          routes: expect.arrayContaining([
+            expect.objectContaining({ port: "unanswered" }),
+          ]),
+        });
+        return call("validate_workflow", {
+          summary:
+            "The card abstained. Test the operator's alternative term on the same manual.",
+          assumptions: [
+            "The original term may be missing. Compare the cited passage before relying on it.",
+          ],
+          changes: [{ type: "replaceNode", node: edited }],
+          subgraphs: [],
+          data: [],
+        });
+      }
+      const { draft } = toolResults.at(-1)!.output as { draft: string };
+      return call("propose_workflow", { draft });
+    });
+  const preview = (await handle(
+    { ...s, catalog, dependencies, models: { missing: [], graphBuilderModel } },
+    {
+      op: "propose",
+      workspace: crypto.randomUUID(),
+      layout: {},
+      definition: root,
+      goal: "Try the vendor's term authorization if the first run did not answer.",
+      reviewRun: first.id,
+    },
+    new AbortController().signal,
+  )) as Proposal;
+  expect(preview.preview).toEqual({ ...root, nodes: [edited] });
+  expect(await s.storage.revisions(root.id)).toHaveLength(1);
+  expect(await s.storage.runs()).toHaveLength(1);
+  expect(queries).toEqual(["approval"]);
+  const second = await run(await s.workflow.save(preview.preview, 1));
+  expect(second.outputs).toMatchObject({ result: { rule: source } });
+  expect(second.id).not.toBe(first.id);
+  for (const { id } of [first, second])
+    expect(await s.workflow.replay(id)).toMatchObject({ status: "same" });
+  expect(queries).toEqual(["approval", "authorization"]);
 });
 
 test("lookup bindings cannot shadow native tools, select built-in records or change old card contracts", () => {
