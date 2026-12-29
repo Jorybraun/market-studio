@@ -1,19 +1,14 @@
-import { hosted } from "../hosted";
 import { accountRecords } from "../../app/components/graph-studio/account-history";
-import { planEnrichment } from "../agents/graph-builder/research";
 import type { ApprovedList } from "./reviewed-lists";
 import type {
   FollowUpChoice,
   FollowUpRequest,
   FollowUpTask,
 } from "./follow-up";
-import { followUpRequest, followUpReview } from "./follow-up";
+import { followUpReview } from "./follow-up";
 import { dimensions, studyState } from "./enrichment-study";
 import { digest } from "./json";
-import { checkGraph } from "./graph";
-import type { GraphDefinition, OperationCatalog } from "./contract";
-import type { Workflow } from "./runner";
-import type { Run, WorkflowStorage } from "./storage";
+import type { Run } from "./storage";
 
 type Mode = "test" | "live";
 function measure({ entry }: ApprovedList) {
@@ -190,143 +185,4 @@ export function followUpTasks(
     });
   }
   return tasks;
-}
-
-type Queue = {
-  storage: WorkflowStorage;
-  workflow: Workflow;
-  catalog: OperationCatalog;
-};
-async function pin(server: Queue, definition: GraphDefinition) {
-  const ref = { graph: definition.id, revision: 1 };
-  if (!(await server.storage.graph(ref))) {
-    try {
-      await server.workflow.save(definition, 0);
-    } catch (error) {
-      // Two deliveries can race while saving the same reusable body.
-      if (!(await server.storage.graph(ref))) throw error;
-    }
-  }
-  if (digest(await server.storage.graph(ref)) !== digest(definition))
-    throw Error("The saved follow-up graph differs from this plan.");
-}
-
-// An explicit built-in study, visible and editable like any other graph.
-// The server supplies only aggregate counts. No caller-authored study inputs.
-export async function queueFollowUp(
-  server: Queue,
-  lists: ApprovedList[],
-  graph: string,
-  mode: Mode,
-  input: FollowUpRequest,
-) {
-  if (hosted()) throw Error("Follow-ups are available in local Studio only.");
-  const request = followUpRequest.parse(input);
-  const eventId = trigger(graph, mode, request);
-  // An acknowledgement can be lost. Return the original terminal or pending
-  // task before considering whether a newer pair of lists is now eligible.
-  const prior = (await server.storage.runs()).find(
-    (run) =>
-      run.event.id === eventId &&
-      run.event.type === "reviewed.coverage.changed" &&
-      run.manifest.dependencies.data === mode,
-  );
-  if (prior) return prior;
-  const found = followUps(lists, graph, mode).find(
-    ({ choice }) =>
-      choice.after === request.after && choice.before === request.before,
-  );
-  if (!found)
-    throw Error(
-      "Coverage has changed or this review is unavailable. Check the latest approvals.",
-    );
-  const { goal, budgetCents } = request;
-  const { scope, choice, next, causedBy } = found;
-  const prefix =
-    "follow-" + digest({ graph, mode, scope, goal, budgetCents }).slice(0, 24);
-  const market = "Reviewed coverage";
-  const rounds = 2;
-  const { definitions, requiredGrants } = planEnrichment(
-    { prefix, market, goal, rounds, lessons: [] },
-    server.catalog,
-    [],
-  );
-  const [body, root] = definitions;
-  if (
-    requiredGrants.length !== 1 ||
-    requiredGrants[0] !== "model.call" ||
-    body.nodes.some((n) => n.kind !== "operation" || n.revision !== 2)
-  )
-    throw Error("An Eve planning graph is required.");
-  root.name = "Follow up · " + goal.slice(0, 85);
-  root.inputs = { change: { type: "coverage-change", required: true } };
-  root.nodes = root.nodes.map((n) =>
-    n.id !== "gaps"
-      ? n
-      : {
-          kind: "operation",
-          id: "gaps",
-          operation: "review-study-change",
-          revision: 1,
-          title: "Review changed coverage",
-          brief: goal,
-          config: {},
-        },
-  );
-  root.edges.push({
-    id: "review-change",
-    from: { node: "input", port: "change" },
-    to: { node: "gaps", port: "change" },
-  });
-  const library = definitions.map((definition) => ({
-    definition,
-    revision: 1,
-  }));
-  for (const definition of definitions) {
-    const problems = checkGraph(definition, library, server.catalog);
-    if (problems.length) throw Error(problems[0]);
-  }
-  const lessons = [
-    "Counts show supported, contrary, mixed and unknown companies, in that order.",
-    ...choice.changes.slice(0, 6),
-  ];
-  if (choice.changes.length > 6)
-    lessons.push(
-      "More dimensions changed. Check current coverage before proposing a test.",
-    );
-  const review = followUpReview.parse({
-    before: found.before,
-    after: found.after,
-    market: choice.market,
-    question: choice.question,
-    mode,
-    budgetCents,
-  });
-  const study = studyState.parse({
-    ...next,
-    goal,
-    market,
-    question: goal,
-    rounds,
-    lessons,
-    cohort: null,
-    history: [],
-    stop: null,
-  });
-  const event = {
-    id: eventId,
-    type: "reviewed.coverage.changed",
-    causedBy,
-  };
-  await pin(server, body);
-  await pin(server, root);
-  // createRun atomically deduplicates by event + graph revision. Cancelled,
-  // held and completed tasks retain their original receipts on redelivery.
-  return server.workflow.start({
-    graph: root.id,
-    revision: 1,
-    event,
-    inputs: { change: { review, study } },
-    grants: [{ id: request.grant, budgetMicros: budgetCents * 10_000 }],
-  });
 }

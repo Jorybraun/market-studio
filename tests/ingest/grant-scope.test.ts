@@ -1,3 +1,4 @@
+import { initialPlan } from "./plans";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   collect,
@@ -6,7 +7,7 @@ import {
   type Context,
 } from "../../lib/ingest/collect";
 import * as net from "../../lib/ingest/net";
-import { initialPlan, plan, type Source } from "../../lib/ingest/plan";
+import { plan, type Source } from "../../lib/ingest/plan";
 import { Ingest } from "../../lib/ingest/store";
 import { Store } from "../../lib/store";
 

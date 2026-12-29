@@ -1,3 +1,40 @@
+import { newSource, type Source, type Plan } from "../../lib/ingest/plan";
+
+// Data for offline schema and persistence checks only.
+export const initialPlan = (): Plan => {
+  const search = newSource("search", []) as Extract<Source, { kind: "search" }>;
+  return {
+    schemaVersion: 1,
+    kind: "ingestion",
+    revision: 1,
+    name: "M&A target research",
+    brief: {
+      question:
+        "UK M&A advisers that may spend significant analyst time finding acquisition targets",
+      geography: "GB",
+      clues: [
+        "identify acquisition targets",
+        "build target lists",
+        "analysts do the research",
+        "market research",
+        "approach business owners",
+      ],
+      against: ["AI-driven market research", "automated deal sourcing"],
+    },
+    sources: [
+      {
+        ...search,
+        queries: [
+          "UK acquisition search advisory identify off-market targets",
+          "UK M&A adviser analysts target research buy-side",
+        ],
+        results: 5,
+        read: 8,
+      },
+    ],
+    limits: { attempts: 2, paidCalls: 0 },
+  };
+};
 export function marketPreset(id: "pipey" | "advisory") {
   if (id === "pipey") {
     return {

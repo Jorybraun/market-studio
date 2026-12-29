@@ -10,7 +10,6 @@ let directory: string;
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "studio-"));
   vi.stubEnv("STUDIO_DIRECTORY", directory);
-  vi.stubEnv("STUDIO_TEST_DATA", "1");
 });
 afterEach(() => {
   vi.unstubAllEnvs();

@@ -1,6 +1,7 @@
+import { initialPlan } from "./plans";
 import { expect, it, vi } from "vitest";
 import { collect, open } from "../../lib/ingest/collect";
-import { initialPlan, newSource, type IngestRun } from "../../lib/ingest/plan";
+import { newSource, type IngestRun } from "../../lib/ingest/plan";
 import {
   coverageAt,
   evaluateMarket,

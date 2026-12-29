@@ -1,7 +1,6 @@
-import { mockModel } from "eve/evals";
 import { it, expect } from "vitest";
-import { buildGraph } from "../../lib/agents/graph-builder";
-import { graphPatch } from "../../lib/agents/graph-builder/patch";
+import { graphProposal } from "../../lib/agents/graph-builder/proposal";
+import { graphPatch, applyPatch } from "../../lib/agents/graph-builder/patch";
 import {
   dashboard,
   defaultDashboard,
@@ -16,7 +15,6 @@ import { changes } from "../../app/components/graph-studio/model";
 import { save, connect, workspace } from "./workspace";
 import { graph, op, port } from "./fixture";
 import { createOperationCatalog } from "../../lib/workflow-operations";
-import { checkGraph } from "../../lib/workflow/graph";
 
 const first: ResearchRow = {
   accountId: "GB:00000123",
@@ -210,7 +208,7 @@ it("pins both approvals within a run and refuses missing, duplicate or substitut
     run: firstList.run,
   });
 });
-it("Eve proposes a bounded dashboard and a graph revision persists it without editing research steps", async () => {
+it("A dashboard patch persists in a graph revision without editing research steps", async () => {
   const catalog = createOperationCatalog();
   const market = catalog.get("define-market@1")!;
   const definition = graph(
@@ -225,39 +223,14 @@ it("Eve proposes a bounded dashboard and a graph revision persists it without ed
     metric: "contradictions" as const,
     title: "Which leads have counterevidence?",
   };
-  const response = await buildGraph(
-    {
-      goal: proposal.title,
-      signal: new AbortController().signal,
-      current: { definition, revision: 1 },
-      catalog,
-      data: [],
-      library: [],
-      validate: (d, lib) => checkGraph(d, lib, catalog),
-    },
-    () =>
-      mockModel(({ toolResults }) => {
-        const call = (name: string, input: Record<string, unknown>) => ({
-          toolCalls: [{ name, input }],
-        });
-        if (!toolResults.length) return call("inspect_workflow", {});
-        if (toolResults.length === 1)
-          return call("validate_workflow", {
-            summary: "Compare contrary evidence",
-            assumptions: [],
-            subgraphs: [],
-            changes: [{ type: "setDashboard", view: proposal }],
-          });
-        const { draft } = toolResults[1].output as { draft: string };
-        return call("propose_workflow", { draft });
-      }),
-  );
-  if (response.status !== "proposed") throw Error(response.problems.join(", "));
-  expect(response.preview).toEqual({ ...definition, dashboard: proposal });
+  const preview = applyPatch(definition, [
+    { type: "setDashboard", view: proposal },
+  ]);
+  expect(preview).toEqual({ ...definition, dashboard: proposal });
   const session = connect(workspace(), catalog);
   await save(session, definition);
   const next = {
-    ...response.preview,
+    ...preview,
     dashboard: { ...proposal, snapshot: result().snapshot },
   };
   expect(
@@ -292,7 +265,7 @@ it("a dashboard cannot supply records, executable queries, arbitrary selectors o
   ).toBe(false);
 });
 
-it("a native Eve turn never sees dashboard run IDs and cannot insert a pinned nested view", async () => {
+it("proposals cannot embed historical run IDs in a new nested view", async () => {
   const catalog = createOperationCatalog();
   const market = catalog.get("define-market@1")!;
   const saved = {
@@ -305,65 +278,12 @@ it("a native Eve turn never sees dashboard run IDs and cannot insert a pinned ne
     ),
     dashboard: { ...defaultDashboard, snapshot: result().snapshot },
   };
-  const current = { ...saved, id: "overview" };
-  const captured: string[] = [];
-  const response = await buildGraph(
-    {
-      goal: "Add a comparison graph.",
-      signal: new AbortController().signal,
-      current: { definition: current, revision: 4 },
-      catalog,
-      data: [],
-      library: [{ definition: saved, revision: 1 }],
-      validate: (d, lib) => checkGraph(d, lib, catalog),
-    },
-    () =>
-      mockModel(({ lastUserMessage, toolResults }) => {
-        const call = (name: string, input: Record<string, unknown>) => ({
-          toolCalls: [{ name, input }],
-        });
-        captured.push(JSON.stringify([lastUserMessage, toolResults]));
-        if (!toolResults.length) return call("inspect_workflow", {});
-        if (toolResults.length === 1)
-          return call("inspect_workflow", {
-            saved: { graph: "kilns", revision: 1 },
-          });
-        if (toolResults.length === 2) return call("list_capabilities", {});
-        if (toolResults.length === 3)
-          return call("validate_workflow", {
-            summary: "Insert a pinned body",
-            assumptions: [],
-            subgraphs: [
-              {
-                ...saved,
-                id: "unknown",
-                dashboard: {
-                  ...defaultDashboard,
-                  snapshot: {
-                    mode: "test",
-                    runs: ["run-" + crypto.randomUUID()],
-                  },
-                },
-              },
-            ],
-            changes: [{ type: "rename", name: "Rejected preview" }],
-          });
-        const checked = toolResults.at(-1)?.output as
-          | { draft?: string }
-          | undefined;
-        if (checked?.draft)
-          return call("propose_workflow", { draft: checked.draft });
-        return call("abstain", { reason: "No such selection." });
-      }),
-  );
-  expect(response.status).toBe("rejected");
-  expect(captured.length).toBeGreaterThanOrEqual(4);
-  expect(captured[3]).toContain(defaultDashboard.title);
-  for (const ref of [
-    ...saved.dashboard.snapshot.runs,
-    ...saved.dashboard.snapshot.reviews,
-  ])
-    expect(captured.join("")).not.toContain(ref);
-  expect(saved.dashboard.snapshot.runs).toHaveLength(2);
-  expect(current.dashboard.snapshot.runs).toHaveLength(2);
+  expect(
+    graphProposal.safeParse({
+      summary: "Check",
+      assumptions: [],
+      subgraphs: [saved],
+      changes: [{ type: "setPorts", inputs: {}, outputs: {} }],
+    }).success,
+  ).toBe(false);
 });

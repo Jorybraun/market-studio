@@ -17,8 +17,6 @@ export default function Review({ run, site }: { run: number; site: string }) {
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
-  const [checking, setChecking] = useState("");
-  const [checkError, setCheckError] = useState("");
   const [doc, setDoc] = useState<{ page: DocumentRow; quote?: Span }>();
   const [citation, setCitation] = useState("");
   const [verdict, setVerdict] = useState<Assessment["verdict"]>("unknown");
@@ -37,29 +35,8 @@ export default function Review({ run, site }: { run: number; site: string }) {
     };
   }, [run, site]);
 
-  async function check(citation: string) {
-    if (!packet || saving || checking) return;
-    setChecking(citation);
-    setCheckError("");
-    try {
-      const result = await api<SavedPacket>(
-        "check",
-        { run, site, epoch: packet.epoch, citation },
-        path,
-      );
-      setPacket({
-        ...packet,
-        checks: result.checks,
-        verification: result.verification,
-      });
-    } catch {
-      setCheckError(citation);
-    } finally {
-      setChecking("");
-    }
-  }
   async function save() {
-    if (!packet || saving || checking || !note.trim()) return;
+    if (!packet || saving || !note.trim()) return;
     setSaving(true);
     setError("");
     try {
@@ -151,27 +128,7 @@ export default function Review({ run, site }: { run: number; site: string }) {
               "No clear actor and action. No second check ran."
             )}
           </p>
-        ) : (
-          packet?.canCheck &&
-          (packet.oversized.includes(quote.id) ? (
-            <p>Too long for a local check. Review this passage manually.</p>
-          ) : (
-            <button
-              type="button"
-              className={styles.check}
-              disabled={saving || !!checking}
-              aria-describedby={"passage-" + quote.id}
-              onClick={() => void check(quote.id)}
-            >
-              {checking === quote.id
-                ? "Checking locally…"
-                : "Check workflow step"}
-            </button>
-          ))
-        )}
-        {checkError === quote.id && (
-          <p role="alert">Check unavailable. Retry or reload the latest run.</p>
-        )}
+        ) : null}
       </div>
     );
   }
@@ -425,15 +382,13 @@ export default function Review({ run, site }: { run: number; site: string }) {
                     <button
                       type="submit"
                       className="primary"
-                      disabled={saving || !!checking || !note.trim()}
+                      disabled={saving || !note.trim()}
                     >
                       Save review
                     </button>
                     <button
                       type="button"
-                      disabled={
-                        saving || !!checking || !!note.trim() || !!citation
-                      }
+                      disabled={saving || !!note.trim() || !!citation}
                       onClick={() => download("site-review.json", packet)}
                     >
                       Export packet

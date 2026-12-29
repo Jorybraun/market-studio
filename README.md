@@ -1,6 +1,6 @@
-# Market Studio · Research a market
+# Market Studio
 
-An internal research tool for Algo Soup. Choose a market and inspect what companies actually say about their work. A mention is not evidence of pain, purchase intent or a qualified lead.
+Build editable agent graphs in Studio or through MCP. The canvas, Vercel Eve and MCP share the same saved graph definition. LangGraph executes the approved revision. The [source catalogue](docs/SOURCE_CATALOG.md) and [S3 architecture](docs/adr/0003-source-capture.md) describe collection targets and distinguish them from available tools.
 
 This standalone local app needs Node.js 24 (tested on 24.16) and npm. In the directory containing package.json, run:
 
@@ -14,7 +14,7 @@ Only for an authenticated gateway that rewrites both Host and Origin, set `STUDI
 
 ## Start without a company list
 
-1. **Plan sources** opens an editable template at `/ingest?new`. Choose **Guide me** to answer questions about your offer and explore a niche, a signal and a counterexample. Choose **Use this signal** to apply it, **Another signal** to explore alternatives, or **Skip interview** for a direct request. Local rules use a guided script; a configured model receives the conversation and can propose a draft. Select a card to edit it, or choose **Workflow options → Set up manually**. Use **Test flow** to try the supporting and contrary phrases on sample text without network calls. It does not establish timing or buying intent. **Save workflow** saves a version; it does not grant access.
+1. Open **New graph** in Studio. Add cards and wire the ports manually, or ask a connected Eve for a proposal. For manual source configuration, visit `/ingest?new`. Supply a market question, scope and contrary evidence.
 2. Review the sources. For unseeded discovery, allow keyless web search only. A website branch reads named sites within its limits; it does not discover those firms independently. Both preview and run can make real requests. Paid calls are disabled.
 3. Inspect source status and saved evidence, including original URL, observation time, hash and passages. Search snippets are not visited pages. A printed number is not registry confirmation. A rate limit or a skipped page is missing coverage, not a negative finding.
 4. Reopen the saved run rather than starting a new one to inspect evidence offline. The database contains the original bytes; keep the entire workspace private.
@@ -39,18 +39,7 @@ The board is a provisional employer account, not a legal-entity match. Versioned
 
 ## Signal watch · local research only
 
-1. Configure an authorized local export to write `company-events.jsonl` next to the workspace database. Use one UTF-8 JSON object per line, up to 512 KiB per file. Example (fictional):
-
-   ```json
-   {
-     "number": "00123456",
-     "name": "Example Advisory",
-     "kind": "hiring",
-     "date": "2025-02-04",
-     "url": "https://example.test/jobs",
-     "quote": "Analysts compile acquisition target lists."
-   }
-   ```
+1. Configure an authorized export to write `company-events.jsonl` beside the workspace database. Supply one JSON object per line with a mapped GB number, name, kind, date, HTTPS URL and supporting quote. Use the keys defined in [the feed schema](lib/ingest/watch.ts).
 
 2. In **Signal watch** (`/ingest?new&watch`), choose **Allow local reads**. Studio checks the file every 10 seconds while the server runs, including after a restart. The tab can be closed. The export must supply exact GB numbers, public company quotes, HTTPS citations and event dates (UTC, not in the future). Use `hiring`, `mandate` or `service`. These are candidate signals, not verified facts. Studio does not visit citations or contact anyone.
 3. Append new lines or atomically replace the file. Keep unseen rows until a successful read. A GB number, date, kind and citation identify one event and research proposal. Conflicting rewrites, invalid rows and missing files fail the whole check; correct the source and use **Retry now** or wait 30 seconds. See **Live trace** for changes and recovery. Pausing stops reads, not access to prior evidence.
@@ -65,22 +54,12 @@ For a **Hiring** signal, **Review employer** opens the original run at the saved
 3. Only explicit owner interest counts. A repeated request for an example or process explanation from at least three different interested accounts and a strict majority of qualified replies suggests a new closing question. This is a review heuristic, not a measured lift or verified commercial outcome. Hard bounces at 2% or more prompt delivery review; zero interest across 20 or more declines or silent accounts prompts offer/cohort review instead.
 4. Inspect the before/after and supporting references. Adopt or reject with a reason; adoption creates a new version with no inherited results. **Evidence & decisions** retains both choices. To correct a company or template within the same workflow revision, select the thread and explain the change. The latest entry replaces its vote without erasing history or lifting a suppression. The local ledger trusts manual classification, cannot independently verify sends or replies, and never imports research findings or simulated results.
 
-## Try the fictional outbound sandbox
-
-1. From **Signal watch**, open **Try fictional sandbox** or visit `/ingest?new&watch=sandbox`. Choose **Start sandbox**. The built-in feed supplies one fictional example immediately and 20 more on the server timer. You can pause and resume. It never reads your export, visits citations or uses a provider.
-2. Check the dated quote against the proposed message. **Approve research**, select **Supported** only if the evidence supports the finding, add a fictional note and **Record outcome**. Dismissal, contradiction or insufficient evidence closes the proposal.
-3. Separately **Reject proposal** or **Approve simulation**. Only an approved proposal can **Run simulation**. The result is a synthetic example, not a commercial label. There is no recipient field, mailbox or transport. Reload to inspect saved decisions and timestamps. Decisions are final.
-
-The sandbox uses its own `sandbox.sqlite3` beside the workspace database. Use a fresh `STUDIO_DIRECTORY` for another exercise. Local operator means a decision through this single-operator instance, not verified identity. The timed evaluation and Playwright label their automated inputs **Simulated reviewer**.
-
-After a build, `node evals/signal-watch.mjs` runs Studio in a temporary workspace for 20 consecutive real timer checks (about four minutes). It prints a JSON ledger to stdout. The setup signal tests rejection and is not counted. The evaluation enables a malformed batch on check 7; recovery on 8 must not erase the miss. The harness submits decisions via the same API as the inspector, checks refusals, retries and stored results, then audits both databases read-only. This is local fixture evidence only.
-
 ## Optional CSV / registry baseline
 
-1. Choose **Add card → Discover companies**. Keep CSV, Banks (64191) and Deep coal mines (05101). The two industries are examples, not recommendations.
-2. Choose the fictional CSV from the handoff. Preview is bounded to 25 input records and does not add accounts. Run saves a revision and processes the input. Step handles one page; edit the batch size on Read source to pause between pages.
+1. Under **CSV discovery**, add **Discover companies** and select the relevant industries.
+2. Upload a permitted CSV. Preview is limited to 25 input records. Run saves a revision and processes the input. Use Step to process one page at a time.
 3. Open results. Accounts is the set accepted in this run; Source rows includes every disposition. For an unresolved row, record a hold or submit a single corrected CSV row with a reason. A correction is a separate run, not an edit. Use a new import for subsequent corrections.
-4. Replay reads the journal. After exiting, select Config, reuse the frozen CSV, remove Banks and run again. Compare shows who left the run view. Saved list is cumulative by destination, including only committed pages when stopped; leaving a view does not delete a company. Use a new destination for independent lists. Use the history selector to reopen earlier runs.
+4. Replay reads the journal. Reuse the frozen CSV and change an industry selection to compare results independently of changes in the input.
 5. Open workflow to inspect routes or insert a typed segment. Notes are documentation, not executable prompts. Import/export JSON from Config. The schema at /schema documents structure; runtime checks also enforce routes, permissions and valid SIC codes.
 
 CSV: preserve text and leading zeroes. Use ISO 8601 timestamps with offsets. Use semicolons between multiple SICs. Optional region is matched by case-insensitive substring, not geocoding. Use registration_number or company_number; select an explicit mapping if both occur. Limits: 12 MB, 50,000 rows. For real files, inspect Preview before Run. Registration number syntax is a screen, not proof of existence.
@@ -91,41 +70,19 @@ The default database is .studio/workspace.sqlite3 in this directory. STUDIO_DIRE
 
 ## Evidence boundary
 
-Local CSV and read-only questions work without AI. The workflow builder uses deterministic local rules by default. For agent-generated proposals via Vercel AI Gateway set `AI_GATEWAY_API_KEY` (optional `STUDIO_AGENT_MODEL` defaults to `anthropic/claude-sonnet-5.6`), or set HTTPS `STUDIO_AGENT_BASE_URL`, `STUDIO_AGENT_API_KEY`, and `STUDIO_AGENT_MODEL`. The selected model is saved visibly on the workflow. Only enter public company research goals. A generated plan is not a verified fact. Reopening a saved plan does not invoke the model. Companies House requires separate authorization, a server-only COMPANIES_HOUSE_KEY and the market checkbox. Preview also makes external requests when that source is enabled. Reads are capped at 1,000 records per SIC; result counts are not TAM. The [SIC catalogue](https://resources.companieshouse.gov.uk/sic/) is bundled. There is no score, email sending, scheduled agent or deployment.
+Manual edits and CSV review work without a model. Vercel Eve requires Vercel AI Gateway access via a linked project identity or server-side `AI_GATEWAY_API_KEY`, a permitted `STUDIO_AGENT_MODEL`, and verified input and output rates in `STUDIO_AGENT_INPUT_USD_PER_MILLION` and `STUDIO_AGENT_OUTPUT_USD_PER_MILLION`. Set a spend cap before enabling any calls. Registration lookups need separate permission and a server-only Companies House key. Use the [SIC catalogue](https://resources.companieshouse.gov.uk/sic/) for industry selection. A result count measures source coverage only.
 
 ## Repeat verification
 
 Use Node 24, `npm ci --ignore-scripts` and `npx playwright install chromium`. Stop the interactive server before rebuilding. Run `npm run quality` for Prettier, ESLint (no warnings), TypeScript, Vitest, the production build and offline Playwright tests. Use `npm run format` to fix formatting and `npm run lint` for lint diagnostics. Run `npm audit` separately.
 
-To match CI, include the loopback acquisition fixture. Without it, Playwright skips the search, page-read and retry journey. Leave `STUDIO_LIVE_CONTEXT` unset.
+Keep provider credentials and legacy test settings out of CI. Use one Playwright worker and its separate workspace on port 4189. Deterministic contract checks do not establish agent quality. For an authorized agent check, begin in an empty workspace and keep the exact graph revision, observed routes, charges and real Gateway receipts. Never substitute programmed responses.
 
-```sh
-STUDIO_FIXTURE_ORIGIN=http://127.0.0.1:4197 npm run quality
-```
+## Inspect a graph
 
-Playwright uses a separate database under .studio/tests and port 4189. It clears the registry key. Screenshots go under test-results. The GitHub Actions job is named **Market Studio quality**; require this check in the main branch ruleset to block merges on failure.
-
-## Try the graph studio on test data
-
-```bash
-npm run build
-STUDIO_TEST_DATA=1 STUDIO_DIRECTORY=.studio/test-data npm start
-```
-
-Open [Graph Studio](http://127.0.0.1:4180/graph-studio). Companies and contacts are fictional. Use a separate directory from your real workspace. The live model is disabled in test mode.
-
-### Find and edit an agent
+Open [Graph Studio](http://127.0.0.1:4180/graph-studio). If saved work exists, select **New graph** to start blank.
 
 Select **Add step** and choose **Agent** for a typed research task, or **Eve research specialist** to choose a follow-up for a company. The **Agents** tab also lists cards nested inside saved subgraphs. Open a card to review its goal, inputs, tools, stop conditions and spending limit. Connect the unanswered or unknown branch before running. Saving a new child revision leaves the parent pinned until you select the new revision there.
-
-For an offline conversation, start the test server with both `STUDIO_TEST_DATA=1` and `STUDIO_EVE_SIMULATION=1`. Open **New graph**, type a market question in Eve and inspect the preview before selecting **Apply**. Save the draft separately. This uses the Vercel Eve framework with scripted replies. It supports a limited set of edits and can abstain.
-
-The following checks use synthetic data. Run them after building, with port 4189 available. The browser case prepares an example market through MCP and edits the company investigation in Studio. The workflow cases change the evidence while keeping the company fixed.
-
-```sh
-npx playwright test browser/graph-studio.spec.ts --workers=1 -g "scripted Eve specialist handoff"
-npx vitest run --maxWorkers=1 tests/workflow/eve-market.test.ts
-```
 
 Review the selected route, quoted passage, uncertainty and next check in **Agents**. When a new review replaces the evidence behind an earlier decision, that recommendation is withdrawn. Replaying a saved run uses its journal. A missing receipt requires investigation before the result can be reused.
 
@@ -135,7 +92,7 @@ Set `STUDIO_MCP_TOKEN` to a random value of at least 32 characters before starti
 
 The agent should call `read_guide` first. It can then read the step list, check and save graphs, start and stop runs, and collect approved drafts. It cannot answer a review or approve a draft. Those stay in the app.
 
-Use `ask_eve` to propose an editable plan. Pass a goal and the definition returned by `get_graph`, optionally naming a selected node. The proposal does not save a graph, authorize tools or start a run. On a connected workspace, each planning request requires `model.call` and has its own $1 ceiling. Use `plan_research` for the explicit market example. Use `replay_run` for a completed run. Item numbers in a replay summary apply only within that response.
+Use `ask_eve` to propose an editable plan. Pass a goal and the definition returned by `get_graph`, optionally naming a selected node. The proposal does not save a graph, authorize tools or start a run. On a connected workspace, each planning request requires `model.call` and has its own $1 ceiling. Use `replay_run` for a completed run. Item numbers in a replay summary apply only within that response.
 
 On live data, an agent can start only runs that need no permissions. To allow more, list them in `STUDIO_MCP_GRANTS`, for example `companies-house.read,source.read`. Adding `model.call` lets each run spend up to $1.
 

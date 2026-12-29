@@ -46,31 +46,11 @@ export function lookupIndustries({
 
 // Expose only names that are valid in card configuration, never model clients,
 // endpoints, credentials, workflow inputs or company data.
-export function planningModels({
-  agentModels,
-  researchModels,
-}: OperationDependencies) {
+export function planningModels({ agentModels }: OperationDependencies) {
   return {
     specialists: Array.from(agentModels ?? []).flatMap(([name, model]) =>
       model.languageModel ? [name] : [],
     ),
-    facts: Array.from(researchModels ?? []).flatMap(([key, { version }]) => {
-      const suffix = "#" + version.kind;
-      if (
-        !key.endsWith(suffix) ||
-        key.length === suffix.length ||
-        !Object.hasOwn(factValues, version.kind) ||
-        !matchesVersion(version, version.role, version.kind)
-      )
-        return [];
-      return [
-        {
-          name: key.slice(0, -suffix.length),
-          role: version.role,
-          kind: version.kind,
-        },
-      ];
-    }),
   };
 }
 
@@ -111,7 +91,7 @@ export function researchBindingProblems(
           node.id +
             " needs " +
             gap +
-            ". Check list_capabilities for this fact type.",
+            ". This reader revision is for historical review only.",
         );
   return issues;
 }

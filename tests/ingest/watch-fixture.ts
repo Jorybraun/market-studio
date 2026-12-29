@@ -1,5 +1,4 @@
-import { marketPreset } from "../../lib/agents/source-planner/markets";
-import { initialPlan } from "../../lib/ingest/plan";
+import { marketPreset, initialPlan } from "./plans";
 import type { Ingest } from "../../lib/ingest/store";
 
 export const hiring = {

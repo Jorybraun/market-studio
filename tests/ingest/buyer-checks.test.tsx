@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { BuyerChecks } from "../../app/components/research/BuyerChecks";
-import { initialPlan } from "../../lib/ingest/plan";
+import { initialPlan } from "./plans";
 import type { SavedEmployer } from "../../lib/research/buyer-checks";
 
 const result: SavedEmployer = {

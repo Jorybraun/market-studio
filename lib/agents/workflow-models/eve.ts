@@ -1,4 +1,3 @@
-import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import {
   createGateway,
   simulateStreamingMiddleware,
@@ -29,23 +28,12 @@ export function createGraphBuilderModel(
   log?: CallLog,
 ): GraphBuilderModel {
   const { model } = endpoint;
-  const gateway = endpoint.kind === "vercel-ai-gateway";
-  const provider = gateway
-    ? createGateway({
-        ...(endpoint.apiKey ? { apiKey: endpoint.apiKey } : {}),
-        fetch: request,
-      })(model)
-    : createOpenAICompatible({
-        name: "studio",
-        baseURL: endpoint.baseUrl,
-        apiKey: endpoint.apiKey,
-        fetch: (url, init) => request(url, { ...init, redirect: "error" }),
-        transformRequestBody: ({ max_tokens, ...body }) => ({
-          ...body,
-          reasoning_effort: endpoint.reasoning,
-          max_completion_tokens: max_tokens,
-        }),
-      }).chatModel(model);
+  if (endpoint.kind !== "vercel-ai-gateway")
+    throw Error("Eve requires Vercel AI Gateway.");
+  const provider = createGateway({
+    ...(endpoint.apiKey ? { apiKey: endpoint.apiKey } : {}),
+    fetch: request,
+  })(model);
   return (signal) => {
     let remaining = limits.maxCostMicros;
     let uncertain = false;
@@ -68,15 +56,13 @@ export function createGraphBuilderModel(
                 AbortSignal.timeout(limits.timeoutMs),
                 ...(params.abortSignal ? [params.abortSignal] : []),
               ]),
-              ...(gateway && {
-                providerOptions: {
-                  ...params.providerOptions,
-                  gateway: {
-                    only: [model.split("/")[0]],
-                    sessionAffinity: false,
-                  },
+              providerOptions: {
+                ...params.providerOptions,
+                gateway: {
+                  only: [model.split("/")[0]],
+                  sessionAffinity: false,
                 },
-              }),
+              },
             };
           },
           async wrapGenerate({ doGenerate, params }) {
@@ -112,12 +98,7 @@ export function createGraphBuilderModel(
               cost = reserve;
               receipt = "unknown";
               const result = await doGenerate();
-              const bill = gateway
-                ? gatewayReceipt(result.providerMetadata)
-                : {
-                    costMicros: null,
-                    receipt: result.response?.id ?? "not reported",
-                  };
+              const bill = gatewayReceipt(result.providerMetadata);
               receipt = bill.receipt;
               cost = bill.costMicros ?? reserve;
               record?.({ model, ...bill });

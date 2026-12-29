@@ -1,5 +1,7 @@
 # ADR 0001 · Production hosting and sandbox architecture
 
+**29 December amendment.** [0002](0002-eve-and-saved-work.md) governs execution and recovery. [0003](0003-source-capture.md) replaces the private Blob destination and related isolation and cost assumptions with an Amazon S3 target. The original choices below remain as history.
+
 - **Status:** Accepted
 - **Date:** 2026-12-27
 - **Revised:** 2026-12-27 · all-Vercel production

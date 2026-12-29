@@ -15,7 +15,6 @@ jobs:
     timeout-minutes: 15
     env:
       NEXT_TELEMETRY_DISABLED: "1"
-      STUDIO_FIXTURE_ORIGIN: http://127.0.0.1:4197
     steps:
       - uses: actions/checkout@v4
         with:

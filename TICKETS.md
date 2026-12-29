@@ -11,6 +11,16 @@ These take precedence over vertical examples. Preserve the research pilots as ac
 | PLATFORM-03 · Runtime oversight | Integration owner · `lib/mcp/`, `lib/workflow/`, `lib/agents/graph-builder/` by coordination, associated tests | Eve can inspect a pinned run, identify a failure or skipped branch and propose the smallest graph edit. No unrequested run, permission, approval or publication. |
 | PLATFORM-04 · Release and evaluation | Integration owner · `docs/`, `tests/`, `lib/mcp/`, `lib/workflow/` | Compare an unpublished draft against a known revision, validate dependencies and permissions, verify rollback and inspect logs. Test unfamiliar briefs independently before claiming model quality. Hosted deployment and live provider checks remain separate. |
 
+## Source capture work orders · 29 December 2026
+
+These are planned implementation slices under [ADR 0003](docs/adr/0003-source-capture.md). Acceptance requires observed results on the named path.
+
+| Assignment | Owner and write paths | Evidence required |
+| --- | --- | --- |
+| PLATFORM-05 · Source registry and collection | Acquisition owner · `lib/ingest/`, `lib/mcp/`, matching tests | Author a source, restrict scope, fetch two formats, resume after an interruption, reject drift, record a partial result, and withhold the watermark until a verified complete manifest. |
+| PLATFORM-06 · Private capture storage | Storage owner · `lib/ingest/`, `lib/db/`, `lib/workflow-operations/evidence.ts`, migrations and matching tests, coordinated with 05 and 07 | Read old captures across board, employer and workflow evidence paths. Distinguish original responses, projections, reconstructed records and unknown bytes. On authorized S3 verify a conditional write, digest and version, failed DB commit recovery, tenant denial, expiration and rollback. No production migration in this ticket. |
+| PLATFORM-07 · Evidence and change review | Studio owner · `lib/workflow-operations/`, `lib/mcp/`, `app/components/graph-studio/`, matching tests | Follow a result to both snapshots, disambiguate a shared site, inspect a correction at two cutoffs, withhold a source family, rerun from pinned evidence and explain the difference. Include real Gateway receipts for any agent behavior. |
+
 ## GTM reference workflow
 
 This stack implements the architecture in `Data-driven GTM system for Algo Soup`. The first real vertical slice is deliberately narrow:
@@ -545,7 +555,7 @@ The screen shows:
 - human corrections and eval destination
 - no numeric lead score and no outreach control
 
-**Named acceptance tests:**
+**Original acceptance targets.** The fictional packet was retired on 29 December. Revalidate these targets on saved evidence. The replacement entry check is `the research entry opens Studio without proposing, saving or running work`.
 
 - `research_journey_starts_without_company_input`
 - `research_packet_opens_every_citation`

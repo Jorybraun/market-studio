@@ -74,63 +74,12 @@ test("watch continues with the inspector closed; retries and review survive relo
   await expect(dialog.getByText("Paused", { exact: true })).toBeVisible();
 });
 
-test("fictional outbound needs a second approval and survives reload without touching research", async ({
-  page,
-}) => {
-  await page.goto("/ingest?new&watch");
-  const dialog = page.getByRole("dialog");
-  const button = (name: string) =>
-    dialog.getByRole("button", { name, exact: true });
-  const link = dialog.getByRole("link", { name: /Try fictional sandbox/ });
-  await expect(link).toHaveAttribute("href", "/ingest?new&watch=sandbox");
+test("a retired sandbox URL cannot open the live watch", async ({ page }) => {
   await page.goto("/ingest?new&watch=sandbox");
-  await button("Start sandbox").click();
   await expect(
-    dialog.getByText("Fictional Elm", { exact: true }).last(),
+    page.getByRole("button", { name: "Signal watch" }),
   ).toBeVisible();
-  await expect(dialog.getByText(/Locked until/)).toBeVisible();
-  await expect(button("Approve simulation")).toHaveCount(0);
-  async function support(note: string) {
-    await button("Approve research").click();
-    await expect(button("Approve simulation")).toHaveCount(0);
-    await dialog.getByLabel("Research outcome").selectOption("supported");
-    await dialog.getByLabel("Research finding").fill(note);
-    await button("Record outcome").click();
-    await expect(button("Approve simulation")).toBeVisible();
-    await expect(button("Run simulation")).toHaveCount(0);
-  }
-  await support("The fictional team builds fresh lists.");
-  await button("Approve simulation").click();
-  await expect(button("Run simulation")).toBeVisible();
-  await page.reload();
-  await button("Run simulation").click();
-  const result = dialog.getByText(/Simulated outcome ·/);
-  await expect(result).toBeVisible();
-  const text = await result.innerText();
-  await page.reload();
-  await expect(result).toHaveText(text);
-  await expect(button("Run simulation")).toHaveCount(0);
-  await expect(
-    dialog.getByText(/Outbound approved · Simulated reviewer/),
-  ).toBeVisible();
-  const second = dialog.getByRole("button", { name: /Mandate.*2025-08-02/ });
-  await second.click({ timeout: 18000 });
-  await button("Pause").click();
-  await expect(dialog.getByText("Paused", { exact: true })).toBeVisible();
-  await support("The new mandate is active.");
-  await button("Reject proposal").click();
-  await expect(
-    dialog.getByText("Outbound rejected", { exact: true }).last(),
-  ).toBeVisible();
-  await page.reload();
-  await expect(
-    dialog.getByText(/Outbound rejected · Simulated reviewer/),
-  ).toBeVisible();
-  await expect(button("Run simulation")).toHaveCount(0);
-  await expect(result).toHaveCount(0);
-  await page.goto("/ingest?new&watch");
-  await expect(link).toBeVisible();
-  await expect(dialog.getByText(/Fictional Elm/)).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("a scheduled hiring signal opens its original fixture receipt without starting a new run", async ({

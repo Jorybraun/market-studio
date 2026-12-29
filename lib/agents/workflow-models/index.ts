@@ -6,7 +6,7 @@ import { createGraphBuilderModel } from "./eve";
 import { createAgentModels } from "./agents";
 import { createResearchModels } from "./research";
 import { createJev, jevVersionHash } from "./jev";
-import { createPlannerModel, type CallLog, type Endpoint } from "./language";
+import { createPlannerModel, type CallLog } from "./language";
 
 export { jevModel, jevVersion, jevVersionHash } from "./jev";
 export type { CallLog } from "./language";
@@ -22,8 +22,7 @@ export type WorkflowModels = Pick<
 
 const rate = z.coerce.number().positive().max(10_000);
 
-// Build the models that the server environment configures. Jev always uses AI
-// Gateway. The planner and Eve use the existing agent settings.
+// The Studio runtime only registers models backed by Vercel AI Gateway.
 export function workflowModels(
   options: {
     fetch?: typeof fetch;
@@ -45,15 +44,15 @@ export function workflowModels(
       "Jev, agents, fact reader and fact checker: set AI_GATEWAY_API_KEY",
     );
 
-  let endpoint: Endpoint | undefined;
+  let endpoint: ReturnType<typeof provider>;
   try {
     endpoint = provider();
   } catch {
     models.missing.push("Source planner and Eve: invalid agent settings");
     return models;
   }
-  if (!endpoint) {
-    models.missing.push("Source planner and Eve: configure an agent provider");
+  if (endpoint?.kind !== "vercel-ai-gateway") {
+    models.missing.push("Source planner and Eve require Vercel AI Gateway.");
     return models;
   }
   const price = z.object({ input: rate, output: rate }).safeParse({
@@ -71,16 +70,11 @@ export function workflowModels(
     connection,
     options.logBuilderCall,
   );
-  if (endpoint.kind === "vercel-ai-gateway") {
-    models.plannerModel = createPlannerModel(connection);
-    models.agentModels = createAgentModels({
-      apiKey: endpoint.apiKey,
-      fetch: options.fetch,
-      configured: { model: endpoint.model, price: price.data },
-    });
-  } else
-    models.missing.push(
-      "Source planner: this provider does not report the cost it requires",
-    );
+  models.plannerModel = createPlannerModel(connection);
+  models.agentModels = createAgentModels({
+    apiKey: endpoint.apiKey,
+    fetch: options.fetch,
+    configured: { model: endpoint.model, price: price.data },
+  });
   return models;
 }

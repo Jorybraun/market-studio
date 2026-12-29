@@ -5,14 +5,6 @@ import { useMemo, useRef, useState } from "react";
 import type { GraphNode, TraceEvent } from "../../../lib/workflow/contract";
 import { CardEdits, type Edits } from "./GraphChanges";
 import type { Proposal } from "./model";
-import {
-  ResearchBrief,
-  exampleBrief,
-  sampleQuestions,
-  type BriefFields,
-  type Example,
-} from "./ResearchBrief";
-
 function describe({ proposal, preview }: Proposal, edits: Edits) {
   const { added: nodes, removed } = edits;
   const addedWires = edits.addedWires.size,
@@ -199,8 +191,6 @@ export function RunReview({
   nodes,
   trace,
   reason,
-  simulated,
-  testData,
   ask,
 }: {
   number: number;
@@ -208,8 +198,6 @@ export function RunReview({
   nodes: GraphNode[];
   trace: TraceEvent[];
   reason?: string;
-  simulated?: boolean;
-  testData: boolean;
   ask: (question: string, selected?: string) => Promise<void>;
 }) {
   const [question, setQuestion] = useState("");
@@ -228,11 +216,7 @@ export function RunReview({
   }, [trace]);
   const current = observed.get(focus);
   const disabled = busy || question.trim().length < 3 || (!!focus && !current);
-  const unavailable =
-    reason ||
-    (testData && !simulated
-      ? "This test workspace has no planning model connected."
-      : "");
+  const unavailable = reason;
   return (
     <details className="gs-eve gs-supervise">
       <summary>Review run {number} with Eve</summary>
@@ -302,11 +286,7 @@ export function RunReview({
             attempts and costs. The summary omits raw errors and results. Check
             suggestions against the trace. Nothing is applied or rerun.
           </p>
-          <small>
-            {simulated
-              ? "Scripted model · Test data only"
-              : "Planning costs up to $1 per request"}
-          </small>
+          <small>Planning costs up to $1 per request</small>
           {issue && <p role="alert">{issue}</p>}
           <button className="primary" disabled={disabled}>
             {busy ? "Reviewing…" : "Ask Eve about this run"}
@@ -325,8 +305,6 @@ export function EveBar({
   disabled,
   empty,
   addAgent,
-  testData,
-  simulated,
   about,
   ask,
   apply,
@@ -340,58 +318,22 @@ export function EveBar({
   about?: string;
   empty: boolean;
   addAgent?: () => void;
-  testData: boolean;
-  simulated?: boolean;
-  ask: (
-    goal: string,
-    brief?: BriefFields,
-    prior?: Proposal,
-    agents?: boolean,
-  ) => Promise<void>;
+  ask: (goal: string, prior?: Proposal, agents?: boolean) => Promise<void>;
   apply: () => Promise<void>;
   dismiss: () => void;
 }) {
   const [goal, setGoal] = useState("");
-  const [sample, setSample] = useState<Example>();
-  const changeGoal = (text: string, example?: Example) => {
-    setGoal(text);
-    setSample(example);
-  };
   const [editing, setEditing] = useState<Proposal | null>(null);
   const [revision, setRevision] = useState("");
   const [busy, setBusy] = useState(false);
-  const [planning, setPlanning] = useState(false);
-  const [mode, setMode] = useState<"Workflow" | "Agent graph" | "Samples">(
-    "Workflow",
-  );
+  const [mode, setMode] = useState<"Workflow" | "Agent graph">("Workflow");
   const agentGraph = mode === "Agent graph";
-  const samples = mode === "Samples";
   return (
     <section
       className="gs-eve"
       aria-label="Eve"
-      data-stage={proposal ? "review" : empty && !planning ? "start" : "edit"}
+      data-stage={proposal ? "review" : empty ? "start" : "edit"}
     >
-      {empty && planning && (
-        <section hidden={!!proposal}>
-          <ResearchBrief
-            goal={goal}
-            sample={sample}
-            fixture={testData}
-            busy={busy}
-            close={() => setPlanning(false)}
-            submit={async (question, brief) => {
-              setBusy(true);
-              try {
-                await ask(question, brief);
-              } finally {
-                setBusy(false);
-              }
-            }}
-          />
-          {reply && <p role="alert">{reply}</p>}
-        </section>
-      )}
       {proposal ? (
         <div className="gs-proposal">
           <div
@@ -401,12 +343,7 @@ export function EveBar({
             aria-label="Proposed changes"
           >
             <small>
-              {proposal.source === "sample"
-                ? "Research sample"
-                : proposal.source === "simulation"
-                  ? "Eve · Simulated model"
-                  : "Eve"}{" "}
-              · Preview
+              Eve · Preview
               {reviewed && ` · Run ${reviewed.number} · r${reviewed.revision}`}
             </small>
             <h2>{proposal.proposal.summary}</h2>
@@ -443,12 +380,7 @@ export function EveBar({
                 if (busy || revision.trim().length < 3) return;
                 setBusy(true);
                 try {
-                  await ask(
-                    revision.trim(),
-                    undefined,
-                    proposal,
-                    empty && agentGraph,
-                  );
+                  await ask(revision.trim(), proposal, empty && agentGraph);
                 } finally {
                   setBusy(false);
                 }
@@ -471,12 +403,7 @@ export function EveBar({
                 </small>
               )}
               {reply && <p role="alert">{reply} The preview is unchanged.</p>}
-              <small>
-                {proposal.source === "simulation"
-                  ? "Simulated model"
-                  : "Up to $1 for this turn"}{" "}
-                · Nothing is saved.
-              </small>
+              <small>Up to $1 for this turn · Nothing is saved.</small>
               <div className="gs-line">
                 <button
                   type="submit"
@@ -503,7 +430,7 @@ export function EveBar({
                   setBusy(true);
                   try {
                     await apply();
-                    changeGoal("");
+                    setGoal("");
                   } finally {
                     setBusy(false);
                   }
@@ -511,54 +438,47 @@ export function EveBar({
               >
                 Apply
               </button>
-              {proposal.source !== "sample" && (
-                <button
-                  disabled={busy}
-                  onClick={() => {
-                    setRevision("");
-                    setEditing(proposal);
-                  }}
-                >
-                  Revise
-                </button>
-              )}
+              <button
+                disabled={busy}
+                onClick={() => {
+                  setRevision("");
+                  setEditing(proposal);
+                }}
+              >
+                Revise
+              </button>
               <button disabled={busy} onClick={dismiss}>
                 Dismiss
               </button>
             </div>
           )}
         </div>
-      ) : empty && planning ? null : (
+      ) : (
         <>
           {empty && (
             <>
               <h2>What should Eve build?</h2>
               <div className="gs-intent" role="group" aria-label="Graph type">
-                {(["Workflow", "Agent graph", "Samples"] as const).map(
-                  (item) => (
-                    <button
-                      key={item}
-                      disabled={busy}
-                      aria-pressed={mode === item}
-                      onClick={() => {
-                        if (item === mode) return;
-                        dismiss();
-                        setMode(item);
-                        if (sample) changeGoal("");
-                      }}
-                    >
-                      {item}
-                    </button>
-                  ),
-                )}
+                {(["Workflow", "Agent graph"] as const).map((item) => (
+                  <button
+                    key={item}
+                    disabled={busy}
+                    aria-pressed={mode === item}
+                    onClick={() => {
+                      if (item === mode) return;
+                      dismiss();
+                      setMode(item);
+                    }}
+                  >
+                    {item}
+                  </button>
+                ))}
               </div>
             </>
           )}
           {reply && <p role="status">{reply}</p>}
           {busy ? (
-            <p role="status">
-              {sample ? "Preparing sample…" : "Eve is working…"}
-            </p>
+            <p role="status">Eve is working…</p>
           ) : (
             about && <p>Changing “{about}”</p>
           )}
@@ -568,12 +488,7 @@ export function EveBar({
               if (goal.trim().length < 3) return;
               setBusy(true);
               try {
-                await ask(
-                  goal,
-                  empty && sample ? exampleBrief(sample) : undefined,
-                  undefined,
-                  empty && agentGraph,
-                );
+                await ask(goal, undefined, empty && agentGraph);
               } finally {
                 setBusy(false);
               }
@@ -586,13 +501,11 @@ export function EveBar({
                 placeholder={
                   agentGraph
                     ? "Describe the decision, the sources agents can use and what should change the handoff."
-                    : samples
-                      ? "Choose a research sample below, or describe a different task."
-                      : "Describe a workflow or sketch an idea. What starts it, what decisions matter and what should it return?"
+                    : "Describe a workflow or sketch an idea. What starts it, what decisions matter and what should it return?"
                 }
                 value={goal}
                 maxLength={agentGraph && empty ? 465 : 500}
-                onChange={(e) => changeGoal(e.target.value)}
+                onChange={(e) => setGoal(e.target.value)}
                 onKeyDown={(e) => {
                   if (
                     e.key === "Enter" &&
@@ -617,13 +530,13 @@ export function EveBar({
                   }
                   value={goal}
                   maxLength={agentGraph && empty ? 465 : 500}
-                  onChange={(e) => changeGoal(e.target.value)}
+                  onChange={(e) => setGoal(e.target.value)}
                 />
               </>
             )}
             <button
               className="gs-icon"
-              aria-label={empty && sample ? "Preview sample" : "Ask Eve"}
+              aria-label="Ask Eve"
               disabled={
                 busy ||
                 disabled ||
@@ -634,30 +547,13 @@ export function EveBar({
               <ArrowUp size={14} />
             </button>
           </form>
-          {empty && agentGraph && simulated && (
-            <div className="gs-starters">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  changeGoal(
-                    "Compare dispatch and returns for the same supplier. Check https://linen.example/dispatch and https://linen.example/returns",
-                  )
-                }
-              >
-                Load fictional brief
-              </button>
-            </div>
-          )}
           {empty && agentGraph && (
             <p>
               Use your own records or approved sources. Edit each agent, its
               tools and its connections before running.
-              {simulated &&
-                " This simulation takes two or three fictional page URLs."}
             </p>
           )}
-          {empty && !samples && addAgent && (
+          {empty && addAgent && (
             <div className="gs-manual">
               <button
                 type="button"
@@ -672,47 +568,10 @@ export function EveBar({
               </span>
             </div>
           )}
-          {empty && samples && (
-            <section className="gs-starters" aria-label="Research examples">
-              <h4>Research samples</h4>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => changeGoal(sampleQuestions.food, "food")}
-              >
-                Ice cream orders
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => changeGoal(sampleQuestions.service, "service")}
-              >
-                Field service billing
-              </button>
-              <button
-                className="gs-quiet"
-                type="button"
-                disabled={busy || disabled}
-                onClick={() => setPlanning(true)}
-              >
-                Search criteria
-              </button>
-            </section>
-          )}
-          {empty && sample ? (
-            <p>Sample selected · Edit the question to use Eve.</p>
-          ) : testData ? (
-            <p>
-              {simulated
-                ? "Test data · Eve uses a scripted model. Live models are off."
-                : "Test data · Choose Samples or add steps manually. Live models are off."}
-            </p>
-          ) : (
-            <p>
-              Planning costs up to $1 per request. Review changes before
-              applying.
-            </p>
-          )}
+          <p>
+            Planning uses Vercel AI Gateway and costs up to $1 per request.
+            Review changes before applying.
+          </p>
         </>
       )}
     </section>

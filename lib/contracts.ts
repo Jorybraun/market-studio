@@ -190,7 +190,7 @@ export function initial(): Definition {
     market: {
       source: "csv",
       jurisdiction: "GB",
-      sic: ["64191", "05101"],
+      sic: [],
       statuses: ["active"],
       region: null,
       destination: "All leads",

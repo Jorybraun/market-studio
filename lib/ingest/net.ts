@@ -69,6 +69,10 @@ const guarded: LookupFunction = (host, options, done) =>
   });
 export function fixtureOrigin() {
   const value = process.env.STUDIO_FIXTURE_ORIGIN;
+  // Only the transport unit suite uses a loopback HTTP server. Never turn
+  // an old preview configuration into a real connector request.
+  if (value && (process.env.NODE_ENV !== "test" || !process.env.VITEST))
+    throw new Skip("Retired preview settings cannot access sources");
   return value && /^http:\/\/127\.0\.0\.1:\d+$/.test(value) ? value : undefined;
 }
 export type Reply = {

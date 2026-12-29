@@ -1,4 +1,71 @@
-import type { GraphDefinition } from "./contract";
+import type { GraphDefinition, Json } from "./contract";
+
+function rows(value: Json | undefined) {
+  return Array.isArray(value)
+    ? value.filter(
+        (row): row is Record<string, Json> =>
+          !!row && typeof row === "object" && !Array.isArray(row),
+      )
+    : [];
+}
+
+// A lookup depends on supplied records. Only a source tool with room to
+// read and answer can support a root when no records arrive.
+function independentSource({
+  tools,
+  sites,
+  allowedPages,
+  maxSteps,
+}: Record<string, Json>) {
+  if (maxSteps === 1 || !Array.isArray(tools)) return false;
+  return (
+    tools.includes("search-companies-house") ||
+    (tools.includes("read-page") &&
+      [sites, allowedPages].some(
+        (scope) => Array.isArray(scope) && scope.length > 0,
+      ))
+  );
+}
+
+// Apply to new definitions and starts only. Existing runs retain the port
+// contract they pinned. An unfinished draft can still be repaired in place.
+export function agentInputProblems(graph: GraphDefinition): string[] {
+  const problems: string[] = [];
+  for (const node of graph.nodes) {
+    if (node.kind !== "operation" || node.operation !== "agent") continue;
+    const inputs = rows(node.config.inputs);
+    const optional = inputs.filter((p) => p.required === false);
+    if (!optional.length) continue;
+    const incoming = graph.edges.filter(({ to }) => to.node === node.id);
+    const receives = incoming.some(({ from }) => from.node !== "input");
+    // A required receiving port skips the card on a missing handoff.
+    // For a root, a required graph input also guarantees delivery even if
+    // the receiving port is optional. A child can omit an optional supply.
+    const guarded = incoming.some(({ from, to }) => {
+      const input = inputs.find((p) => p.name === to.port);
+      if (!input) return false;
+      if (from.node !== "input")
+        return from.port !== "unanswered" && input.required !== false;
+      return (
+        Object.hasOwn(graph.inputs, from.port) &&
+        (input.required !== false ||
+          (!receives && graph.inputs[from.port].required !== false))
+      );
+    });
+    if (!guarded && (receives || !independentSource(node.config)))
+      problems.push(
+        node.id + " needs at least one connected required evidence input.",
+      );
+    // A missing lookup source cannot be treated as an empty search result.
+    const lookups = rows(node.config.lookups);
+    for (const { name } of optional)
+      if (typeof name === "string" && lookups.some((l) => l.input === name))
+        problems.push(
+          node.id + "." + name + " is a lookup input and must be required.",
+        );
+  }
+  return problems;
+}
 
 // Each agent can emit exactly one port. A path records the port choices
 // required to reach a card, including choices made by distant ancestors.
@@ -15,7 +82,7 @@ export function agentHandoffProblems(graph: GraphDefinition): string[] {
   if (!agents.size) return [];
   const pending = new Set(agents.keys());
   const paths = new Map<string, Path[]>();
-  const issues = readerProblems(graph);
+  const issues = [...agentInputProblems(graph), ...readerProblems(graph)];
   let remaining = 50000;
   const compatible = (a: Path, b: Path) => {
     if (--remaining < 0)
@@ -30,34 +97,14 @@ export function agentHandoffProblems(graph: GraphDefinition): string[] {
   // dispatch rules, so leave those to the runtime contract.
   function check(id: string) {
     const node = agents.get(id);
-    const inputs = node?.config.inputs;
     const optional = new Set(
-      Array.isArray(inputs)
-        ? inputs.flatMap((p) =>
-            p &&
-            typeof p === "object" &&
-            !Array.isArray(p) &&
-            p.required === false
-              ? [p.name]
-              : [],
-          )
-        : [],
+      rows(node?.config.inputs)
+        .filter((p) => p.required === false)
+        .map((p) => p.name),
     );
     // Sending the same source to both a search and a plain port would
     // expose the whole input. Compare endpoints before any values exist.
-    const bindings = node?.config.lookups;
-    const searches = new Set(
-      Array.isArray(bindings)
-        ? bindings.flatMap((b) =>
-            b &&
-            typeof b === "object" &&
-            !Array.isArray(b) &&
-            typeof b.input === "string"
-              ? [b.input]
-              : [],
-          )
-        : [],
-    );
+    const searches = new Set(rows(node?.config.lookups).map((b) => b.input));
     const delivery = new Map<string, boolean>();
     const groups = new Map<string, Path[]>();
     const outside = new Set<string>();

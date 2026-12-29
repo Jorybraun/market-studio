@@ -1,8 +1,8 @@
+import { marketPreset } from "../ingest/plans";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { marketPreset } from "../../lib/agents/source-planner/markets";
 import { Ingest } from "../../lib/ingest/store";
 import { employerLists, listCommand } from "../../lib/registry/employer-lists";
 import { Store } from "../../lib/store";

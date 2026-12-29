@@ -23,10 +23,14 @@ export default defineConfig({
     reuseExistingServer: false,
     env: {
       STUDIO_DIRECTORY: workspace,
-      STUDIO_TEST_DATA: "1",
-      STUDIO_EVE_SIMULATION: "1",
       STUDIO_MCP_TOKEN: "browser-test-token-browser-test-token",
-      STUDIO_SANDBOX_SIMULATED_REVIEWER: "1",
+      // The browser job is local only. Never inherit a live agent connection.
+      AI_GATEWAY_API_KEY: "",
+      VERCEL_OIDC_TOKEN: "",
+      VERCEL: "",
+      STUDIO_AGENT_BASE_URL: "",
+      STUDIO_AGENT_API_KEY: "",
+      STUDIO_MCP_GRANTS: "",
       COMPANIES_HOUSE_KEY: "",
       NEXT_TELEMETRY_DISABLED: "1",
     },

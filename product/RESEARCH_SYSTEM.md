@@ -158,6 +158,12 @@ Record integration issues in the project’s coordination channel. Run one heavy
 
 **Local acceptance.** Inspect compiled names and conditional edges. Exercise the Studio and HTTP MCP paths against the same saved revision. Change the supplied evidence and check the actual agents visited, a skip and an unanswered result. Verify a typed join, approval after restart, cancellation, costs, bounded work and recovery without repeating a committed call. A scripted model demonstrates execution only. Live judgment, deployment and external calls require separate authorization and evidence.
 
+### 29 December · Live agents and systematic collection
+
+**PLATFORM-01 to PLATFORM-04.** Start blank. Retire prebuilt workflows, simulated model paths and provider substitutes, including tests. Real Vercel Eve proposals and specialist turns require AI Gateway receipts. Test mechanics without a language model when no judgment is needed. Record refusals, incomplete coverage and spend. Historical demos cannot establish agent quality.
+
+**PLATFORM-05 to PLATFORM-07.** [ADR 0003](../docs/adr/0003-source-capture.md) records the move to reusable multi-source collection, governed crawling and private Amazon S3 for permitted raw evidence. Require source and revision lineage before drawing conclusions. Keep actor grants, approval and deployment separate. This is an architecture decision. No bucket has been provisioned by it.
+
 ### Keeping the record current
 
 Append dated decisions when a new instruction changes the intended behaviour or acceptance test. Link the work order and mark superseded decisions. Keep proposals, implementation status and measured results distinct. Record the decision without storing private transcripts, credentials or source exports in the repository.

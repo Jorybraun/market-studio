@@ -6,12 +6,8 @@ import {
   createOperationCatalog,
   type OperationDependencies,
 } from "../../lib/workflow-operations";
-import { connect, workspace, statuses } from "./workspace";
-import { testDependencies } from "../../lib/workflow-test-data";
-import { Ingest } from "../../lib/ingest/store";
-import { Store } from "../../lib/store";
-import { simulatedPlanner } from "../../lib/agents/graph-builder/simulation";
-import type { Proposal } from "../../app/components/graph-studio/model";
+import { connect, workspace } from "./workspace";
+import { createAgentModels } from "../../lib/agents/workflow-models/agents";
 import { body, graph, op, port } from "./fixture";
 
 async function open(
@@ -30,7 +26,7 @@ async function open(
       ...s,
       catalog,
       dependencies,
-      models: { missing: [], graphBuilderModel: simulatedPlanner },
+      models: { missing: [] },
     },
     new AbortController().signal,
   );
@@ -48,7 +44,7 @@ async function open(
     if (res.isError) throw Error(text);
     return JSON.parse(text);
   }
-  return { ...s, call };
+  return { ...s, call, catalog };
 }
 const add = {
   type: "addNode",
@@ -60,262 +56,117 @@ const add = {
   }),
 };
 
-test("an MCP-authored handoff runs only after a cited observation and skips the receiver on abstention", async () => {
-  vi.stubEnv("STUDIO_TEST_DATA", "1");
-  onTestFinished(() => {
-    vi.unstubAllEnvs();
-  });
-  const source = new Store(":memory:");
-  onTestFinished(() => source.db.close());
-  const deps = testDependencies(source, new Ingest(source));
-  let supported = true;
-  const read = vi.fn<NonNullable<OperationDependencies["readPage"]>>(
-    async (url, signal) =>
-      supported
-        ? deps.readPage!(url, signal)
-        : { url, text: "Hours of operation only." },
-  );
+test("an omitted graph input cannot start a source-free reviewer, including after a parent abstains", async () => {
   const file = workspace();
   const records = connect(file, createOperationCatalog());
-  const session = await open(
+  const read = vi.fn(async (url: string) => ({ url, text: "Hours only." }));
+  const s = await open(
     file,
     Date.now,
     {
-      ...deps,
+      agentModels: createAgentModels({}),
       readPage: read,
       findData: (id, revision) => records.storage.data(id, revision),
     },
     "test",
   );
-  const { call, workflow, drain, storage } = session;
-  const proposal: Proposal = await call("ask_eve", {
-    goal: "Compare https://linen.example/dispatch with https://linen.example/returns",
-    definition: graph("linen", {}, {}, [], []),
+  const { call, storage, workflow } = s;
+  const { defaultConfig } = await call("get_operation", {
+    operation: "agent",
+    revision: 4,
   });
-  for (const definition of proposal.proposal.data)
-    await call("save_data", { definition, baseRevision: 0 });
-  const { draft } = await call("begin_graph_edit", {
-    graph: "linen",
+  const { type } = await call("save_data", {
     baseRevision: 0,
+    definition: {
+      id: "report",
+      name: "Report",
+      fields: ["company", "process", "clue"].map((name) => ({
+        name,
+        kind: "text",
+      })),
+    },
   });
-  let version = 1;
-  for (const step of proposal.proposal.changes) {
-    const updated = await call("edit_graph", edit(draft, version, step));
-    version = updated.version;
-  }
-  const reader = proposal.preview.nodes.find((n) => n.id === "reader-1");
-  if (reader?.kind !== "operation") throw Error("Expected reader");
-  const config = { ...reader.config, sites: [] };
-  Reflect.deleteProperty(config, "allowedPages");
-  const change = async (step: unknown) => {
-    const result = await call("edit_graph", edit(draft, version, step));
-    version = result.version;
-    return result.issues.join(" ");
-  };
-  expect(
-    await change({ type: "replaceNode", node: { ...reader, config } }),
-  ).toMatch(/Scope page reads/);
-  await expect(call("save_graph_edit", { draft, version })).rejects.toThrow(
-    /Scope page reads/,
-  );
-  const configure = (config: Record<string, unknown>) =>
-    change({ type: "configureNode", id: reader.id, config });
-  expect(
-    await configure({
-      allowedPages: reader.config.allowedPages,
-      sites: ["offsite.example"],
+  const card = (id: string, overrides: object) => ({
+    ...op(id, "agent", {
+      ...defaultConfig,
+      outputs: [{ name: "reported", type }],
+      ...overrides,
     }),
-  ).toMatch(/outside its allowed sites/);
-  expect(await configure({ sites: ["linen.example"], maxSteps: 1 })).toMatch(
-    /separate step/,
-  );
-  expect(await configure({ maxSteps: reader.config.maxSteps })).toBe("");
+    revision: 4,
+  });
+  const outputs = {
+    result: port(type, false),
+    missing: port("unanswered", false),
+  };
+  const child = (required: boolean) =>
+    graph(
+      "child",
+      { supply: port(type, false) },
+      outputs,
+      [card("review", { inputs: [{ name: "entry", type, required }] })],
+      [
+        "input.supply > review.entry",
+        "review.reported > output.result",
+        "review.unanswered > output.missing",
+      ],
+    );
+  const parent = (revision: number) =>
+    graph(
+      "outer",
+      {},
+      outputs,
+      [
+        card("read", {
+          inputs: [],
+          tools: ["read-page"],
+          allowedPages: ["https://linen.example/dispatch"],
+        }),
+        body("child", "subgraph", "child", {
+          body: { graph: "child", revision },
+        }),
+      ],
+      [
+        "read.reported > child.supply",
+        "read.unanswered > output.missing",
+        "child.result > output.result",
+      ],
+    );
+  const reason = "review needs at least one connected required evidence input.";
+  const unsafe = child(false);
+  expect((await call("check_graph", { definition: unsafe })).issues).toEqual([
+    { message: reason },
+  ]);
+  await expect(workflow.save(unsafe, 0)).rejects.toThrow(reason);
+  await expect(
+    call("save_graph", { definition: unsafe, baseRevision: 0 }),
+  ).rejects.toThrow(reason);
+  const old = await storage.saveGraph(unsafe, 0);
+  const outer = await storage.saveGraph(parent(1), 0);
+  const request = {
+    event: { id: "empty", type: "test" },
+    inputs: {},
+    grants: [
+      { id: "source.read", budgetMicros: 0 },
+      { id: "model.call", budgetMicros: 500000 },
+    ],
+  };
+  for (const ref of [old, outer])
+    await expect(workflow.start({ ...request, ...ref })).rejects.toThrow(
+      reason,
+    );
   expect(await storage.runs()).toEqual([]);
   expect(read).not.toHaveBeenCalled();
-  const ref = await call("save_graph_edit", { draft, version });
-  async function execute(id: string) {
-    const run = await workflow.start({
-      ...ref,
-      inputs: {},
-      event: { id, type: "test" },
-      grants: [
-        { id: "source.read", budgetMicros: 0 },
-        { id: "model.call", budgetMicros: 500000 },
-      ],
-    });
-    await drain();
-    const done = await storage.run(run.id);
-    expect(done?.status, done?.error ?? "").toBe("complete");
-    const calls = read.mock.calls.length;
-    expect(await call("replay_run", { run: run.id })).toMatchObject({
-      status: "same",
-    });
-    expect(read).toHaveBeenCalledTimes(calls);
-    return {
-      id: run.id,
-      outputs: done?.outputs,
-      states: await statuses(session, run.id),
-    };
-  }
-  const positive = await execute("documented");
-  expect(positive.states.compare).toBe("complete");
-  expect(positive.outputs).toMatchObject({
-    finding: { process: { value: "Returned stock" } },
-  });
-  const emitted = await call("get_run", { run: positive.id });
-  expect(emitted.outputOrigins).toMatchObject([
-    {
-      output: "finding",
-      path: ["compare"],
-      port: "finding",
-      operation: "agent",
-    },
-  ]);
-  expect(emitted.unresolvedOutputs).toEqual([]);
-  expect(read).toHaveBeenCalledTimes(2);
-  const cardReport = await call("inspect_run", {
-    run: positive.id,
-    activityPath: ["reader-1"],
-  });
-  expect(cardReport.effects).toMatchObject({
-    modelCalls: 4,
-    sourceReads: 2,
-    done: 6,
-  });
-  expect(cardReport.activity.cards).toMatchObject(
-    ["reader-1", "compare"].map((id) => ({
-      path: [id],
-      operation: "agent",
-      graph: "linen",
-      revision: 1,
-      invocations: 1,
-      skipped: 0,
-      effects: { modelCalls: 2, sourceReads: 1, done: 3, unknown: 0 },
-    })),
-  );
-  expect(read).toHaveBeenCalledTimes(2);
-  supported = false;
-  read.mockClear();
-  const negative = await execute("insufficient");
-  expect(negative.states.compare).toBe("skipped");
-  expect(negative.outputs).toHaveProperty("unanswered1");
-  expect(
-    (await call("get_run", { run: negative.id })).outputOrigins,
-  ).toMatchObject([
-    { path: ["reader-1"], output: "unanswered1", port: "unanswered" },
-  ]);
-  expect(read).toHaveBeenCalledTimes(1);
-  const definition = await storage.graph(ref);
-  const before = await storage.runs();
-  const diff = await call("compare_runs", {
-    before: negative.id,
-    after: positive.id,
-  });
-  expect(diff).toMatchObject({
-    graph: "linen",
-    mode: "test",
-    partial: false,
-    grantChanges: { added: 0, removed: 0, limitsRaised: 0, limitsLowered: 0 },
-    cards: { added: [], removed: [], changed: [] },
-    wiringChanged: false,
-    before: { revision: 1, effects: { sourceReads: 1 } },
-    after: { revision: 1, effects: { sourceReads: 2 } },
-    routes: expect.arrayContaining([
-      expect.objectContaining({
-        path: ["compare"],
-        before: [expect.objectContaining({ status: "skipped" })],
-        after: [
-          expect.objectContaining({ status: "complete", port: "finding" }),
-        ],
-      }),
-    ]),
-  });
-  expect(JSON.stringify(diff)).not.toMatch(
-    /linen\.example|Hours of operation|receipt|Returned stock/i,
-  );
-  await expect(
-    call("compare_runs", { before: negative.id, after: negative.id }),
-  ).rejects.toThrow(/different runs/);
-  const report = await call("inspect_run", { run: negative.id });
-  expect(report).toMatchObject({
-    graph: "linen",
-    revision: 1,
-    status: "complete",
-    routes: expect.arrayContaining([
-      expect.objectContaining({ path: ["compare"], status: "skipped" }),
-      expect.objectContaining({ path: ["reader-1"], port: "unanswered" }),
-    ]),
-    effects: expect.objectContaining({ sourceReads: 1 }),
-    activity: {
-      cards: [
-        { path: ["reader-1"], skipped: 0, effects: { sourceReads: 1 } },
-        {
-          path: ["compare"],
-          invocations: 1,
-          skipped: 1,
-          maxAttempt: 0,
-          effects: { sourceReads: 0, modelCalls: 0, unknown: 0 },
-        },
-      ],
-    },
-  });
-  expect(JSON.stringify(report)).not.toMatch(
-    /linen\.example|Hours of operation|receipt/i,
-  );
-  const ask = (reviewRun: string, base = definition) =>
-    call("ask_eve", {
-      definition: base,
-      goal: "Review any skipped path",
-      reviewRun,
-    });
-  const preview = await ask(negative.id);
-  const focus = await call("inspect_run", {
-    run: negative.id,
-    node: "reader-1",
-  });
-  expect(focus.focus).toBe("reader-1");
-  expect(focus.routes[0]).toMatchObject({
-    path: ["reader-1"],
-    port: "unanswered",
-  });
-  const readerPreview = await call("ask_eve", {
-    definition,
-    goal: "Review just the reader",
-    reviewRun: negative.id,
-    selected: "reader-1",
-  });
-  expect(readerPreview.proposal.changes).toMatchObject([
-    { type: "replaceNode", node: { id: "reader-1" } },
-  ]);
-  await expect(
-    call("inspect_run", { run: negative.id, node: "missing" }),
-  ).rejects.toThrow(/pinned root/);
-  await expect(
-    call("ask_eve", {
-      definition,
-      goal: "Inspect a missing card",
-      reviewRun: negative.id,
-      selected: "missing",
-    }),
-  ).rejects.toThrow(/pinned root/);
-  expect(preview.proposal.summary).toContain("skipped");
-  expect(preview.proposal.changes).toMatchObject([
-    { type: "replaceNode", node: { id: "compare" } },
-  ]);
-  await expect(ask(positive.id)).rejects.toThrow(/No supported change/);
-  await expect(ask("missing")).rejects.toThrow(/unchanged current/);
-  await expect(
-    ask(negative.id, { ...definition!, name: "Changed" }),
-  ).rejects.toThrow(/unchanged current/);
-  expect(await storage.runs()).toEqual(before);
-  expect(await storage.revisions(ref.graph)).toHaveLength(1);
-  expect(read).toHaveBeenCalledTimes(1);
-  await workflow.save({ ...definition!, name: "Another" }, 1);
-  await expect(ask(negative.id)).rejects.toThrow(/unchanged current/);
-  expect(await call("inspect_run", { run: negative.id })).toMatchObject({
-    revision: 1,
-  });
+
+  // A required card port causes a skip on empty input. A required outer
+  // supply also suffices, since the host then enforces its presence.
+  const supplied = child(false);
+  supplied.inputs.supply.required = true;
+  expect(await workflow.check(supplied)).toEqual([]);
+  await workflow.save(child(true), 1);
+  expect(await workflow.check(parent(2))).toEqual([]);
+  expect(await storage.runs()).toEqual([]);
 });
+
 const boundary = {
   type: "setPorts",
   inputs: {},

@@ -1,3 +1,4 @@
+import { initialPlan } from "./plans";
 import dns from "node:dns";
 import http from "node:http";
 import type { AddressInfo, LookupFunction } from "node:net";
@@ -21,7 +22,7 @@ import {
   Skip,
   type Options,
 } from "../../lib/ingest/net";
-import { initialPlan, newSource } from "../../lib/ingest/plan";
+import { newSource } from "../../lib/ingest/plan";
 import { robots } from "../../lib/ingest/robots";
 
 const requests: string[] = [];

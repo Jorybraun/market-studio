@@ -67,7 +67,10 @@ export function AddStep({
     setSearch("");
   };
   const graphs = workspace.graphs.filter(
-    ({ definition: d }) =>
+    ({ definition: d, revision, historyOnly, retired }) =>
+      revision > 0 &&
+      !historyOnly &&
+      !retired &&
       d.id !== graph &&
       !contains(d, graph, workspace.revisions) &&
       matches(d.name),
@@ -79,6 +82,20 @@ export function AddStep({
   const saved = { function: own("function"), agent: own("agent") };
   const flows = graphs.filter(
     (g) => !saved.function.includes(g) && !saved.agent.includes(g),
+  );
+  const renderGraph = (g: SavedGraph) => (
+    <div key={g.definition.id} className="gs-reuse">
+      <b>{g.definition.name}</b>
+      {fits(g.definition).map((kind) => (
+        <button
+          key={kind}
+          aria-label={`${uses[kind]}: ${g.definition.name}`}
+          onClick={() => pick(() => addGraph(g, kind))}
+        >
+          {uses[kind]}
+        </button>
+      ))}
+    </div>
   );
   if (!open)
     return (
@@ -174,20 +191,7 @@ export function AddStep({
         </Fragment>
       ))}
       {flows.length > 0 && <h4>Your graphs</h4>}
-      {flows.map((g) => (
-        <div key={g.definition.id} className="gs-reuse">
-          <b>{g.definition.name}</b>
-          {fits(g.definition).map((kind) => (
-            <button
-              key={kind}
-              aria-label={`${uses[kind]}: ${g.definition.name}`}
-              onClick={() => pick(() => addGraph(g, kind))}
-            >
-              {uses[kind]}
-            </button>
-          ))}
-        </div>
-      ))}
+      {flows.map(renderGraph)}
     </section>
   );
 }

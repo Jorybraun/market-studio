@@ -1,3 +1,4 @@
+import { graph, op, port } from "./fixture";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,8 +8,7 @@ let directory: string;
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "studio-"));
   vi.stubEnv("STUDIO_DIRECTORY", directory);
-  vi.stubEnv("STUDIO_TEST_DATA", "1");
-  vi.stubEnv("AI_GATEWAY_API_KEY", "live-key");
+  vi.stubEnv("AI_GATEWAY_API_KEY", undefined);
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -44,16 +44,31 @@ it("can still stop a run after 20 newer ones", async () => {
   const { handle } = await import("../../lib/workflow-api");
   const server = await workflowServer();
   const { signal } = new AbortController();
+  await server.workflow.save(
+    graph(
+      "held-work",
+      {},
+      { market: port("market") },
+      [
+        op("define", "define-market", {
+          name: "Inspection",
+          question: "Which firms fit?",
+          jurisdiction: "GB",
+          industries: ["91020"],
+        }),
+      ],
+      ["define.market > output.market"],
+    ),
+    0,
+  );
   const ids: string[] = [];
   for (let i = 0; i < 21; i++) {
     const run = await server.workflow.start({
-      graph: "market-plan",
+      graph: "held-work",
       revision: 1,
       event: { id: "e" + i, type: "test" },
       inputs: {},
-      grants: ["companies-house.read", "model.call", "source.read"].map(
-        (id) => ({ id, budgetMicros: 1_000_000 }),
-      ),
+      grants: [],
     });
     ids.push(run.id);
   }
@@ -62,9 +77,22 @@ it("can still stop a run after 20 newer ones", async () => {
   ).toMatchObject({ id: ids[0], number: 1, state: "cancelled" });
 });
 
-it("never connects a live model to test data", async () => {
-  const { workflowServer } = await import("../../lib/workflow-server");
-  const { models } = await workflowServer();
-  expect(models.graphBuilderModel).toBeUndefined();
-  expect(models.missing).toEqual(["Live models are off while test data is on"]);
-});
+it.each(["STUDIO_TEST_DATA", "STUDIO_EVE_SIMULATION", "STUDIO_FIXTURE_ORIGIN"])(
+  "rejects the retired %s setting before opening a live workspace",
+  async (key) => {
+    const state = globalThis as typeof globalThis & {
+      workflowServer?: unknown;
+    };
+    const saved = state.workflowServer;
+    delete state.workflowServer;
+    try {
+      vi.stubEnv(key, "1");
+      const { workflowServer } = await import("../../lib/workflow-server");
+      await expect(workflowServer()).rejects.toThrow(
+        "Offline Studio launch settings",
+      );
+    } finally {
+      state.workflowServer = saved;
+    }
+  },
+);

@@ -1,13 +1,7 @@
-import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
-import { promisify } from "node:util";
+// Validation only, for saved passage checks created by earlier versions.
 import { z } from "zod";
-import { agentVersion, instructions, type ResearchModel } from "./model";
-import { passageSchema, type Passage } from "./facts";
-import { sha256 } from "./passages";
-import { readFact, verifyFact, type ResearchInput } from "./readers";
+import { instructions } from "./model";
+import type { Passage } from "./facts";
 
 const step = z.strictObject({ actor: z.string(), action: z.string() });
 const percent = z.int().min(0).max(100);
@@ -119,20 +113,6 @@ export function workflowVerdict(
   };
 }
 
-const digests = new Map<string, { stamp: string; digest: string }>();
-async function digest(file: string) {
-  const meta = await stat(file);
-  if (!meta.isFile()) throw Error("Missing local model");
-  const stamp = [meta.ino, meta.size, meta.ctimeMs].join(":");
-  const cached = digests.get(file);
-  if (cached?.stamp === stamp) return cached.digest;
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(file)) hash.update(chunk);
-  const digest = hash.digest("hex");
-  digests.set(file, { stamp, digest });
-  return digest;
-}
-
 const maxPromptBytes = 3400;
 function localPrompt(
   role: keyof typeof formats,
@@ -174,130 +154,4 @@ export function fitsWorkflowCheck(
         action: sentence.replace(" ", ""),
       }).fits)
   );
-}
-
-function adapter(
-  role: keyof typeof formats,
-  exe: string,
-  file: string,
-  modelHash: string,
-): ResearchModel {
-  const format = formats[role];
-  const version = agentVersion(
-    role,
-    "gguf:" + modelHash + ":step-v1:" + sha256(JSON.stringify(format)),
-    "workflow_step",
-  );
-  return {
-    version,
-    async complete({ input, signal }) {
-      const { document, claim, accountName } = JSON.parse(input);
-      const focus = passageSchema.parse(document.focus);
-      const { prompt, data, fits } = localPrompt(
-        role,
-        accountName,
-        document.publisher,
-        document.text,
-        focus.excerpt,
-        claim?.value,
-      );
-      // Byte fallback bounds tokens conservatively, reserving room for the template.
-      if (!fits || (await digest(file)) !== modelHash)
-        throw Error("Model input or version changed");
-      const { stdout } = await promisify(execFile)(
-        exe,
-        [
-          "-m",
-          file,
-          "-cnv",
-          "-st",
-          "--no-display-prompt",
-          "--no-escape",
-          "--no-warmup",
-          "-c",
-          "4096",
-          "-t",
-          "4",
-          "-n",
-          "256",
-          "--temp",
-          "0",
-          "-sys",
-          prompt,
-          "-p",
-          data,
-          "-j",
-          JSON.stringify(format.schema),
-        ],
-        {
-          signal,
-          timeout: version.limits.timeoutMs,
-          killSignal: "SIGKILL",
-          maxBuffer: 131072,
-          env: { LANG: "C.UTF-8", NODE_ENV: process.env.NODE_ENV },
-        },
-      );
-      const raw = stdout.trim().replace(/\s*\[end of text\]$/, "");
-      if (Buffer.byteLength(raw) > version.limits.maxOutputBytes)
-        throw Error("Output limit");
-      const output = JSON.parse(raw);
-      return JSON.stringify(
-        role === "reader"
-          ? workflowProposal(focus, output)
-          : workflowVerdict(focus, output, document),
-      );
-    },
-  };
-}
-
-export function checksConfigured() {
-  return !!(
-    process.env.STUDIO_LLAMA_COMPLETION &&
-    process.env.STUDIO_READER_GGUF &&
-    process.env.STUDIO_VERIFIER_GGUF
-  );
-}
-
-let busy = false;
-export async function checkWorkflowStep(
-  selection: Pick<
-    ResearchInput,
-    "claimId" | "accountId" | "accountName" | "cutoffAt" | "snapshot"
-  > & { focus: Passage },
-) {
-  const {
-    STUDIO_LLAMA_COMPLETION: exe,
-    STUDIO_READER_GGUF: first,
-    STUDIO_VERIFIER_GGUF: second,
-  } = process.env;
-  if (!exe || !first || !second || busy)
-    throw Error("Local checks unavailable");
-  busy = true;
-  try {
-    const [a, b] = await Promise.all([digest(first), digest(second)]);
-    if (a === b) throw Error("Two distinct models required");
-    const reader = adapter("reader", exe, first, a);
-    const verifier = adapter("verifier", exe, second, b);
-    const input: ResearchInput = {
-      ...selection,
-      definition: { kind: "workflow_step", revision: 1 },
-      readerVersion: reader.version,
-      verifierVersion: verifier.version,
-    };
-    const fact = await readFact(input, reader);
-    if (
-      !fact.evidence &&
-      (fact.proposal.state !== "unknown" ||
-        fact.proposal.reason !== "ambiguous")
-    )
-      throw Error("Could not read the saved passage");
-    const check = fact.evidence
-      ? await verifyFact(input, fact, verifier)
-      : null;
-    if (check && !check.proposalHash)
-      throw Error("Could not verify the saved passage");
-    return { fact, check };
-  } finally {
-    busy = false;
-  }
 }

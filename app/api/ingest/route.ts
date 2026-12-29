@@ -7,7 +7,7 @@ import { readiness } from "../../../lib/ingest/collect";
 import { employerResults } from "../../../lib/ingest/employers";
 import { readCompanyPage } from "../../../lib/ingest/company";
 import { summarizeCoverage } from "../../../lib/ingest/market";
-import { fixtureOrigin, Skip } from "../../../lib/ingest/net";
+import { Skip } from "../../../lib/ingest/net";
 import { plan } from "../../../lib/ingest/plan";
 import {
   templateCommand,
@@ -16,24 +16,13 @@ import {
 import {
   ingest,
   interrupt,
-  sandboxWatch,
   signalWatch,
   wakeIngest,
 } from "../../../lib/ingest/worker";
-import {
-  sandboxCommand,
-  watchCommand,
-  watchEmployerCommand,
-} from "../../../lib/ingest/watch";
+import { watchCommand, watchEmployerCommand } from "../../../lib/ingest/watch";
 import { guarded } from "../guard";
 import {
-  buildWorkflow,
-  conversationRequest,
-  converse,
-  industryIdea,
-  planIndustry,
   plannerRuntime,
-  suggestIndustries,
   validateWorkflow,
 } from "../../../lib/agents/source-planner/workflow";
 const id = z.int().positive(),
@@ -41,29 +30,11 @@ const id = z.int().positive(),
 const request = z.discriminatedUnion("op", [
   ...watchCommand.options,
   watchEmployerCommand,
-  sandboxCommand,
   approachCommand,
   templateCommand,
-  conversationRequest.extend({ op: z.literal("converse") }),
   z.strictObject({
     op: z.literal("companyPage"),
     approvedPage: z.string().trim().min(1).max(500),
-  }),
-  z.strictObject({
-    op: z.literal("industries"),
-    company: z.string().max(500),
-    model: z.string().trim().min(1).max(120).optional(),
-  }),
-  z.strictObject({
-    op: z.literal("propose"),
-    idea: industryIdea.optional(),
-    company: z.string().max(500).optional(),
-    model: z.string().trim().min(1).max(120).optional(),
-    goal: z
-      .string()
-      .trim()
-      .min(6, "Describe the companies and activity to research.")
-      .max(500),
   }),
   z.strictObject({ op: z.literal("index") }),
   z.strictObject({
@@ -100,23 +71,21 @@ const request = z.discriminatedUnion("op", [
 ]);
 export async function POST(req: Request) {
   if (!guarded(req, 1_000_000)) return new Response(null, { status: 403 });
+  if (
+    process.env.STUDIO_FIXTURE_ORIGIN ||
+    process.env.STUDIO_TEST_DATA === "1" ||
+    process.env.STUDIO_EVE_SIMULATION === "1"
+  )
+    return Response.json(
+      { error: "Retired preview settings cannot access sources." },
+      { status: 409 },
+    );
   try {
     const parsed = request.safeParse(await req.json());
     if (!parsed.success) throw Error(parsed.error.issues[0].message);
     const q = parsed.data;
-    if (q.op === "converse") return Response.json(await converse(q));
     if (q.op === "companyPage")
       return Response.json(await readCompanyPage(q.approvedPage, req.signal));
-    if (q.op === "industries")
-      return Response.json(
-        await suggestIndustries(q.company, undefined, q.model),
-      );
-    if (q.op === "propose")
-      return Response.json(
-        q.idea
-          ? await planIndustry(q.idea, q.model)
-          : await buildWorkflow(q.goal, undefined, q.company, q.model),
-      );
     if ("config" in q) validateWorkflow(q.config);
     const { hosted } = await import("../../../lib/hosted");
     if (hosted()) {
@@ -134,7 +103,6 @@ export async function POST(req: Request) {
                 coverage: summarizeCoverage(run),
               })),
             ),
-            fixture: !!fixtureOrigin(),
             planner: plannerRuntime(),
             keys: {
               registry: !!process.env.COMPANIES_HOUSE_KEY,
@@ -189,8 +157,6 @@ export async function POST(req: Request) {
         return Response.json(employerApproach(s, q));
       case "templates":
         return Response.json(templateLearning(s, q.version, q.command));
-      case "sandbox":
-        return Response.json(sandboxWatch().command(q.command));
       case "watchEmployer":
         return Response.json(signalWatch().employer(q.signal));
       case "watch":
@@ -207,7 +173,6 @@ export async function POST(req: Request) {
             ...run,
             coverage: summarizeCoverage(run),
           })),
-          fixture: !!fixtureOrigin(),
           planner: plannerRuntime(),
           keys: {
             registry: !!process.env.COMPANIES_HOUSE_KEY,

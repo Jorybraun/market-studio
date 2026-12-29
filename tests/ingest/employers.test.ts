@@ -1,7 +1,7 @@
+import { marketPreset, initialPlan } from "./plans";
 import { expect, it } from "vitest";
-import { marketPreset } from "../../lib/agents/source-planner/markets";
 import { assessVacancy } from "../../lib/ingest/employers";
-import { initialPlan, type SourceStatus } from "../../lib/ingest/plan";
+import { type SourceStatus } from "../../lib/ingest/plan";
 import {
   boardLead,
   publishedJobs,

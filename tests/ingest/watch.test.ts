@@ -86,9 +86,6 @@ it("routes a scheduled hiring signal back to one immutable receipt after retries
   expect(watch.employer(signal)).toEqual(result);
   expect(watch.snapshot().signals).toEqual(signals);
   expect(changes()).toEqual(before);
-  expect(() => new SignalWatch(new Ingest(db), true).employer(signal)).toThrow(
-    /hiring/,
-  );
   savePosting(new Ingest(db));
   expect(watch.employer(signal).hold).toMatch(/Multiple receipts/);
 });

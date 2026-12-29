@@ -331,42 +331,8 @@ export function newSource(kind: Kind, taken: string[]): Source {
       records: 25,
       maxUsd: 0,
     };
-  return { id, kind, sic: ["64191"], status: "active", records: 100 };
+  return { id, kind, sic: [], status: "active", records: 100 };
 }
-export const initialPlan = (): Plan => {
-  const search = newSource("search", []) as Extract<Source, { kind: "search" }>;
-  return {
-    schemaVersion: 1,
-    kind: "ingestion",
-    revision: 1,
-    name: "M&A target research",
-    brief: {
-      question:
-        "UK M&A advisers that may spend significant analyst time finding acquisition targets",
-      geography: "GB",
-      clues: [
-        "identify acquisition targets",
-        "build target lists",
-        "analysts do the research",
-        "market research",
-        "approach business owners",
-      ],
-      against: ["AI-driven market research", "automated deal sourcing"],
-    },
-    sources: [
-      {
-        ...search,
-        queries: [
-          "UK acquisition search advisory identify off-market targets",
-          "UK M&A adviser analysts target research buy-side",
-        ],
-        results: 5,
-        read: 8,
-      },
-    ],
-    limits: { attempts: 2, paidCalls: 0 },
-  };
-};
 export const searchQueries = (
   p: Pick<Plan, "brief">,
   s: Extract<Source, { kind: "search" }>,

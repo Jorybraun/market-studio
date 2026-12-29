@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { agentHandoffProblems } from "./agent-handoffs";
+import { authorable, modelProblems } from "./model-authority";
+import { agentHandoffProblems, agentInputProblems } from "./agent-handoffs";
 import {
   listeners,
   operationKey,
@@ -112,7 +113,10 @@ export function checkGraph(
   library: Library,
   catalog: OperationCatalog,
 ): string[] {
-  const issues = agentHandoffProblems(graph);
+  const issues = [
+    ...modelProblems(graph, catalog),
+    ...agentHandoffProblems(graph),
+  ];
   const sources = new Map<string, Record<string, Port> | null>([
     ["input", graph.inputs],
   ]);
@@ -125,9 +129,8 @@ export function checkGraph(
     try {
       ports = nodePorts(node, library, catalog);
       if (node.kind === "operation") {
-        const problem = catalog
-          .get(operationKey(node.operation, node.revision))
-          ?.unready?.(node.config);
+        const step = catalog.get(operationKey(node.operation, node.revision));
+        const problem = step && authorable(step) && step.unready?.(node.config);
         if (problem) issues.push(`Node "${node.id}": ${problem}`);
       }
     } catch (error) {
@@ -226,6 +229,19 @@ export function checkGraph(
   for (const id of incoming.keys())
     issues.push(`Node "${id}": cycle; use a loop node for feedback`);
   return issues;
+}
+
+/** Only pass the exact pinned descendants, never the workspace catalogue. */
+export function pinnedAuthorityProblems(
+  children: Library,
+  catalog: OperationCatalog,
+): string[] {
+  return children.flatMap(({ definition, revision }) =>
+    [
+      ...agentInputProblems(definition),
+      ...modelProblems(definition, catalog),
+    ].map((issue) => definition.id + "@" + revision + ": " + issue),
+  );
 }
 
 /** Loads every graph a definition pins, at any depth. */
