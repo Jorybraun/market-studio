@@ -10,7 +10,13 @@ The graph editor and research screen both called a custom assistant Eve. The age
 
 Use the official framework for the conversational agent. Register bounded Studio tools. Eve can inspect the current plan, propose visible specialists, delegate a question, seek contradictory evidence, change the proposed next step, or stop. A person can inspect the proposed revision and decide whether to accept it. Neither a tool result nor a plan confers new permissions. Manual editing and explicit examples must remain usable without a connected model.
 
-Preserve Studio's typed graph as the operator's editable record of work. It describes full flows, nested subgraphs, tool scopes, inputs, outputs and branches. LangGraph is removed from the target architecture. Keep deterministic execution limited to validated dependencies and approved work. Do not move agent decisions into a substitute handwritten planner. Hosted durability remains a separate concern from research decisions.
+### 29 December amendment · Execution
+
+The later operator decision supersedes the earlier removal of LangGraph. Vercel Eve (`eve`) proposes and revises a team. Its specialist agents decide which approved tools to use and which typed output to return. The operator or an MCP client can also edit each card directly.
+
+Compile the saved workflow with the official `@langchain/langgraph` library. A StateGraph schedules individual cards, chooses edges from the ports that fired and waits for parallel predecessors at joins. Internal skip and join nodes record control flow. Only card identities, port presence and invocation control state belong in the scheduler. Studio passes typed values to the receiving operations and retains permissions, budgets, holds, leases and the journal.
+
+LangGraph checkpointing is disabled for these runs. On recovery Studio checks the original manifest and reuses recorded outcomes. Offline replay runs the saved graph against its receipts and decisions. A successful replay verifies reproducibility within that boundary. It cannot establish the truth of a claim or confirm an external delivery.
 
 ## Compatibility and verification
 

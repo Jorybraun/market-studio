@@ -1,7 +1,12 @@
+import {
+  CompiledStateGraph,
+  getConfig,
+  StateGraph,
+} from "@langchain/langgraph";
 import { buildGraph } from "../../lib/agents/graph-builder";
 import { applyPatch } from "../../lib/agents/graph-builder/patch";
 import { mockModel } from "eve/evals";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import {
   agentProposal,
   agentHandoffProblems,
@@ -142,6 +147,7 @@ async function trial(
     ];
   }
   const dispatched: string[] = [];
+  const tasks: unknown[] = [];
   const page = vi.fn(async () => ({ url, text: passage }));
   const reader: AgentModel = {
     version: {
@@ -160,6 +166,7 @@ async function trial(
       mockModel(({ lastUserMessage, toolResults, tools }) => {
         const task = JSON.parse(lastUserMessage!);
         dispatched.push(task.goal);
+        tasks.push(getConfig()?.metadata?.langgraph_node);
         const names = tools.map((t) => t.name);
         if (supplied) {
           expect(names).not.toContain("read-page");
@@ -393,6 +400,7 @@ async function trial(
     expect(page).toHaveBeenCalledTimes(supplied ? 0 : 1);
     return {
       dispatched: dispatched.slice(before),
+      tasks: tasks.slice(before),
       definition: proposal.preview,
       outputs: result.outputs,
       states: await statuses(s, run),
@@ -431,6 +439,37 @@ it("the same approved agent graph delegates to different readers, skips the othe
   expect(b.dispatched).toEqual([goal, goal, plan.agents[2].goal]);
   expect(c.dispatched).toEqual([goal, goal]);
 });
+it("LangGraph schedules distinct Eve peers on supporting, contrary and missing evidence for a single saved revision", async () => {
+  const builds = vi.spyOn(StateGraph.prototype, "compile");
+  onTestFinished(() => builds.mockRestore());
+  const first = await trial(manual, false, "compose");
+  const compiled = builds.mock.results[0].value;
+  expect(compiled).toBeInstanceOf(CompiledStateGraph);
+  const actual = await compiled.getGraphAsync();
+  expect(Object.keys(actual.nodes)).toEqual(
+    expect.arrayContaining(["intake", "registrar", "exceptions"]),
+  );
+  for (const target of ["registrar", "exceptions"]) {
+    expect(actual.edges).toContainEqual(
+      expect.objectContaining({ source: "intake", target, conditional: true }),
+    );
+  }
+  const other = await first.repeatWith(contrary);
+  const gap = await first.repeatWith("The museum is open on Saturdays.");
+  // The real LangGraph task context is captured inside each synthetic
+  // model turn. No second-stage model is invoked merely to record a skip.
+  expect(first.tasks).toEqual(["intake", "intake", "registrar"]);
+  expect(other.tasks).toEqual(["intake", "intake", "exceptions"]);
+  expect(gap.tasks).toEqual(["intake", "intake"]);
+  expect(first.outputs).toHaveProperty("manual");
+  expect(other.outputs).toHaveProperty("automation");
+  expect(gap.outputs).toHaveProperty("unanswered1");
+  expect(gap.states).toMatchObject({
+    registrar: "skipped",
+    exceptions: "skipped",
+  });
+});
+
 it("Eve assigns a named lookup only to the receiving agent and replays the cited list handoff", async () => {
   const result = await trial(manual, true);
   expect(result.dispatched).toEqual([

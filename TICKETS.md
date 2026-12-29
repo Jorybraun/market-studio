@@ -59,13 +59,13 @@ RS-07 defines the evaluation cases before acceptance of each change. RS-08 colle
 
 ### Two-day integration queue
 
-The December 29 operator decision supersedes the LangGraph instructions in G1, G4 and the hosting ticket. [ADR 0002](docs/adr/0002-eve-and-saved-work.md) defines the boundary. The Vercel Eve implementation chat owns the primary source changes. The advising chat owns coordination, scoped secondary changes, review and bottom-up integration. Roles below are assignments. The state records what has actually happened. All rows require local synthetic verification, and any provider or deployed evidence must be identified separately.
+The later December 29 operator decision selects Vercel Eve for agent decisions and LangGraph for scheduling. [Amended ADR 0002](docs/adr/0002-eve-and-saved-work.md) defines which parts stay in Studio. The Vercel Eve implementation chat owns the primary source changes. The advising chat owns coordination, scoped secondary changes, review and bottom-up integration. Roles below are assignments. The state records what has actually happened. All rows require local synthetic verification, and any provider or deployed evidence must be identified separately.
 
 | Assignment | Owner and scope | Acceptance | Initial state on 29 December |
 | --- | --- | --- | --- |
 | 01 · Runtime audit | Runtime reviewer · G1, G6 | Identify runner, resume, replay and checkpoint dependencies | Static review returned |
 | 02 · Source planning | Source planner specialist · RS-13 | Preserve manual planning, label model use, remove false attribution | Local unit tests passed, integrated browser run recorded under RS-12 |
-| 03 · Recovery | Execution owner · RS-12 | Retire LangGraph, retain durable outcomes and restart without duplicate calls | 32 local checks and 60 browser tests passed on the integrated runtime |
+| 03 · Recovery | Execution owner · RS-12 | Schedule the saved cards through LangGraph and resume from Studio’s journal without duplicate calls | The initial removal was superseded. Check both recovery and cross-version replay. |
 | 04 · Framework | Eve integrator · RS-13 | Demonstrate an official framework turn and a registered tool | Planner merged in #77, synthetic model |
 | 05 · Tool contracts | Tool designer · G4, G8 | Expose scoped inspect, propose and validate operations via conversation and MCP | Merged in #77, no live provider check |
 | 06 · Canvas | Studio editor · G3 | Edit specialist goals, inputs, outputs and subgraphs, save and reopen a revision | Specialist editing and replay merged in #79. Nested roles and company selection merged in #83 |
@@ -86,7 +86,7 @@ The December 29 operator decision supersedes the LangGraph instructions in G1, G
 
 **Scope for new orders**
 
-- **RS-12 · Execution.** The implementation owner edits `lib/workflow/`, `package.json`, `package-lock.json`, `tests/workflow/` and any direct runtime imports. Remove the compiler dependency and preserve graph contracts, leases, replay and the journal. Exercise a collected failure beside a hold, then reopen and resume.
+- **RS-12 · Execution.** The implementation owner edits `lib/workflow/`, `package.json`, `package-lock.json`, `tests/workflow/` and any direct runtime imports. Compile saved workflows to LangGraph and preserve graph contracts, leases, replay and the journal. Exercise a collected failure beside a hold, then reopen and resume.
 - **RS-13 · Vercel Eve.** The implementation owner edits the official agent definition, tool and skill files, package and build configuration, G4 and G8 paths, workflow model wiring, Studio canvas and associated tests. The secondary planner owner covers `app/components/research/`, `app/ingest/page.tsx`, discovery and results links and styles, `lib/agents/source-planner/workflow.ts`, `lib/ingest/ops.ts`, corresponding tests and operator instructions. No custom fallback may claim to be Eve.
 - **RS-14 · Account context.** The account owner edits identity and storage contracts, authenticated API and Studio record views, additive migrations and tests. Separate approved business context from prospect relationships. Prove that a modified browser workspace ID cannot select another account. An external memory service remains unapproved.
 - **RS-15 · Integration.** The advising chat owns `AGENTS.md`, this queue, `product/RESEARCH_SYSTEM.md`, `docs/adr/` and the integration stack. Coordinate one writer per file. Recheck the head after every merge and never publish a disconnected prototype.
@@ -94,7 +94,8 @@ The December 29 operator decision supersedes the LangGraph instructions in G1, G
 **Stack checklist**
 
 - [x] Establish a reviewed base from the existing local research work, primary and secondary surfaces, and corrected project instructions. Preserve existing history.
-- [x] Remove LangGraph and exercise the saved Studio pilots, holds, budgets and replay.
+- [x] Verify the original removal against saved pilots. The later decision supersedes that runtime choice.
+- [x] Exercise Vercel Eve peers on a compiled LangGraph through Studio and HTTP MCP with a scripted model. Confirm changed routes and offline replay. Live judgment and deployment remain open.
 - [x] Route Studio and MCP through the official Eve framework, then integrate visible specialists and graph editing.
 - [ ] Integrate account memory, prospect history and evidence-linked analytics in Studio.
 - [ ] Exercise the whole system on unfamiliar cases and controlled evidence changes. Record current-head checks, review decisions, CI links, release gaps and rollback.
