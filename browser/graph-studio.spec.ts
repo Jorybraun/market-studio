@@ -1289,6 +1289,13 @@ test("scripted Eve edits a draft from conversation and MCP without treating a ty
   await ask.fill("How are adjustments checked at the dispatch site?");
   await ask.press("Enter");
   await expect(eve).toContainText("Changes Example market");
+  const revision = eve
+    .locator(".gs-compare")
+    .filter({ hasText: "config.question" });
+  await expect(revision).toContainText(question);
+  await expect(revision).toContainText(
+    "How are adjustments checked at the dispatch site?",
+  );
   await eve.getByRole("button", { name: "Apply", exact: true }).click();
   await page.getByRole("button", { name: "Save r2", exact: true }).click();
   await expect(page.getByLabel("Save state")).toContainText("Saved r2");
@@ -1784,6 +1791,268 @@ test("two approvals with changed coverage queue one reviewable Eve follow-up and
   await page.reload();
   await expect(sourcesAfterDecision).toContainText("Dismissed before planning");
   await expect(sourcesAfterDecision.getByRole("link")).toHaveCount(2);
+});
+
+test("Graph settings clears a previous card or keyboard-selected wire", async ({
+  page,
+}) => {
+  await open(page, "find-companies");
+  const details = page.getByLabel("Step details");
+  const title = await details.getByLabel("Graph name").inputValue();
+  const showSettings = async () => {
+    await details.getByRole("button", { name: "Close details" }).click();
+    await page.getByRole("button", { name: "Graph settings" }).click();
+    await expect(details.getByLabel("Graph name")).toHaveValue(title);
+    await expect(page.getByText(/Changing “/)).toHaveCount(0);
+  };
+  await page.locator(".gs-card:not([data-boundary]) h3").first().click();
+  await expect(details.getByLabel("Title", { exact: true })).toBeVisible();
+  await showSettings();
+  await page.locator(".react-flow__edge").first().press("Enter");
+  await expect(
+    details.getByRole("button", { name: "Remove connection" }),
+  ).toBeVisible();
+  await showSettings();
+});
+
+test("Eve reviews only the selected pinned run, leaving the draft and recorded execution unchanged until apply", async ({
+  page,
+  baseURL,
+}) => {
+  const call = await agent(baseURL);
+  const id = "review-" + crypto.randomUUID();
+  const { type } = JSON.parse(
+    await call("save_data", {
+      baseRevision: 0,
+      definition: {
+        id,
+        name: "Routing note",
+        fields: [{ name: "note", kind: "text" }],
+      },
+    }),
+  );
+  const step = (
+    id: string,
+    title: string,
+    outputs: string[],
+    code: string,
+    needsInput = false,
+  ) => ({
+    kind: "operation",
+    id,
+    title,
+    operation: "function",
+    revision: 1,
+    config: {
+      inputs: needsInput ? [{ name: "source", type, required: true }] : [],
+      outputs: outputs.map((name) => ({ name, type })),
+      code,
+    },
+  });
+  const edge = (
+    id: string,
+    node: string,
+    port: string,
+    receiver: string,
+    input: string,
+  ) => ({ id, from: { node, port }, to: { node: receiver, port: input } });
+  await call("save_graph", {
+    baseRevision: 0,
+    definition: {
+      id,
+      schemaVersion: 1,
+      name: "Routing check",
+      inputs: {},
+      outputs: {
+        result: { type, required: false },
+        exception: { type, required: false },
+      },
+      nodes: [
+        step(
+          "route",
+          "Choose path",
+          ["valid", "other"],
+          'return {output:"valid",value:{note:"A matching entry"}};',
+        ),
+        step(
+          "extra",
+          "Extra check",
+          ["check"],
+          'return {output:"check",value:input.source};',
+          true,
+        ),
+      ],
+      edges: [
+        edge("valid", "route", "valid", "output", "result"),
+        edge("other", "route", "other", "extra", "source"),
+        edge("exception", "extra", "check", "output", "exception"),
+      ],
+    },
+  });
+  const requests: { op: string; reviewRun?: string }[] = [];
+  page.on("request", (r) => {
+    if (
+      new URL(r.url()).pathname === "/api/workflow" &&
+      r.method() === "POST" &&
+      ["propose", "start", "decide", "save", "retry"].includes(
+        r.postDataJSON().op,
+      )
+    )
+      requests.push({
+        op: r.postDataJSON().op,
+        reviewRun: r.postDataJSON().reviewRun,
+      });
+  });
+  await open(page, id);
+  await run(page);
+  await expect(page.getByRole("region", { name: "Data: valid" })).toContainText(
+    "A matching entry",
+  );
+  await expect(
+    page.getByRole("article", { name: "Extra check, Not taken" }),
+  ).toBeVisible();
+  const before = JSON.parse(await call("get_graph", { graph: id }));
+  const runId = new URL(page.url()).searchParams.get("run")!;
+  const review = page.locator(".gs-supervise");
+  const toggle = review.locator("summary");
+  await toggle.press("Enter");
+  const question = review.getByRole("textbox");
+  await question.fill(
+    "Inspect the skipped path. Show me the smallest change for review.",
+  );
+  await expect(review).toContainText("Scripted model");
+  expect(requests.map((r) => r.op)).toEqual(["start"]);
+  if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1")
+    await page.screenshot({
+      path: test.info().outputPath("review-run.png"),
+      animations: "disabled",
+    });
+  // Simulate a temporary refusal before dispatch. The operator must be
+  // able to retry without having lost their question or the pinned run.
+  const reviewButton = review.getByRole("button", {
+    name: "Ask Eve about this run",
+  });
+  await page.route("**/api/workflow", async (route) => {
+    if (route.request().postDataJSON().op !== "propose")
+      return route.continue();
+    await route.fulfill({
+      status: 503,
+      json: { error: "Run review unavailable." },
+    });
+  });
+  await reviewButton.click();
+  await expect(review.getByRole("alert")).toHaveText("Run review unavailable.");
+  await expect(question).toHaveValue(/Inspect the skipped path/);
+  expect(new URL(page.url()).searchParams.get("run")).toBe(runId);
+  await page.unroute("**/api/workflow");
+  const response = page.waitForResponse(
+    (r) =>
+      new URL(r.url()).pathname === "/api/workflow" &&
+      r.request().postDataJSON().op === "propose",
+  );
+  await review.getByRole("button", { name: "Ask Eve about this run" }).click();
+  const earlier = await (await response).json();
+  const eve = page.getByRole("region", { name: "Eve", exact: true });
+  await expect(eve).toContainText(/Preview · Run \d+ · r1/);
+  await expect(eve).toContainText("Extra check was skipped");
+  await expect(page.locator('[data-mark="edited"]')).toHaveCount(1);
+  await expect(page.locator('[data-mark="edited"]')).toContainText(
+    "Extra check",
+  );
+  const comparison = eve.locator(".gs-compare");
+  await expect(comparison).toHaveCount(1);
+  await expect(comparison).toContainText("Card brief");
+  await expect(comparison).toContainText("Current");
+  await expect(comparison).toContainText("Proposed");
+  expect(earlier.proposal.changes).toEqual([
+    {
+      type: "replaceNode",
+      node: {
+        ...before.definition.nodes.find(
+          (n: { id: string }) => n.id === "extra",
+        ),
+        brief: expect.stringContaining("skipped"),
+      },
+    },
+  ]);
+  await expect(comparison).toContainText(
+    earlier.proposal.changes[0].node.brief,
+  );
+  if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1")
+    await page.screenshot({
+      path: test.info().outputPath("review-preview.png"),
+      animations: "disabled",
+    });
+  await expect(
+    eve.getByRole("button", { name: "Apply", exact: true }),
+  ).toBeVisible();
+  expect(requests).toEqual([
+    { op: "start" },
+    { op: "propose", reviewRun: runId },
+    { op: "propose", reviewRun: runId },
+  ]);
+  expect(JSON.parse(await call("get_graph", { graph: id }))).toEqual(before);
+  await eve.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(page.getByLabel("Save state")).toContainText("1 step edited");
+  await expect(page.locator('[data-mark="edited"]')).toHaveCount(0);
+  await expect(
+    page.getByRole("article", { name: "Extra check", exact: true }),
+  ).toContainText(earlier.proposal.changes[0].node.brief);
+  expect(JSON.parse(await call("get_graph", { graph: id }))).toEqual(before);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByLabel("Save state")).toHaveText("Saved r1");
+  const runs = page.getByLabel("Runs", { exact: true });
+  // Simulate a delayed copy of the real preview. A late answer must never
+  // replace the graph after the operator has left that recorded run.
+  const hold = Promise.withResolvers<void>();
+  const ready = Promise.withResolvers<void>();
+  await page.route("**/api/workflow", async (route) => {
+    if (route.request().postDataJSON().op !== "propose")
+      return route.continue();
+    ready.resolve();
+    await hold.promise;
+    await route.fulfill({ json: earlier });
+  });
+  await runs.selectOption(runId);
+  await toggle.click();
+  await question.fill("Review this recorded path again.");
+  await review.getByRole("button", { name: "Ask Eve about this run" }).click();
+  await ready.promise;
+  await page.getByRole("button", { name: "Back to editing" }).click();
+  const finished = page.waitForEvent("requestfinished", {
+    predicate: (r) =>
+      new URL(r.url()).pathname === "/api/workflow" &&
+      r.postDataJSON().op === "propose",
+  });
+  hold.resolve();
+  await finished;
+  await page.unroute("**/api/workflow");
+  await page.getByRole("tab", { name: "Config" }).click();
+  await page.getByLabel("Graph name").fill("Unsaved changes");
+  await expect(
+    eve.getByRole("button", { name: "Apply", exact: true }),
+  ).toHaveCount(0);
+  await runs.selectOption(runId);
+  await toggle.click();
+  await expect(review).toContainText("save or undo");
+  await expect(question).toHaveCount(0);
+  await page.getByRole("button", { name: "Back to editing" }).click();
+  await page.getByRole("button", { name: "Save r2", exact: true }).click();
+  await expect(page.getByLabel("Save state")).toHaveText("Saved r2");
+  await runs.selectOption(runId);
+  await toggle.click();
+  await expect(review).toContainText("different revision");
+  await expect(question).toHaveCount(0);
+  expect(requests.map((r) => r.op)).toEqual([
+    "start",
+    "propose",
+    "propose",
+    "propose",
+    "save",
+  ]);
+  expect(JSON.parse(await call("replay_run", { run: runId }))).toMatchObject({
+    status: "same",
+  });
 });
 
 test("a card can search supplied records without public access and keeps that choice when reopened", async ({

@@ -1,4 +1,4 @@
-export const guideVersion = 17;
+export const guideVersion = 18;
 
 // What an agent must know to build a good graph without reading this repository.
 export const guide = `# Market Studio builder guide, version ${guideVersion}
@@ -28,7 +28,9 @@ For general automation, use events, typed records, agents, functions, approval s
 5. Call check_graph until it reports no issues, then save_graph. Saving never runs anything.
 6. Call preflight_graph with the saved graph ID and revision. Check mode, missingGrants and each pinned graph's issues and missingDependencies. In fixture mode the connections and permissions are for test data only. A clean check cannot verify provider access, input values, live coverage or available spend.
 7. Ask the person to review the graph and any permission gaps in the app. Only when they want a run, pass the requiredGrants as grants to start_run. A preflight never grants permission or runs a step.
-8. Change one rule at a time and compare the companies that joined or left.
+8. Use inspect_run for a bounded read of the chosen run. Compare the reported ports with inspect_agent_graph. Item keys, loop passes and retries are grouped. Missing groups can reflect truncation. Reservations are distinct from reported spend. A skipped card may be the correct outcome.
+9. For Eve's review, call ask_eve with reviewRun, goal and the unchanged current saved definition. Eve can inspect the structural report and pinned bodies only. Review can propose a title, brief or agent instruction change on one observed card. Use a separate edit for sources, budgets, code or wiring. This step never grants access, retries, publishes or starts a workflow.
+10. Change one rule at a time and compare the results.
 
 ## Graph rules
 

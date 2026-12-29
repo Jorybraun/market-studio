@@ -1,6 +1,7 @@
 import type { SQLInputValue } from "node:sqlite";
 import type { Store } from "../store";
 import { sqliteQueryable } from "../db/sqlite";
+import { readRunStructure } from "./run-inspection";
 import {
   graphDrafts,
   consumeDraft,
@@ -390,6 +391,10 @@ export class SqliteWorkflowStorage implements WorkflowStorage {
         input.revision,
       )!,
     );
+  }
+
+  runStructure(id: string) {
+    return readRunStructure(sqliteQueryable(this.store), id);
   }
 
   async run(id: string) {

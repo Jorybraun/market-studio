@@ -142,7 +142,11 @@ test("an MCP-authored handoff runs only after a cited observation and skips the 
       status: "same",
     });
     expect(read).toHaveBeenCalledTimes(calls);
-    return { outputs: done?.outputs, states: await statuses(session, run.id) };
+    return {
+      id: run.id,
+      outputs: done?.outputs,
+      states: await statuses(session, run.id),
+    };
   }
   const positive = await execute("documented");
   expect(positive.states.compare).toBe("complete");
@@ -156,6 +160,46 @@ test("an MCP-authored handoff runs only after a cited observation and skips the 
   expect(negative.states.compare).toBe("skipped");
   expect(negative.outputs).toHaveProperty("unanswered1");
   expect(read).toHaveBeenCalledTimes(1);
+  const definition = await storage.graph(ref);
+  const before = await storage.runs();
+  const report = await call("inspect_run", { run: negative.id });
+  expect(report).toMatchObject({
+    graph: "linen",
+    revision: 1,
+    status: "complete",
+    routes: expect.arrayContaining([
+      expect.objectContaining({ path: ["compare"], status: "skipped" }),
+      expect.objectContaining({ path: ["reader-1"], port: "unanswered" }),
+    ]),
+    effects: expect.objectContaining({ sourceReads: 1 }),
+  });
+  expect(JSON.stringify(report)).not.toMatch(
+    /linen\.example|Hours of operation|receipt/i,
+  );
+  const ask = (reviewRun: string, base = definition) =>
+    call("ask_eve", {
+      definition: base,
+      goal: "Review any skipped path",
+      reviewRun,
+    });
+  const preview = await ask(negative.id);
+  expect(preview.proposal.summary).toContain("skipped");
+  expect(preview.proposal.changes).toMatchObject([
+    { type: "replaceNode", node: { id: "compare" } },
+  ]);
+  await expect(ask(positive.id)).rejects.toThrow(/No supported change/);
+  await expect(ask("missing")).rejects.toThrow(/unchanged current/);
+  await expect(
+    ask(negative.id, { ...definition!, name: "Changed" }),
+  ).rejects.toThrow(/unchanged current/);
+  expect(await storage.runs()).toEqual(before);
+  expect(await storage.revisions(ref.graph)).toHaveLength(1);
+  expect(read).toHaveBeenCalledTimes(1);
+  await workflow.save({ ...definition!, name: "Another" }, 1);
+  await expect(ask(negative.id)).rejects.toThrow(/unchanged current/);
+  expect(await call("inspect_run", { run: negative.id })).toMatchObject({
+    revision: 1,
+  });
 });
 const boundary = {
   type: "setPorts",

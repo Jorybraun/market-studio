@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { hosted } from "./hosted";
+import { inspectionContext } from "./workflow/run-inspection";
 import { followUpReview } from "./workflow/follow-up";
 import { approvedLists } from "./workflow/reviewed-lists";
 import { agentHandoffs } from "../app/components/graph-studio/agent-handoffs";
@@ -377,6 +378,18 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
         revision: await storage.saveData(c.definition, c.baseRevision),
       } satisfies SavedData;
     case "propose": {
+      if (c.reviewRun && (c.previous || c.research))
+        throw new Refused(
+          "Review a run separately from a sample or a prior proposal.",
+          422,
+        );
+      const review = c.reviewRun
+        ? await inspectionContext(storage, c.reviewRun, c.definition)
+        : undefined;
+      if (c.reviewRun && !review)
+        throw new Refused(
+          "Choose a run of the unchanged current saved revision.",
+        );
       let visible = c.definition;
       if (c.previous) {
         if (c.research)
@@ -442,8 +455,10 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
           "Eve is not connected. " + models.missing.join(". "),
           422,
         );
-      const library = await loadAll(server);
-      const data = await storage.allData();
+      // A review may inspect only the exact tree pinned when this run began.
+      // It cannot propose schemas, so no workspace data catalogue is needed.
+      const library = review ? review.library : await loadAll(server);
+      const data = review ? [] : await storage.allData();
       const prior = c.previous?.proposal;
       if (
         prior &&
@@ -467,10 +482,14 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
       const result = await buildGraph(
         {
           goal: c.goal,
+          runInspection: review?.report,
           previous: c.previous?.proposal,
           models: planningModels(server.dependencies),
           selected: c.selected,
-          current: { revision: 0, definition: c.definition },
+          current: {
+            revision: review?.report.revision ?? 0,
+            definition: c.definition,
+          },
           library: library.filter((g) => g.definition.id !== c.definition.id),
           catalog,
           data,

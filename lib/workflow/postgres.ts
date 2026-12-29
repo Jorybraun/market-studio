@@ -1,3 +1,4 @@
+import { readRunStructure } from "./run-inspection";
 import {
   graphDefinition,
   graphLayout,
@@ -402,6 +403,10 @@ export class PostgresWorkflowStorage implements WorkflowStorage {
         input.revision,
       ))!,
     );
+  }
+
+  runStructure(id: string) {
+    return readRunStructure(this.db, id);
   }
 
   async run(id: string) {

@@ -11,10 +11,44 @@ import type { DataDefinition, SavedData } from "../../workflow/data";
 import { findGraph, graphKey, type Library } from "../../workflow/graph";
 import { applyPatch } from "./patch";
 import type { GraphProposal } from "./proposal";
+import { digest } from "../../workflow/json";
+
+// Review is a narrow edit of a recorded card. New tools, authority,
+// executable code or structural changes require a separate authoring turn.
+function reviewEdit(request: BuildRequest, proposal: GraphProposal) {
+  const [edit] = proposal.changes;
+  if (
+    proposal.changes.length !== 1 ||
+    proposal.subgraphs.length ||
+    proposal.data.length ||
+    edit.type !== "replaceNode"
+  )
+    return false;
+  const next = edit.node;
+  const before = request.current.definition.nodes.find((n) => n.id === next.id);
+  if (
+    !before ||
+    !request.runInspection?.routes.some((r) => r.path[0] === next.id)
+  )
+    return false;
+  const protectedSettings = (node: typeof next) => {
+    const copy = structuredClone(node);
+    copy.title = copy.brief = "";
+    if (copy.kind === "operation" && copy.operation === "agent")
+      for (const field of ["goal", "prompt", "assumptions", "stopConditions"])
+        delete copy.config[field];
+    return digest(copy);
+  };
+  return (
+    protectedSettings(before) === protectedSettings(next) &&
+    digest(before) !== digest(next)
+  );
+}
 
 export type SavedGraph = { revision: number; definition: GraphDefinition };
 
 export type BuildRequest = {
+  runInspection?: import("../../workflow/run-inspection").RunInspection;
   goal: string;
   composingAgents?: boolean;
   previous?: GraphProposal;
@@ -93,6 +127,12 @@ export function validateProposal(
     preview = applyPatch(request.current.definition, proposal.changes);
   } catch (error) {
     problems.push(error instanceof Error ? error.message : "Invalid change");
+    return { problems };
+  }
+  if (request.runInspection && !reviewEdit(request, proposal)) {
+    problems.push(
+      "Review one observed card. Change its description or agent instructions only.",
+    );
     return { problems };
   }
   const graphs = draftGraphs(preview, library, proposal.subgraphs);

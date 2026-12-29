@@ -130,6 +130,9 @@ export type Note = {
  * store must keep the same transactions, lease checks and append-only history.
  */
 export interface WorkflowStorage {
+  runStructure(
+    id: string,
+  ): ReturnType<typeof import("./run-inspection").readRunStructure>;
   saveGraph(
     definition: GraphDefinition,
     expectedRevision: number,

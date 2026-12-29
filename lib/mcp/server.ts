@@ -5,6 +5,7 @@ import {
 } from "../agents/graph-builder/market-catalogue";
 import { previousPreview } from "../agents/graph-builder/proposal";
 import { registerGraphEdits } from "./graph-edits";
+import { inspectionContext } from "../workflow/run-inspection";
 import { skillCatalogue } from "../agents/eve-skills";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -349,15 +350,16 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
     "ask_eve",
     {
       description:
-        "Use the Studio Eve agent to propose a checked workflow or revise a draft, including reusable subgraphs. To revise before applying, keep the original definition and send previous with only baseDigest and proposal from the last reply. Requires model.call and can spend up to $1 on planning. No saves, research runs or grants.",
+        "Use Eve to propose a checked workflow or revise a draft, including reusable subgraphs. For a runtime review, supply reviewRun with the unchanged latest saved definition. To revise a preview, send previous with baseDigest and proposal instead. Requires model.call and can spend up to $1 on planning. No saves, research runs or grants.",
       inputSchema: z.strictObject({
         goal: z.string().trim().min(3).max(500),
         definition: graphDefinition,
+        reviewRun: z.string().min(1).max(80).optional(),
         selected: id.optional(),
         previous: previousPreview.optional(),
       }),
     },
-    async ({ goal, definition, selected, previous }, extra) => {
+    async ({ goal, definition, selected, previous, reviewRun }, extra) => {
       if (!allowedGrants().includes("model.call"))
         throw Error("Eve planning requires the model.call grant");
       return text(
@@ -365,6 +367,7 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
           server,
           {
             op: "propose",
+            reviewRun,
             previous,
             goal,
             definition,
@@ -690,6 +693,20 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
           }),
         ),
       ),
+  );
+  mcp.registerTool(
+    "inspect_run",
+    {
+      description:
+        "Read structural status for a pinned run. Shows latest routes, skipped or failed cards, attempts, recorded costs and reservations. Repeated items and passes are grouped. No inputs, outputs, errors, tool contents or model calls. Active runs can change between reads.",
+      inputSchema: { run: z.string().min(1).max(80) },
+      annotations: reads,
+    },
+    async ({ run }) => {
+      const report = (await inspectionContext(storage, run))?.report;
+      if (!report) throw Error("Unknown run or invalid pinned revision");
+      return text(report);
+    },
   );
   mcp.registerTool(
     "get_run",

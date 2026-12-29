@@ -173,6 +173,7 @@ export const command = z.discriminatedUnion("op", [
   z.strictObject({
     op: z.literal("propose"),
     workspace,
+    reviewRun: z.string().min(1).max(80).optional(),
     goal: z.string().trim().min(3).max(500),
     research: z.record(z.string(), z.json()).optional(),
     previous: previousPreview.optional(),

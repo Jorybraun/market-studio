@@ -23,7 +23,11 @@ export const simulatedPlanner: GraphBuilderModel = () =>
       if (checked.success)
         return call("propose_workflow", { draft: checked.data.draft });
       const request = z
-        .object({ goal: z.string(), revising: z.boolean().optional() })
+        .object({
+          goal: z.string(),
+          revising: z.boolean().optional(),
+          reviewingRun: z.boolean().optional(),
+        })
         .parse(JSON.parse(lastUserMessage ?? "{}"));
       if (request.revising) {
         if (toolResults.length === 1)
@@ -70,6 +74,64 @@ export const simulatedPlanner: GraphBuilderModel = () =>
         });
       }
       const graph = graphDefinition.safeParse(toolResults[0].output);
+      if (request.reviewingRun) {
+        if (toolResults.length === 1) return call("inspect_run", {});
+        const report = z
+          .object({
+            routes: z.array(
+              z.object({
+                path: z.array(z.string()),
+                status: z.string(),
+                port: z.string().nullable(),
+              }),
+            ),
+          })
+          .safeParse(toolResults[1]?.output);
+        const root = report.success
+          ? report.data.routes.filter((r) => r.path.length === 1)
+          : [];
+        const issue =
+          root.find((r) =>
+            ["failed", "blocked", "skipped"].includes(r.status),
+          ) ?? root.find((r) => r.port === "unanswered");
+        const node =
+          issue &&
+          graph.success &&
+          graph.data.nodes.find((n) => n.id === issue.path[0]);
+        if (!node || !issue || toolResults.length !== 2)
+          return call("abstain", {
+            reason:
+              "No supported change in this scripted run review. Inspect the recorded paths in Studio.",
+          });
+        const observed =
+          issue.port === "unanswered" ? "unanswered" : issue.status;
+        return call("validate_workflow", {
+          summary:
+            "Scripted run review. " +
+            node.title +
+            " was " +
+            observed +
+            ". Add a check to the card brief.",
+          assumptions: [
+            "The route alone does not establish a cause. Check the incoming ports against the supplied input.",
+          ],
+          subgraphs: [],
+          changes: [
+            {
+              type: "replaceNode",
+              node: {
+                ...node,
+                brief: (
+                  node.brief +
+                  "\nCheck the incoming ports before treating a " +
+                  observed +
+                  " result as an error."
+                ).trim(),
+              },
+            },
+          ],
+        });
+      }
       if (toolResults.at(-1)?.name === "compose_agent_graph") {
         const composed = z
           .object({ proposal: graphProposal })

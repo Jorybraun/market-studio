@@ -1,6 +1,11 @@
 "use client";
 import { ArrowUp } from "lucide-react";
+import { errorText } from "./client";
 import { useRef, useState } from "react";
+import type {
+  GraphDefinition,
+  GraphNode,
+} from "../../../lib/workflow/contract";
 import type { Proposal } from "./model";
 import {
   ResearchBrief,
@@ -10,10 +15,99 @@ import {
   type Example,
 } from "./ResearchBrief";
 
-function describe({ proposal, preview }: Proposal) {
-  const nodes = proposal.changes.flatMap((c) =>
-    c.type === "addNode" ? [c.node.title] : [],
-  );
+// Compare the effective cards, not the model's description of its patch.
+// A patch can replace the same card more than once.
+function fields(node: GraphNode) {
+  const entries = new Map<string, unknown>(Object.entries(node));
+  if (node.kind === "operation") {
+    entries.delete("config");
+    for (const [name, value] of Object.entries(node.config))
+      entries.set("config." + name, value);
+  }
+  return entries;
+}
+
+function cardEdits(previous: Map<string, GraphNode>, after: GraphNode[]) {
+  const edited = new Map<
+    string,
+    { title: string; changes: { key: string; from: unknown; to: unknown }[] }
+  >();
+  for (const next of after) {
+    const old = previous.get(next.id);
+    if (!old) continue;
+    const prior = fields(old);
+    const proposed = fields(next);
+    const changes = [];
+    for (const key of new Set([...prior.keys(), ...proposed.keys()])) {
+      const from = prior.get(key);
+      const to = proposed.get(key);
+      if (JSON.stringify(from) !== JSON.stringify(to))
+        changes.push({ key, from, to });
+    }
+    if (changes.length) edited.set(next.id, { title: next.title, changes });
+  }
+  return edited;
+}
+
+function CardEdits({ edits }: { edits: ReturnType<typeof cardEdits> }) {
+  const show = (value: unknown) =>
+    value === undefined
+      ? "Not set"
+      : value === ""
+        ? "Empty"
+        : typeof value === "string"
+          ? value
+          : JSON.stringify(value, null, 2);
+  return Array.from(edits, ([id, { title, changes }]) => (
+    <details className="gs-assignment" key={id} open={edits.size === 1}>
+      <summary>Changes {title}</summary>
+      {changes.map(({ key, from, to }) => (
+        <div className="gs-compare" key={key}>
+          <h4>{key === "brief" ? "Card brief" : key}</h4>
+          <div>
+            <small>Current</small>
+            <p>{show(from)}</p>
+          </div>
+          <div>
+            <small>Proposed</small>
+            <p>{show(to)}</p>
+          </div>
+        </div>
+      ))}
+    </details>
+  ));
+}
+
+export function graphEdits(before: GraphDefinition, after: GraphDefinition) {
+  const old = new Map(before.nodes.map((n) => [n.id, n]));
+  const next = new Set(after.nodes.map((n) => n.id));
+  const wires = (d: GraphDefinition) =>
+    new Map(
+      d.edges.map((e) => [
+        [e.id, e.from.node, e.from.port, e.to.node, e.to.port].join("."),
+        e.id,
+      ]),
+    );
+  const from = wires(before),
+    to = wires(after);
+  return {
+    added: after.nodes.filter((n) => !old.has(n.id)),
+    removed: before.nodes.filter((n) => !next.has(n.id)),
+    edited: cardEdits(old, after.nodes),
+    addedWires: new Set(
+      [...to].filter(([key]) => !from.has(key)).map(([, id]) => id),
+    ),
+    removedWires: new Set(
+      [...from].filter(([key]) => !to.has(key)).map(([, id]) => id),
+    ),
+    renamed: before.name !== after.name,
+  };
+}
+type Edits = ReturnType<typeof graphEdits>;
+function describe({ proposal, preview }: Proposal, edits: Edits) {
+  const { added: nodes, removed } = edits;
+  const addedWires = edits.addedWires.size,
+    lostWires = edits.removedWires.size;
   const count = (type: string) =>
     proposal.changes.filter((c) => c.type === type).length;
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -30,19 +124,23 @@ function describe({ proposal, preview }: Proposal) {
           ]
         : [],
     ),
-    nodes.length ? "Adds " + nodes.join(", ") : "",
-    ...proposal.changes.flatMap((c) =>
-      c.type === "replaceNode" ? ["Changes " + c.node.title] : [],
-    ),
+    edits.renamed ? "Renames graph to " + preview.name : "",
+    nodes.length ? "Adds " + nodes.map((n) => n.title).join(", ") : "",
+    removed.length ? "Removes " + removed.map((n) => n.title).join(", ") : "",
     proposal.subgraphs.length
       ? "Creates graph " + proposal.subgraphs.map((g) => g.name).join(", ")
       : "",
     proposal.data.length
       ? "Creates data " + proposal.data.map((d) => d.name).join(", ")
       : "",
-    `${plural(count("connect"), "connection")} added, ${count("disconnect")} removed`,
+    addedWires || lostWires
+      ? `${plural(addedWires, "connection")} added, ${lostWires} removed`
+      : "",
     count("setPorts")
-      ? "Returns " + Object.keys(preview.outputs).join(", ")
+      ? "Inputs · " + (Object.keys(preview.inputs).join(", ") || "None")
+      : "",
+    count("setPorts")
+      ? "Returns · " + (Object.keys(preview.outputs).join(", ") || "None")
       : "",
   ].filter(Boolean);
 }
@@ -186,8 +284,89 @@ function ResearchPreview({
   );
 }
 
+export function RunReview({
+  number,
+  revision,
+  reason,
+  simulated,
+  testData,
+  ask,
+}: {
+  number: number;
+  revision: number;
+  reason?: string;
+  simulated?: boolean;
+  testData: boolean;
+  ask: (question: string) => Promise<void>;
+}) {
+  const [question, setQuestion] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [issue, setIssue] = useState("");
+  const unavailable =
+    reason ||
+    (testData && !simulated
+      ? "This test workspace has no planning model connected."
+      : "");
+  return (
+    <details className="gs-eve gs-supervise">
+      <summary>Review run {number} with Eve</summary>
+      {unavailable ? (
+        <p role="status">{unavailable}</p>
+      ) : (
+        <form
+          aria-label="Review this run"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (busy || question.trim().length < 3) return;
+            setBusy(true);
+            setIssue("");
+            try {
+              await ask(question.trim());
+            } catch (error) {
+              setIssue(errorText(error));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <label>
+            What should Eve investigate in run {number}?
+            <textarea
+              rows={3}
+              value={question}
+              disabled={busy}
+              maxLength={500}
+              onChange={(e) => setQuestion(e.target.value)}
+              placeholder="Ask about a failed step, a skipped path or a possible repair."
+            />
+          </label>
+          <p>
+            Eve sees the saved graph at r{revision} and a summary of paths,
+            attempts and costs. The summary omits raw errors and results. Check
+            suggestions against the trace. Nothing is applied or rerun.
+          </p>
+          <small>
+            {simulated
+              ? "Scripted model · Test data only"
+              : "Planning costs up to $1 per request"}
+          </small>
+          {issue && <p role="alert">{issue}</p>}
+          <button
+            className="primary"
+            disabled={busy || question.trim().length < 3}
+          >
+            {busy ? "Reviewing…" : "Ask Eve about this run"}
+          </button>
+        </form>
+      )}
+    </details>
+  );
+}
+
 export function EveBar({
+  edits,
   proposal,
+  reviewed,
   reply,
   disabled,
   empty,
@@ -198,7 +377,9 @@ export function EveBar({
   apply,
   dismiss,
 }: {
+  edits?: Edits;
   proposal: Proposal | null;
+  reviewed?: { number: number; revision: number };
   reply: string;
   disabled: boolean;
   about?: string;
@@ -270,6 +451,7 @@ export function EveBar({
                   ? "Eve · Simulated model"
                   : "Eve"}{" "}
               · Preview
+              {reviewed && ` · Run ${reviewed.number} · r${reviewed.revision}`}
             </small>
             <h2>{proposal.proposal.summary}</h2>
             {proposal.marketReview && (
@@ -280,10 +462,10 @@ export function EveBar({
               open={!proposal.proposal.subgraphs.length}
             >
               <summary>Graph changes</summary>
+              {edits && <CardEdits edits={edits.edited} />}
               <ul>
-                {describe(proposal).map((x, i) => (
-                  <li key={i}>{x}</li>
-                ))}
+                {edits &&
+                  describe(proposal, edits).map((x, i) => <li key={i}>{x}</li>)}
               </ul>
             </details>
             {proposal.proposal.assumptions.length > 0 && (
@@ -326,6 +508,12 @@ export function EveBar({
                   onChange={(e) => setRevision(e.target.value)}
                 />
               </label>
+              {reviewed && (
+                <small>
+                  Revisions use this preview. Eve will not inspect the run
+                  again.
+                </small>
+              )}
               {reply && <p role="alert">{reply} The preview is unchanged.</p>}
               <small>
                 {proposal.source === "simulation"
