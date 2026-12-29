@@ -82,6 +82,25 @@ const startedBy = ({ event }: Run) => ({
 
 const pathKey = (path: readonly string[]) => JSON.stringify(path);
 
+// Read only the operation's parsed, pinned configuration. A human retry
+// authorizes another attempt, never an increase in the displayed limit.
+function cardLimitMicros(config: unknown) {
+  if (
+    !config ||
+    typeof config !== "object" ||
+    !("spendingLimitCents" in config)
+  )
+    return undefined;
+  const cents = config.spendingLimitCents;
+  if (
+    typeof cents !== "number" ||
+    cents < 0 ||
+    !Number.isSafeInteger(cents * 10_000)
+  )
+    throw Error("Invalid card spending limit");
+  return cents * 10_000;
+}
+
 function assertPrivate() {
   // LangChain uploads inputs and outputs to LangSmith when one of these is set.
   for (const name of [
@@ -501,6 +520,7 @@ class LiveHost implements Host {
       this.signal,
       this.effectTimeoutMs,
       operation.effect === "pure" ? [] : grantsOf(operation, config),
+      cardLimitMicros(config),
     );
     let result: OperationResult;
     try {
@@ -551,6 +571,7 @@ class Effects {
     private readonly signal: AbortSignal,
     private readonly timeoutMs: number,
     private readonly grants: readonly string[],
+    private readonly cardLimit: number | undefined,
   ) {
     this.context = {
       runId: run.id,
@@ -619,7 +640,7 @@ class Effects {
       inputHash,
       maxCostMicros,
     };
-    await storage.startEffect(lease, effect);
+    await storage.startEffect(lease, effect, this.cardLimit);
     let result: EffectResult<T>;
     try {
       const signal = AbortSignal.any([
