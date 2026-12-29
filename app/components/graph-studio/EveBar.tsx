@@ -1,5 +1,5 @@
 "use client";
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, Bot } from "lucide-react";
 import { errorText } from "./client";
 import { useMemo, useRef, useState } from "react";
 import type { GraphNode, TraceEvent } from "../../../lib/workflow/contract";
@@ -324,6 +324,7 @@ export function EveBar({
   reply,
   disabled,
   empty,
+  addAgent,
   testData,
   simulated,
   about,
@@ -338,6 +339,7 @@ export function EveBar({
   disabled: boolean;
   about?: string;
   empty: boolean;
+  addAgent?: () => void;
   testData: boolean;
   simulated?: boolean;
   ask: (
@@ -655,11 +657,20 @@ export function EveBar({
                 " This simulation takes two or three fictional page URLs."}
             </p>
           )}
-          {empty && mode === "Workflow" && (
-            <p>
-              Preview a graph, edit its steps and decide when to run it. You can
-              also start manually with <b>Add step</b>.
-            </p>
+          {empty && !samples && addAgent && (
+            <div className="gs-manual">
+              <button
+                type="button"
+                disabled={busy || disabled}
+                onClick={addAgent}
+              >
+                <Bot size={16} aria-hidden /> Add agent
+              </button>
+              <span>
+                Start by hand. Set a goal, connect a source and choose what to
+                pass on.
+              </span>
+            </div>
           )}
           {empty && samples && (
             <section className="gs-starters" aria-label="Research examples">

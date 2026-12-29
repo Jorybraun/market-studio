@@ -453,8 +453,14 @@ export function nativeCard(node: GraphNode) {
 export const teamCanvas = (graph: GraphDefinition) =>
   graph.nodes.length > 1 && graph.nodes.every(nativeCard);
 
+export const eventTrigger = (node: GraphNode) =>
+  node.kind === "operation" && node.operation === "event";
+
 export const showGraphInputs = (graph: GraphDefinition) =>
-  !teamCanvas(graph) || Object.keys(graph.inputs).length > 0;
+  Object.keys(graph.inputs).length > 0 ||
+  graph.edges.some((edge) => edge.from.node === "input") ||
+  (!graph.nodes.some(eventTrigger) &&
+    (!graph.nodes.length || !graph.nodes.every(nativeCard)));
 
 export function place(
   definition: GraphDefinition,
@@ -490,6 +496,18 @@ export function place(
             : before[0].y,
         }
       : { x: 40, y: 80 };
+    // An input supplied after placing the agent belongs before its consumer.
+    if (key === "input" && !layout.input) {
+      const consumers = definition.edges.flatMap(({ from, to }) =>
+        from.node === "input" && next[to.node] ? [next[to.node]] : [],
+      );
+      if (consumers.length) {
+        x = Math.min(...consumers.map((p) => p.x)) - 345;
+        y = consumers[0].y;
+      }
+    }
+    if (key === "output" && team)
+      x = Math.max(x, ...Object.values(next).map((p) => p.x + 345));
     x = Math.round(x);
     y = Math.round(y);
     while (

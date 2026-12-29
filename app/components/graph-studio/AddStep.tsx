@@ -38,6 +38,11 @@ const uses: Record<Container, string> = {
   foreach: "For each",
 };
 
+// Only new agents use the preferred installed revision. Saved cards keep theirs.
+export const authoringAgent = (catalog: CatalogEntry[]) =>
+  catalog.find((o) => o.id === "agent" && o.revision === 4) ??
+  catalog.find((o) => o.id === "agent" && o.revision === 3);
+
 export function AddStep({
   workspace,
   graph,
@@ -53,12 +58,7 @@ export function AddStep({
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
-  // Prefer the installed authoring revision. A saved card keeps its own schema.
-  const authoringRevision = workspace.catalog.some(
-    (o) => o.id === "agent" && o.revision === 4,
-  )
-    ? 4
-    : 3;
+  const authoringRevision = authoringAgent(workspace.catalog)?.revision;
   const matches = (text: string) =>
     text.toLowerCase().includes(search.trim().toLowerCase());
   const pick = (run: () => void) => {
