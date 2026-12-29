@@ -9,7 +9,6 @@ import {
   type Json,
   type NodeStatus,
 } from "./contract";
-import { StoreCheckpoints } from "./checkpoints";
 import { dataDefinition, type DataDefinition, type SavedData } from "./data";
 import type { GraphRef } from "./graph";
 import { digest } from "./json";
@@ -562,12 +561,6 @@ export class SqliteWorkflowStorage implements WorkflowStorage {
           lease.run,
         );
     });
-  }
-
-  checkpoints(lease: Lease) {
-    return new StoreCheckpoints(this.store, lease.run, () =>
-      this.assertLease(lease),
-    );
   }
 
   private append(run: string, note: Note) {

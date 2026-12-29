@@ -1,6 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { MemorySaver } from "@langchain/langgraph-checkpoint";
-import { getEnvironmentVariable } from "@langchain/core/utils/env";
 import {
   graphDefinition,
   grantsOf,
@@ -13,8 +11,9 @@ import {
   type OperationCatalog,
   type OperationContext,
   type OperationResult,
+  type TraceEvent,
 } from "./contract";
-import { pause, Program, type Host } from "./compile";
+import { Failure, Held, pause, Program, type Host } from "./compile";
 import {
   checkGraph,
   graphKey,
@@ -82,16 +81,15 @@ const startedBy = ({ event }: Run) => ({
 
 const pathKey = (path: readonly string[]) => JSON.stringify(path);
 
-function assertPrivate() {
-  // LangChain uploads inputs and outputs to LangSmith when one of these is set.
-  for (const name of [
-    "LANGSMITH_TRACING_V2",
-    "LANGCHAIN_TRACING_V2",
-    "LANGSMITH_TRACING",
-    "LANGCHAIN_TRACING",
-  ])
-    if (getEnvironmentVariable(name) === "true")
-      throw Error("Unset " + name + ": it sends workflow data to LangSmith");
+function recordedFailures(trace: TraceEvent[]) {
+  const failed = new Map<string, Failure>();
+  for (const { path, status, summary } of trace) {
+    const key = pathKey(path);
+    if (status === "failed" || status === "blocked")
+      failed.set(key, new Failure(path, summary, status === "blocked"));
+    else failed.delete(key);
+  }
+  return failed;
 }
 
 /** Saves, runs and replays graphs. The canvas and Eve only read and edit through it. */
@@ -104,7 +102,6 @@ export class Workflow {
   private readonly effectTimeoutMs: number;
 
   constructor(options: WorkflowOptions) {
-    assertPrivate();
     this.storage = options.storage;
     this.catalog = options.catalog;
     this.dependencies = options.dependencies ?? {};
@@ -238,7 +235,7 @@ export class Workflow {
       );
     }, this.leaseMs / 3);
     try {
-      await this.advance(lease, signal);
+      await this.advance(lease, signal, claim.job.cause === "retry");
     } catch (error) {
       if (!(error instanceof LeaseLost) && !signal.aborted) throw error;
     } finally {
@@ -248,10 +245,9 @@ export class Workflow {
     return lease.run;
   }
 
-  private async advance(lease: Lease, signal: AbortSignal) {
+  private async advance(lease: Lease, signal: AbortSignal, retry: boolean) {
     const run = (await this.storage.run(lease.run))!;
-    let program: Program | undefined;
-    let outputs: Record<string, Json> | undefined;
+    let outputs: Record<string, Json>;
     try {
       const { definition, library } = await this.verify(run);
       const host = new LiveHost(
@@ -262,29 +258,31 @@ export class Workflow {
         lease,
         signal,
         this.effectTimeoutMs,
+        recordedFailures(await this.storage.trace(run.id)),
+        retry,
       );
-      program = new Program(library, this.catalog, host);
-      outputs = await program.run(
+      outputs = await new Program(library, this.catalog, host).run(
         definition,
         run.inputs,
-        run.id,
-        this.storage.checkpoints(lease),
       );
     } catch (error) {
       if (error instanceof LeaseLost || signal.aborted) throw error;
+      if (error instanceof Held) return this.storage.finish(lease, "held", {});
+      if (error instanceof Failure)
+        return this.storage.finish(
+          lease,
+          error.blocked ? "blocked" : "failed",
+          {
+            error: [error.path.join(" / "), error.message]
+              .filter(Boolean)
+              .join(": "),
+          },
+        );
       return this.storage.finish(lease, "failed", {
         error: error instanceof Error ? error.message : "Unknown error",
       });
     }
-    if (outputs) return this.storage.finish(lease, "complete", { outputs });
-    const failure =
-      program.failures.find(({ blocked }) => !blocked) ?? program.failures[0];
-    if (!failure) return this.storage.finish(lease, "held", {});
-    await this.storage.finish(lease, failure.blocked ? "blocked" : "failed", {
-      error: [failure.path.join(" / "), failure.message]
-        .filter(Boolean)
-        .join(": "),
-    });
+    await this.storage.finish(lease, "complete", { outputs });
   }
 
   /**
@@ -308,26 +306,25 @@ export class Workflow {
     const before = new Map(
       outcomes.map((o) => [pathKey(o.path), { port: o.port, value: o.value }]),
     );
-    const failed = new Map<string, string>();
-    for (const { path, status, summary } of trace)
-      if (status === "failed" || status === "blocked")
-        failed.set(pathKey(path), summary);
-    for (const key of before.keys()) failed.delete(key);
     const host = new ReplayHost(
       this.catalog,
       library,
       run,
       effects,
       holds,
-      revision === undefined || revision === run.revision ? failed : new Map(),
+      revision === undefined || revision === run.revision
+        ? recordedFailures(trace)
+        : new Map(),
     );
-    const outputs =
-      (await new Program(library, this.catalog, host).run(
+    let outputs: Replay["outputs"] = null;
+    try {
+      outputs = await new Program(library, this.catalog, host).run(
         definition,
         run.inputs,
-        id,
-        new MemorySaver(),
-      )) ?? null;
+      );
+    } catch (error) {
+      if (!(error instanceof Held || error instanceof Failure)) throw error;
+    }
     const changes: Replay["changes"] = [];
     for (const key of new Set([...before.keys(), ...host.results.keys()])) {
       const a = before.get(key);
@@ -463,6 +460,8 @@ class LiveHost implements Host {
     lease: Lease,
     signal: AbortSignal,
     effectTimeoutMs: number,
+    private readonly failures: ReadonlyMap<string, Failure>,
+    private readonly retry: boolean,
   ) {
     this.storage = storage;
     this.catalog = catalog;
@@ -477,10 +476,16 @@ class LiveHost implements Host {
     return this.storage.note(this.lease, ...args);
   }
 
+  collected(path: readonly string[]) {
+    return this.failures.get(pathKey(path))?.message;
+  }
+
   async operation(...[node, path, inputs]: Call) {
-    // A crash after commit but before the checkpoint must not repeat the work.
+    // On decision or lease recovery only unfinished work can run again.
     const saved = await this.storage.outcome(this.run.id, path);
     if (saved) return saved;
+    const prior = this.failures.get(pathKey(path));
+    if (prior && !this.retry) throw prior;
     const waits = (await this.storage.holds(this.run.id, path)).filter(
       ({ kind }) => kind === "wait",
     );
@@ -584,7 +589,8 @@ class Effects {
     try {
       return await this.dispatch(request, call);
     } catch (error) {
-      this.stop ??= { error };
+      if (!this.stop || error instanceof Held || error instanceof LeaseLost)
+        this.stop = { error };
       throw error;
     }
   }
@@ -695,7 +701,7 @@ class ReplayHost implements Host {
     private readonly run: Run,
     effects: Effect[],
     holds: Hold[],
-    private readonly failed: ReadonlyMap<string, string>,
+    private readonly failed: ReadonlyMap<string, Failure>,
   ) {
     for (const effect of effects)
       this.effects.set(pathKey([...effect.path, effect.key]), effect);
@@ -711,7 +717,7 @@ class ReplayHost implements Host {
 
   async operation(...[node, path, inputs]: Call) {
     const failure = this.failed.get(pathKey(path));
-    if (failure !== undefined) throw Error(failure);
+    if (failure) throw failure;
     const { operation, config, outputs } = prepare(
       this.catalog,
       this.library,

@@ -1,4 +1,3 @@
-import type { BaseCheckpointSaver } from "@langchain/langgraph-checkpoint";
 import type {
   EffectResult,
   GraphDefinition,
@@ -157,7 +156,6 @@ export interface WorkflowStorage {
     status: Extract<RunStatus, "held" | "blocked" | "failed" | "complete">,
     result: { outputs?: Record<string, Json>; error?: string },
   ): Promise<void>;
-  checkpoints(lease: Lease): BaseCheckpointSaver;
 
   note(lease: Lease, note: Note): Promise<void>;
   complete(lease: Lease, outcome: Outcome, summary: string): Promise<void>;
