@@ -1,0 +1,171 @@
+"use client";
+import { useState } from "react";
+import type { RunHistory } from "../../../lib/workflow/run-inspection";
+import { errorText, send } from "./client";
+import { words } from "./model";
+
+export function HistoryPanel({
+  id,
+  title,
+  onShow,
+}: {
+  id: string;
+  title: (path: string[]) => string;
+  onShow: (path: string[]) => void;
+}) {
+  const [history, setHistory] = useState<RunHistory>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const inspect = async () => {
+    setBusy(true);
+    setError("");
+    setHistory(undefined);
+    try {
+      setHistory(await send<RunHistory>({ op: "inspectRun", run: id }));
+    } catch (error) {
+      setError(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!history)
+    return (
+      <div className="gs-line">
+        <button type="button" onClick={inspect} disabled={busy}>
+          {busy ? "Reading history…" : "Inspect run history"}
+        </button>
+        {error && <span role="alert">{error}</span>}
+      </div>
+    );
+  const {
+    outputOrigins,
+    unresolvedOutputs,
+    effects,
+    handoffs,
+    decisions,
+    recent,
+  } = history;
+  const count =
+    decisions.operator + decisions.agent + decisions.timer + decisions.other;
+  return (
+    <section
+      className="gs-explain"
+      aria-label="Run history"
+      style={{ gridTemplateColumns: "minmax(0,1fr)", overflowWrap: "anywhere" }}
+    >
+      <div className="gs-line">
+        <h4>Run history · r{history.revision}</h4>
+        <button
+          className="gs-quiet"
+          type="button"
+          onClick={() => setHistory(undefined)}
+        >
+          Close history
+        </button>
+      </div>
+      <small>
+        {history.mode === "test"
+          ? "Simulation"
+          : history.mode === "live"
+            ? "Live mode"
+            : "Data mode unknown"}{" "}
+        · {history.status}
+      </small>
+      {history.status !== "complete" && (
+        <button type="button" onClick={inspect}>
+          Refresh history
+        </button>
+      )}
+      {outputOrigins.length > 0 && (
+        <>
+          <strong>Final outputs</strong>
+          {outputOrigins.map((row) => (
+            <button
+              key={row.output}
+              type="button"
+              title={`${row.graph} r${row.revision} / ${row.path.join(" / ")}`}
+              style={{
+                display: "grid",
+                gap: 3,
+                textAlign: "left",
+                whiteSpace: "normal",
+                overflowWrap: "anywhere",
+              }}
+              onClick={() => {
+                setHistory(undefined);
+                onShow(row.path);
+              }}
+            >
+              <span>
+                {words(row.output)} · {title(row.path)}
+              </span>
+              <small>
+                Graph r{row.revision} · {row.operation} r{row.operationRevision}{" "}
+                · {row.port}
+              </small>
+            </button>
+          ))}
+          <small>Open a card to check its record and citations.</small>
+        </>
+      )}
+      {unresolvedOutputs.length > 0 && (
+        <p>Origin unresolved for {unresolvedOutputs.map(words).join(", ")}.</p>
+      )}
+      <strong>Decisions</strong>
+      <span>
+        {count} recorded · {decisions.pending} unanswered · {decisions.retries}{" "}
+        retries authorized
+      </span>
+      {!!recent.length && (
+        <details>
+          <summary>Recent decisions ({recent.length})</summary>
+          {recent.map((item, i) => (
+            <p key={i}>
+              {words(item.actor)} ·{" "}
+              {item.kind === "effect"
+                ? "call recovery"
+                : item.kind === "handoff"
+                  ? "draft handoff"
+                  : "review"}{" "}
+              ·{" "}
+              {item.kind === "handoff" &&
+              (item.choice === "sent" || item.choice === "failed")
+                ? "reported "
+                : ""}
+              {words(item.choice)}
+              <br />
+              <small>{item.at.replace("T", " ")}</small>
+            </p>
+          ))}
+        </details>
+      )}
+      <strong>Recorded calls</strong>
+      <span>
+        {effects.done} finished · {effects.started} started · {effects.unknown}{" "}
+        unknown
+      </span>
+      <small>
+        {effects.modelCalls} model · {effects.sourceReads} source ·{" "}
+        {effects.other} other
+      </small>
+      {Object.values(handoffs).some(Boolean) && (
+        <>
+          <strong>Draft handoffs</strong>
+          <span>
+            {handoffs.offered} offered · {handoffs.claimed} awaiting report
+          </span>
+          <span>
+            {handoffs.reportedSent} reported sent · {handoffs.reportedFailed}{" "}
+            reported failed
+          </span>
+          {!!handoffs.unresolved && (
+            <span>{handoffs.unresolved} unresolved</span>
+          )}
+          <small>
+            Delivery is unconfirmed. These are reports from the sender.
+          </small>
+        </>
+      )}
+    </section>
+  );
+}

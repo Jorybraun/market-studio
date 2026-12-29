@@ -192,6 +192,11 @@ export const command = z.discriminatedUnion("op", [
     grants: z.array(z.string().min(1).max(80)).max(20),
   }),
   z.strictObject({
+    op: z.literal("inspectRun"),
+    workspace,
+    run: z.string().min(1).max(80),
+  }),
+  z.strictObject({
     op: z.literal("snapshot"),
     workspace,
     run: z.string().min(1).max(80),

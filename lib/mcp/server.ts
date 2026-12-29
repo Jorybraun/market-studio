@@ -10,6 +10,7 @@ import {
   registerGraphEdits,
 } from "./graph-edits";
 import { inspectionContext } from "../workflow/run-inspection";
+import { recordedOutputs } from "../workflow/run-history";
 import { skillCatalogue } from "../agents/eve-skills";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -708,7 +709,7 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
     "inspect_run",
     {
       description:
-        "Read structural status for a pinned run. Give node to prioritize one root card and its nested routes before truncation. Other cards and totals still describe the run. No payloads or model calls. Active runs can change between reads.",
+        "Read structural status for a pinned run. Give node to prioritize one root card and its nested routes before truncation. Totals cover the whole run. Handoffs are sender reports, never delivery confirmations. No payloads or model calls. Active runs can change between reads.",
       inputSchema: { run: z.string().min(1).max(80), node: id.optional() },
       annotations: reads,
     },
@@ -723,7 +724,7 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
     "get_run",
     {
       description:
-        "Read a run's trace, outputs and open reviews. A person answers reviews in the app.",
+        "Read a run's trace, outputs, pinned output origins and open reviews. An origin identifies the emitting operation, without verifying the content. A person answers reviews in the app.",
       inputSchema: { run: z.string().max(100) },
       annotations: reads,
     },
@@ -737,6 +738,7 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
         status,
         error,
         outputs,
+        ...(await recordedOutputs(storage, run)),
         waitingFor: (await storage.holds(runId))
           .filter((h) => !h.decision)
           .map(({ path, reason, choices }) => ({ path, reason, choices })),

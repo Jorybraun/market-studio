@@ -2,6 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { expect, test } from "vitest";
 import { createMcpServer } from "../../lib/mcp/server";
+import { runHistory } from "../../lib/workflow/run-inspection";
 import { createOperationCatalog } from "../../lib/workflow-operations";
 import { starterGraphs } from "../../lib/workflow-templates";
 import { withTestContacts } from "../../lib/workflow-test-data";
@@ -194,11 +195,20 @@ test("an agent cannot supply an approved packet or draft over MCP", async () => 
 
 test("one agent claims a draft and only that claim can report it", async () => {
   const run = await outbound();
+  const inspect = async () =>
+    JSON.parse(await run.call("inspect_run", { run: run.id }));
+  expect((await inspect()).handoffs).toMatchObject({ offered: 0, claimed: 0 });
   await run.answer("approved");
+  expect((await inspect()).handoffs).toMatchObject({ offered: 1, claimed: 0 });
   const [{ draftId }] = await run.drafts();
   const first = { draftId, claimId: "claim-one", agent: "A" };
   const second = { draftId, claimId: "claim-two", agent: "B" };
   const draft = await run.call("claim_draft", first);
+  expect((await inspect()).handoffs).toMatchObject({
+    offered: 0,
+    claimed: 1,
+    reportedSent: 0,
+  });
   expect(await run.drafts()).toEqual([]);
   await expect(run.call("claim_draft", second)).rejects.toThrow(
     "already claimed",
@@ -214,6 +224,34 @@ test("one agent claims a draft and only that claim can report it", async () => {
   const failure = { ...first, outcome: "failed", receipt: "Mailbox closed" };
   await run.call("record_send", failure);
   await run.call("record_send", failure);
+  const report = await inspect();
+  expect(report).toMatchObject({
+    status: "complete",
+    handoffs: {
+      offered: 0,
+      claimed: 0,
+      reportedFailed: 1,
+      reportedSent: 0,
+      unresolved: 0,
+    },
+    decisions: { agent: 2, other: 1, pending: 0 },
+  });
+  expect(JSON.stringify(report)).not.toMatch(
+    /Mailbox closed|Ana|company-00000001|claim-one|agent:A|Alder|decided_at|recent/,
+  );
+  const history = await runHistory(run.session.storage, run.id);
+  expect(history?.recent).toHaveLength(3);
+  expect(history?.recent).toContainEqual(
+    expect.objectContaining({
+      actor: "agent",
+      kind: "handoff",
+      choice: "failed",
+      at: expect.any(String),
+    }),
+  );
+  expect(JSON.stringify(history)).not.toMatch(
+    /Mailbox closed|claim-one|agent:A|Alder/,
+  );
   await expect(
     run.call("record_send", { ...failure, outcome: "sent" }),
   ).rejects.toThrow("already has a decision");
@@ -265,6 +303,12 @@ test("silence prepares one follow-up after a restart and a reply stops the graph
     },
   });
   expect((await run.session.workflow.replay(run.id)).status).toBe("same");
+  expect(
+    JSON.parse(await run.call("inspect_run", { run: run.id })),
+  ).toMatchObject({
+    handoffs: { claimed: 0, reportedSent: 2, reportedFailed: 0 },
+    decisions: { timer: 1 },
+  });
 });
 
 test("the do-not-contact list is enforced again at hand-off", async () => {

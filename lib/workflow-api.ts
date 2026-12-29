@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { hosted } from "./hosted";
-import { inspectionContext } from "./workflow/run-inspection";
+import { inspectionContext, runHistory } from "./workflow/run-inspection";
 import { followUpReview } from "./workflow/follow-up";
 import { approvedLists } from "./workflow/reviewed-lists";
 import { agentHandoffs } from "../app/components/graph-studio/agent-handoffs";
@@ -568,6 +568,12 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
       const { dispatchRun } = await import("./workflow-server");
       await dispatchRun(run.id);
       return one(run.id);
+    }
+    case "inspectRun": {
+      const history = await runHistory(storage, c.run);
+      if (!history)
+        throw new Refused("Cannot verify the run's saved graph revisions.");
+      return history;
     }
     case "snapshot":
       return one(c.run);

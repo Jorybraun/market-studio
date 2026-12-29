@@ -155,6 +155,33 @@ test("MCP builds separate agent cards and a typed handoff on a blank canvas, edi
       page.getByRole("region", { name: "Data: finding" }),
     ).toContainText("Returned stock", { timeout: 10000 });
     const run = new URL(page.url()).searchParams.get("run");
+    await page.getByRole("button", { name: "Inspect run history" }).click();
+    const history = page.getByRole("region", { name: "Run history" });
+    await expect(history).toContainText("Final outputs");
+    await expect(history).toContainText("agent r3");
+    await expect(history).toContainText("2 source");
+    expect(
+      await history.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    ).toBe(true);
+    await expect(history).not.toContainText("Draft handoffs");
+    const record = await call("get_run", { run });
+    expect(record.outputOrigins).toMatchObject([
+      { path: ["returns"], port: "finding", output: "finding" },
+    ]);
+    if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1")
+      await page.screenshot({
+        path: test.info().outputPath("run-history.png"),
+        animations: "disabled",
+      });
+    await history
+      .getByRole("button", { name: /finding.*Returns verifier/i })
+      .click();
+    await expect(
+      page.getByRole("region", { name: "Data: observed" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("region", { name: "Data: finding" }),
+    ).toContainText("Returned stock");
     expect(await call("replay_run", { run })).toMatchObject({ status: "same" });
     if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1")
       await page.screenshot({

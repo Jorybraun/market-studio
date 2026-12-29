@@ -153,12 +153,27 @@ test("an MCP-authored handoff runs only after a cited observation and skips the 
   expect(positive.outputs).toMatchObject({
     finding: { process: { value: "Returned stock" } },
   });
+  const emitted = await call("get_run", { run: positive.id });
+  expect(emitted.outputOrigins).toMatchObject([
+    {
+      output: "finding",
+      path: ["compare"],
+      port: "finding",
+      operation: "agent",
+    },
+  ]);
+  expect(emitted.unresolvedOutputs).toEqual([]);
   expect(read).toHaveBeenCalledTimes(2);
   supported = false;
   read.mockClear();
   const negative = await execute("insufficient");
   expect(negative.states.compare).toBe("skipped");
   expect(negative.outputs).toHaveProperty("unanswered1");
+  expect(
+    (await call("get_run", { run: negative.id })).outputOrigins,
+  ).toMatchObject([
+    { path: ["reader-1"], output: "unanswered1", port: "unanswered" },
+  ]);
   expect(read).toHaveBeenCalledTimes(1);
   const definition = await storage.graph(ref);
   const before = await storage.runs();

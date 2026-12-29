@@ -1,5 +1,10 @@
 import type { GraphDefinition, TraceEvent } from "./contract";
-import { graphKey, loadLibrary } from "./graph";
+import {
+  decisionHistory,
+  pinnedGraphs,
+  recordedOutputs,
+  type DecisionRow,
+} from "./run-history";
 import type { Queryable } from "../db/sql";
 import type { Manifest } from "./manifest";
 import { digest } from "./json";
@@ -124,6 +129,7 @@ export async function readRunStructure(
     sourceReads: 0,
     other: 0,
     started: 0,
+    done: 0,
     unknown: 0,
     reportedCostMicros: 0,
     unpriced: 0,
@@ -135,13 +141,24 @@ export async function readRunStructure(
     else if (["source.read", "companies-house.read"].includes(row.grant_id))
       totals.sourceReads += count;
     else totals.other += count;
-    if (row.state !== "done") totals[row.state] += count;
+    totals[row.state] += count;
     totals.unpriced += Number(row.unpriced);
     totals.reservedMicros += Number(row.reserved);
     totals.reportedCostMicros += Number(row.reported);
   }
+  // Never select notes, payloads, receipts, or a sender's name.
+  const decisions = await db.many<DecisionRow>(
+    `select path,kind,choice,decided_at,
+       case when decided_by='operator' then 'operator'
+            when decided_by='timer' then 'timer'
+            when substr(decided_by,1,6)='agent:' then 'agent'
+            else 'other' end actor
+     from workflow_holds where run=? order by decided_at desc, id`,
+    id,
+  );
   return {
     ...head,
+    decisions,
     manifest: JSON.parse(head.manifest) as Manifest,
     trace: summarizeTrace(
       trace.map((t) => ({ ...t, path: JSON.parse(t.path) })),
@@ -162,36 +179,29 @@ export async function inspectionContext(
   const run = await storage.runStructure(id, focus);
   if (!run) return;
   const { graph, revision, manifest, status } = run;
-  const ref = { graph, revision };
-  const saved = await storage.graph(ref);
-  const pin = manifest.graphs[graphKey(ref)];
-  if (!saved || digest(saved) !== pin) return;
-  if (focus && !saved.nodes.some((node) => node.id === focus))
+  const pins = await pinnedGraphs(storage, run);
+  if (!pins) return;
+  if (focus && !pins.root.nodes.some((node) => node.id === focus))
     throw Error("Choose a card on the pinned root graph.");
   if (
     draft &&
-    (digest(draft) !== pin ||
+    (digest(draft) !== digest(pins.root) ||
       !(await storage.graphs()).some(
         (g) => g.graph === graph && g.revision === revision,
       ))
   )
     return;
-  let invalid = false;
-  const library = await loadLibrary(saved, async (ref) => {
-    const child = await storage.graph(ref);
-    if (!child || digest(child) !== manifest.graphs[graphKey(ref)]) {
-      invalid = true;
-      return;
-    }
-    return child;
-  });
-  if (invalid) return;
+  const { decisions, handoffs, recent } = decisionHistory(pins, run.decisions);
   const data = manifest.dependencies.data;
   const mode = data === "test" || data === "live" ? data : "unknown";
   return {
-    library,
+    ...pins,
+    recent,
     report: {
-      ...ref,
+      graph,
+      revision,
+      decisions,
+      handoffs,
       mode,
       status,
       ...(focus && { focus }),
@@ -204,3 +214,37 @@ export async function inspectionContext(
 export type RunInspection = NonNullable<
   Awaited<ReturnType<typeof inspectionContext>>
 >["report"];
+
+// Requested explicitly by the operator. Eve only receives the bounded report.
+export async function runHistory(storage: WorkflowStorage, id: string) {
+  const context = await inspectionContext(storage, id);
+  if (!context) return;
+  const { report, recent } = context;
+  const { graph, revision, status, effects, decisions, handoffs, mode } =
+    report;
+  const run = status === "complete" ? await storage.run(id) : undefined;
+  if (
+    status === "complete" &&
+    (!run ||
+      run.graph !== graph ||
+      run.revision !== revision ||
+      run.status !== status)
+  )
+    return;
+  const trail = run
+    ? await recordedOutputs(storage, run, context)
+    : { outputOrigins: [], unresolvedOutputs: [] };
+  return {
+    graph,
+    revision,
+    status,
+    mode,
+    effects,
+    decisions,
+    handoffs,
+    recent,
+    ...trail,
+  };
+}
+
+export type RunHistory = NonNullable<Awaited<ReturnType<typeof runHistory>>>;
