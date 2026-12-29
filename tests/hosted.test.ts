@@ -3,7 +3,13 @@ import { toPostgres } from "../lib/db/sql";
 import { spendCapUsd } from "../lib/hosted";
 import { guarded } from "../app/api/guard";
 import { uiAuthorized } from "../lib/access";
-import { resetLocalSpend, reserveSpend, settleSpend } from "../lib/spend";
+import {
+  recordSpend,
+  resetLocalSpend,
+  reserveSpend,
+  settleSpend,
+  spentMicros,
+} from "../lib/spend";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -25,6 +31,33 @@ it("defaults the hosted spend cap to five dollars and fails closed", async () =>
   const reservation = await reserveSpend(5_000_000);
   await settleSpend(reservation, 5_000_000, "test", "r");
   await expect(reserveSpend(1)).rejects.toThrow(/spend cap/);
+});
+
+it("keeps overlapping calls reserved until each settles its own bill", async () => {
+  vi.stubEnv("STUDIO_SPEND_CAP_USD", "1");
+  const [small, large] = await Promise.all([
+    reserveSpend(100_000),
+    reserveSpend(900_000),
+  ]);
+  await settleSpend(small, 10_000);
+  expect(await spentMicros()).toBe(910_000);
+  await expect(reserveSpend(90_001)).rejects.toThrow(/spend cap/);
+  await recordSpend(1);
+  expect(await spentMicros()).toBe(910_001);
+  await settleSpend(large, 125_000);
+  expect(await spentMicros()).toBe(135_001);
+  await expect(settleSpend(small, 0)).rejects.toThrow(/reservation/);
+  expect(await spentMicros()).toBe(135_001);
+});
+
+it("a stale settlement cannot release a new reservation after a reset", async () => {
+  const stale = await reserveSpend(500);
+  resetLocalSpend();
+  const current = await reserveSpend(100);
+  await expect(settleSpend(stale, 0)).rejects.toThrow(/reservation/);
+  expect(await spentMicros()).toBe(100);
+  await settleSpend(current, 0);
+  expect(await spentMicros()).toBe(0);
 });
 
 it("refuses anonymous hosted UI and API access", () => {
