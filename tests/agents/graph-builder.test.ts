@@ -6,6 +6,8 @@ import {
   type GraphBuilderModel,
 } from "../../lib/agents/graph-builder";
 import { applyPatch } from "../../lib/agents/graph-builder/patch";
+import { createOperationCatalog } from "../../lib/workflow-operations";
+import { checkGraph } from "../../lib/workflow";
 import {
   operationKey,
   type GraphDefinition,
@@ -75,6 +77,61 @@ const replies = (...values: unknown[]) => {
   for (const value of values) complete.mockResolvedValueOnce(value);
   return { complete };
 };
+
+test("Eve compiles a natural-language market request with a repaired opposing query", async () => {
+  const catalog = createOperationCatalog({});
+  const goal =
+    "Find active dental practices in York where appointments might be booked by phone. Check for self-service portals.";
+  const research = {
+    name: "Appointment booking",
+    industries: ["86230"],
+    region: "York",
+    question: "How are appointments booked?",
+    clues: ["booking by phone"],
+    against: ["patient portal"],
+    supportingQuery: "York dentists telephone booking",
+    contraryQuery: "York dental self service booking",
+  };
+  const model = replies(
+    { research: { ...research, contraryQuery: research.supportingQuery } },
+    { research },
+  );
+  const current = { definition: { ...empty, outputs: {} }, revision: 1 };
+  const result = await buildGraph(
+    request({
+      current,
+      goal,
+      catalog,
+      validate: (graph, library) => checkGraph(graph, library, catalog),
+    }),
+    model,
+  );
+  expect(model.complete.mock.calls[0][0].input).toContain(goal);
+  expect(model.complete.mock.calls[1][0].input).toContain("distinct search");
+  expect(result.status).toBe("proposed");
+  if (result.status !== "proposed") throw Error(result.problems.join(" "));
+  expect(result.proposal.subgraphs.map((s) => s.id)).toEqual([
+    "plan-sources",
+    "plan-companies",
+    "plan-read",
+  ]);
+  expect(result.preview.nodes[0]).toMatchObject({
+    config: { region: "York", industries: ["86230"] },
+  });
+  expect(result.preview.id).toBe(current.definition.id);
+  expect(current.definition.nodes).toHaveLength(0);
+  expect(run).not.toHaveBeenCalled();
+});
+
+test("Eve keeps ordinary edits available on blank graphs", async () => {
+  const result = await buildGraph(
+    request({
+      current: { definition: { ...empty, outputs: {} }, revision: 1 },
+    }),
+    replies({ edit: proposal }),
+  );
+  expect(result.status).toBe("proposed");
+});
 
 test("eve_proposes_a_previewed_patch_without_running_or_changing_the_graph", async () => {
   const before = structuredClone(empty);

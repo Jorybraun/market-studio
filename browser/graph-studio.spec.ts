@@ -40,11 +40,311 @@ async function agent(baseURL: string | undefined) {
   };
 }
 
+test("Eve keeps the graph and review actions visible on small and large screens", async ({
+  page,
+}) => {
+  await open(page, "market-plan");
+  await page.getByRole("button", { name: "New graph" }).click();
+  const eve = page.getByRole("region", { name: "Eve", exact: true });
+  await expect(
+    eve.getByRole("heading", { name: "What should Eve build?" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Research brief" }),
+  ).toHaveCount(0);
+  await expect(page.getByLabel("Needs setup")).toHaveCount(0);
+  await eve.getByRole("button", { name: "Ice cream orders" }).click();
+  await eve.getByRole("textbox").press("Enter");
+  const apply = eve.getByRole("button", { name: "Apply", exact: true });
+  for (const [width, height] of [
+    [1280, 720],
+    [390, 844],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(apply).toBeInViewport({ ratio: 1 });
+    await expect(eve.getByRole("button", { name: "Dismiss" })).toBeInViewport({
+      ratio: 1,
+    });
+    await expect(page.getByLabel("Step details")).toHaveCount(0);
+    await expect(page.locator(".gs-step")).toHaveCount(7);
+    await expect
+      .poll(
+        async () =>
+          (
+            await page
+              .locator(".gs-step")
+              .filter({ hasText: "Research each company" })
+              .boundingBox()
+          )?.width ?? 0,
+      )
+      .toBeGreaterThan(185);
+    await expect(
+      page.locator(".react-flow__node", { hasText: "Research each company" }),
+    ).toBeInViewport({ ratio: 0.999 });
+    await expect
+      .poll(async () => {
+        const graph = await page.getByRole("application").boundingBox();
+        const proposal = await eve.boundingBox();
+        return (
+          graph &&
+          proposal &&
+          graph.width > 240 &&
+          graph.height > 180 &&
+          (width > 820
+            ? graph.x + graph.width <= proposal.x + 1
+            : graph.y + graph.height <= proposal.y + 1)
+        );
+      })
+      .toBe(true);
+    await eve
+      .getByRole("region", { name: "Proposed changes" })
+      .evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await expect(apply).toBeInViewport({ ratio: 1 });
+  }
+  await page.getByRole("button", { name: "Show connections" }).click();
+  await expect(page.locator(".gs-card").first()).toBeVisible();
+  await page.getByRole("button", { name: "Show steps" }).click();
+  await expect(page.locator(".gs-step")).toHaveCount(7);
+  await eve.getByRole("button", { name: "Dismiss" }).click();
+  await expect(eve.getByRole("textbox")).toHaveValue(/ice cream makers/);
+  await expect(page.getByLabel("Step details")).toBeVisible();
+});
+
+for (const pilot of [
+  {
+    name: "Food manufacturing",
+    market: "Ice cream makers",
+    company: "Drift Ice Cream",
+    contrary: "automatically sync revised orders",
+    gap: "Summit Scoops",
+    identifier: "00000011",
+  },
+  {
+    name: "Field service",
+    market: "Field service teams",
+    company: "Oakline Heating",
+    contrary: "automatically sync signed jobs",
+    gap: "Vale Service",
+    identifier: "00000021",
+  },
+])
+  test(
+    "Eve builds, checks and reopens a reviewed " + pilot.name + " plan",
+    async ({ page, baseURL }) => {
+      await open(page, "market-plan");
+      await page.getByRole("button", { name: "New graph" }).click();
+      await expect(page.getByRole("button", { name: "Add step" })).toHaveCount(
+        1,
+      );
+      await page
+        .getByRole("button", {
+          name:
+            pilot.name === "Field service"
+              ? "Field service billing"
+              : "Ice cream orders",
+        })
+        .click();
+      await page.getByRole("button", { name: "Ask Eve", exact: true }).click();
+      await expect(
+        page.getByText(/Apply creates three reusable graphs/),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "Dismiss" }).click();
+      await page.getByRole("button", { name: "Search criteria" }).click();
+      const brief = page.getByRole("region", { name: "Research brief" });
+      await brief.getByRole("button", { name: pilot.name }).click();
+      await expect(brief.getByLabel("Market name")).toHaveValue(pilot.market);
+      const no = brief.getByLabel("Search for an alternative");
+      const original = await no.inputValue();
+      await no.fill(
+        await brief.getByLabel("Search for the process").inputValue(),
+      );
+      await brief.getByRole("button", { name: "Preview plan" }).click();
+      await expect(
+        page
+          .getByRole("region", { name: "Eve", exact: true })
+          .getByRole("alert"),
+      ).toContainText("distinct search");
+      await no.fill(original);
+      const depth = brief.getByLabel("Passages per company");
+      await expect(depth).toHaveValue("1");
+      await depth.selectOption("3");
+      await brief.getByRole("button", { name: "Preview plan" }).click();
+      const eve = page.getByRole("region", { name: "Eve", exact: true });
+      await expect(eve).toContainText("Apply creates three reusable graphs");
+      await expect(eve).toContainText("up to 3 matching passages");
+      await expect(eve).toContainText("$0.30");
+      await eve.getByRole("button", { name: "Dismiss" }).click();
+      await expect(no).toHaveValue(original);
+      await expect(depth).toHaveValue("3");
+      await brief.getByRole("button", { name: "Preview plan" }).click();
+      await eve.getByRole("button", { name: "Apply" }).click();
+      await page.getByRole("button", { name: "Save r2", exact: true }).click();
+      await expect(page.getByLabel("Save state")).toContainText("Saved r2");
+      const id = await page.getByLabel("Graph", { exact: true }).inputValue();
+      const call = await agent(baseURL);
+      const report = JSON.parse(
+        await call("preflight_graph", { graph: id, revision: 2 }),
+      );
+      expect(report.checks).toHaveLength(4);
+      for (const check of report.checks)
+        expect(check).toMatchObject({ issues: [], missingDependencies: [] });
+      await run(page);
+      const match = page.getByRole("button", { name: "Link exact numbers" });
+      const packet = page.getByLabel("Companies to review");
+      await expect(match.or(packet)).toBeVisible({ timeout: 12000 });
+      if (await match.isVisible()) await match.click();
+      await expect(packet).toContainText(pilot.company);
+      await expect(packet).toContainText(pilot.gap);
+      await expect(packet).toContainText(pilot.contrary);
+      await expect(packet).toContainText("GB:" + pilot.identifier);
+      await page.getByRole("button", { name: /^approved$/i }).click();
+      await expect(page.getByLabel("Reviewed companies")).toContainText(
+        pilot.contrary,
+      );
+      await page.getByRole("button", { name: "Open company list" }).click();
+      const dialog = page.getByRole("dialog", { name: "Company evidence" });
+      const results = dialog.getByRole("list", { name: "Matching companies" });
+      await expect(dialog).toContainText("Fictional test data");
+      await expect(results.getByRole("button")).toHaveCount(3);
+      await dialog.getByRole("button", { name: "Contradicted 1" }).click();
+      await expect(results.getByRole("button")).toHaveCount(1);
+      await expect(dialog.getByLabel("Selected evidence")).toContainText(
+        pilot.contrary,
+      );
+      const search = dialog.getByRole("searchbox");
+      await search.fill("no matching row");
+      await expect(
+        dialog.getByRole("button", { name: "Download CSV (0)" }),
+      ).toBeDisabled();
+      await search.clear();
+      const downloading = page.waitForEvent("download");
+      await dialog.getByRole("button", { name: "Download CSV (1)" }).click();
+      const download = await downloading;
+      expect(download.suggestedFilename()).toContain(id + "-r2");
+      expect(download.suggestedFilename()).toMatch(/^fictional-/);
+      const stream = await download.createReadStream();
+      const chunks: Buffer[] = [];
+      for await (const chunk of stream) chunks.push(chunk);
+      const csv = Buffer.concat(chunks).toString("utf8");
+      expect(csv).toContain(pilot.contrary);
+      expect(csv).toContain("Fictional test data");
+      expect(csv).not.toContain(pilot.company);
+      expect(csv).not.toContain(pilot.gap);
+      await page.keyboard.press("Escape");
+      await expect(dialog).not.toBeVisible();
+      const runId = await page.getByLabel("Runs").inputValue();
+      await expect
+        .poll(() => new URL(page.url()).searchParams.get("run"))
+        .toBe(runId);
+      await page.reload();
+      await expect(page.getByLabel("Runs")).toHaveValue(runId);
+      await expect(page.getByLabel("Save state")).toContainText("Showing r2");
+      await expect(page.getByLabel("Reviewed companies")).toContainText(
+        pilot.company,
+      );
+      await page.getByRole("button", { name: "Back to editing" }).click();
+      await expect
+        .poll(() => new URL(page.url()).searchParams.has("run"))
+        .toBe(false);
+      const score = JSON.parse(
+        await call("evaluate_research", {
+          run: runId,
+          kind: "workflow_step",
+          labels: [
+            { accountId: "GB:" + pilot.identifier, expected: "supported" },
+            {
+              accountId: "GB:" + pilot.identifier.slice(0, -1) + "2",
+              expected: "contradicted",
+            },
+            {
+              accountId: "GB:" + pilot.identifier.slice(0, -1) + "3",
+              expected: "unknown",
+            },
+          ],
+        }),
+      );
+      expect(score.coverage).toMatchObject({
+        supported: 1,
+        contradicted: 1,
+        unknown: 1,
+        labelled: 3,
+      });
+      expect(score.differences).toEqual([]);
+      await open(page, id);
+      await page.getByLabel("Runs").selectOption(runId);
+      await expect(page.getByLabel("Reviewed companies")).toContainText(
+        pilot.company,
+      );
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.getByRole("button", { name: "Open company list" }).click();
+      await expect(dialog).toBeVisible();
+      expect(
+        await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      ).toBe(true);
+      await dialog.getByRole("button", { name: "Unknown 1" }).click();
+      await expect(dialog.getByLabel("Selected evidence")).toContainText(
+        pilot.gap,
+      );
+      await dialog.getByRole("button", { name: "Close company list" }).click();
+      await expect(
+        page.getByRole("button", { name: /^approved$/i }),
+      ).toHaveCount(0);
+    },
+  );
+
+test("a missing run link leaves an editable workspace without starting a replacement", async ({
+  page,
+}) => {
+  const operations: string[] = [];
+  page.on("request", (request) => {
+    if (
+      new URL(request.url()).pathname === "/api/workflow" &&
+      request.method() === "POST"
+    )
+      operations.push(request.postDataJSON().op);
+  });
+  await page.goto(
+    "/graph-studio?keep=studio&run=run-00000000-0000-4000-8000-000000000000",
+  );
+  await expect(page.locator(".gs-notice")).toContainText(
+    "This run is unavailable",
+  );
+  await expect(page.getByRole("button", { name: "New graph" })).toBeEnabled();
+  await expect
+    .poll(() => new URL(page.url()).searchParams.has("run"))
+    .toBe(false);
+  expect(new URL(page.url()).searchParams.get("keep")).toBe("studio");
+  expect(operations).toContain("snapshot");
+  expect(operations).not.toContain("start");
+});
+
+test("a region with no fixture matches shows source coverage, not a confirmed empty market", async ({
+  page,
+}) => {
+  await open(page, "market-plan");
+  await page.getByRole("button", { name: "New graph" }).click();
+  await page.getByRole("button", { name: "Search criteria" }).click();
+  await page.getByLabel("Region", { exact: true }).fill("Bristol");
+  await page.getByRole("button", { name: "Preview plan" }).click();
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await page.getByRole("button", { name: "Save r2", exact: true }).click();
+  await run(page);
+  const link = page.getByRole("button", { name: "Link exact numbers" });
+  const summary = page.getByRole("region", { name: "Incomplete company list" });
+  await expect(link.or(summary)).toBeVisible({ timeout: 12000 });
+  if (await link.isVisible()) await link.click();
+  await expect(summary).toContainText("companies-house");
+  await expect(page.getByLabel("Reviewed companies")).toHaveCount(0);
+});
+
 test("the server runs the saved revision and an edited industry changes the companies", async ({
   page,
 }) => {
   await open(page, "market-plan");
   await run(page);
+  await expect(page.getByLabel("Identities to review")).toContainText(
+    "Alder Search",
+  );
   await page.getByRole("button", { name: "Link exact numbers" }).click();
   const review = page.getByLabel("Companies to review");
   await expect(review).toContainText("Alder Search");
@@ -150,6 +450,10 @@ test("a person can create and keep an unfinished custom graph", async ({
   await expect(
     page.getByLabel("Graph", { exact: true }).locator("option:checked"),
   ).toHaveText("New graph");
+  // Draft names are editable and can repeat. Reopen this exact graph.
+  const savedGraph = await page
+    .getByLabel("Graph", { exact: true })
+    .inputValue();
   await page.getByRole("button", { name: "Add step" }).click();
   await page
     .getByRole("region", { name: "Add a step" })
@@ -183,9 +487,7 @@ test("a person can create and keep an unfinished custom graph", async ({
   await page.getByRole("button", { name: /^Save r/ }).click();
   await expect(page.getByLabel("Save state")).toHaveText("Saved r2");
   await page.reload();
-  await page
-    .getByLabel("Graph", { exact: true })
-    .selectOption({ label: "New graph" });
+  await page.getByLabel("Graph", { exact: true }).selectOption(savedGraph);
   await expect(
     page.getByLabel("Graph", { exact: true }).locator("option:checked"),
   ).toHaveText("New graph");
@@ -613,6 +915,111 @@ test("same-type card outputs become separate graph outputs", async ({
   await expect(
     page.getByRole("region", { name: "Data: summary" }),
   ).toContainText("title: Analyst");
+});
+
+test("a typed list file is checked locally, replaced safely and run with its original receipts", async ({
+  page,
+  baseURL,
+}) => {
+  const call = await agent(baseURL);
+  await call("save_data", {
+    baseRevision: 0,
+    definition: {
+      id: "import-item",
+      name: "Import item",
+      fields: [{ name: "item", kind: "text" }],
+    },
+  });
+  const type = "Item<data:import-item@1>[]";
+  const graph = "import-list";
+  await call("save_graph", {
+    baseRevision: 0,
+    definition: {
+      schemaVersion: 1,
+      id: graph,
+      name: "Check typed list",
+      inputs: { items: { type, required: true } },
+      outputs: { checked: { type, required: true } },
+      nodes: [
+        {
+          id: "copy",
+          kind: "operation",
+          title: "Forward records",
+          brief: "Preserve supplied citations",
+          operation: "function",
+          revision: 1,
+          config: {
+            inputs: [{ name: "items", type, required: true }],
+            outputs: [{ name: "checked", type }],
+            code: 'return {output:"checked",value:input.items};',
+          },
+        },
+      ],
+      edges: [
+        {
+          id: "receive",
+          from: { node: "input", port: "items" },
+          to: { node: "copy", port: "items" },
+        },
+        {
+          id: "publish",
+          from: { node: "copy", port: "checked" },
+          to: { node: "output", port: "checked" },
+        },
+      ],
+    },
+  });
+  await open(page, graph);
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  const form = page.getByRole("form", { name: "Start a run" }),
+    start = form.getByRole("button", { name: "Start run" });
+  const input = form.getByLabel("Input JSON file");
+  await expect(start).toBeDisabled();
+  const downloading = page.waitForEvent("download");
+  await form.getByRole("button", { name: "Download input template" }).click();
+  expect((await downloading).suggestedFilename()).toBe(
+    "import-list-inputs-r1.json",
+  );
+  const receipt = {
+    source: "Approved test record",
+    url: null,
+    quote: "Proof from the fictional file",
+    observedAt: "2026-09-01T00:00:00Z",
+  };
+  const row = {
+    key: "ref01",
+    value: { item: { value: "MINT", evidence: [receipt] } },
+  };
+  const upload = (payload: unknown) =>
+    input.setInputFiles({
+      name: "input.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(payload)),
+    });
+  const submitted: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.postData()?.includes(receipt.quote))
+      submitted.push(new URL(r.url()).pathname);
+  });
+  await upload({ items: [row] });
+  await expect(form.getByRole("status")).toContainText("Ready to run");
+  await expect(start).toBeEnabled();
+  for (const unsafe of [
+    { items: [row, row] },
+    { items: [row], grants: ["model.call"] },
+  ]) {
+    await upload(unsafe);
+    await expect(form.getByRole("alert")).toBeVisible();
+    await expect(start).toBeDisabled();
+  }
+  await upload({ items: [row] });
+  await expect(start).toBeEnabled();
+  expect(submitted).toEqual([]);
+  await start.click();
+  const result = page.getByRole("region", { name: "Data: checked" }).first();
+  await expect(result).toContainText("MINT");
+  await expect(result).toContainText(receipt.quote);
+  expect(submitted).toEqual(["/api/workflow"]);
 });
 
 test("an agent can return either its answer or unanswered", async ({

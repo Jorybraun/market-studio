@@ -1,16 +1,42 @@
 import { isDeepStrictEqual } from "node:util";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { Workspace } from "../../app/components/graph-studio/model";
+import { planResearch, researchBrief } from "../agents/graph-builder/research";
 import {
+  companyBrief,
+  companyInvestigation,
+  siteReview,
+} from "../agents/graph-builder/site-investigation";
+import {
+  evaluateResearch,
+  evaluateResearchCases,
+  evaluateResearchCasesInput,
+  evaluateResearchInput,
+  planResearchEval,
+  planResearchEvalInput,
+} from "./evaluate-research";
+import type { Workspace } from "../../app/components/graph-studio/model";
+import { readiness } from "../ingest/collect";
+import { plan } from "../ingest/plan";
+import { matchesVersion } from "../research/model";
+import type { FactKind } from "../research";
+import {
+  checkGraph,
   dataDefinition,
   dataType,
+  grantsOf,
   graphDefinition,
   graphLayout,
   id,
   listeners,
+  operationKey,
+  type GraphNode,
+  type GraphRef,
   type Hold,
 } from "../workflow";
+import { loadLibrary } from "../workflow/graph";
+import { requiredGrants } from "../workflow/manifest";
+import { researchModelKey } from "../workflow-operations/dependencies";
 import {
   checkSupplied,
   grantLimits,
@@ -50,6 +76,117 @@ function allowedGrants() {
   if (testData()) return Object.keys(grantLimits);
   const listed = (process.env.STUDIO_MCP_GRANTS ?? "").split(",");
   return Object.keys(grantLimits).filter((grant) => listed.includes(grant));
+}
+
+// Check only configured adapters and pins. Never invoke a tool, resolve a
+// credential, or return settings, provider responses or budget values.
+function missingFor(
+  { catalog, dependencies: deps }: Server,
+  node: GraphNode,
+  fixture: boolean,
+) {
+  if (node.kind !== "operation") return [];
+  const { operation, config } = node;
+  const step = catalog.get(operationKey(operation, node.revision));
+  if (!step?.config.safeParse(config).success) return []; // checkGraph reports it.
+  const grants = grantsOf(step, config);
+  const missing: string[] = [];
+  if (grants.includes("companies-house.read")) {
+    if (!fixture && !process.env.COMPANIES_HOUSE_KEY)
+      missing.push("Companies House credential");
+    if (
+      operation === "confirm-companies"
+        ? !deps.lookupCompany
+        : !deps.searchRegister
+    )
+      missing.push("Companies House connector");
+  }
+  if (
+    ["agent", "tool", "confirm-companies"].includes(operation) &&
+    grants.includes("source.read") &&
+    !deps.readPage
+  )
+    missing.push("page reader");
+  if (operation === "define-sources" && !fixture) {
+    for (const source of plan.shape.sources.parse(config.sources))
+      if (readiness(source)) missing.push(`${source.kind} source ${source.id}`);
+  }
+  if (operation === "collect-sources" && !deps.driveSources)
+    missing.push("source worker");
+  if (
+    !deps.ingest &&
+    [
+      "collect-sources",
+      "companies-from-sources",
+      "read-facts",
+      "verify-facts",
+    ].includes(operation)
+  )
+    missing.push("evidence store");
+  if (
+    operation === "enrich-company" &&
+    !deps.ingest &&
+    !deps.enrichmentReaders?.size
+  )
+    missing.push("evidence store or enrichment reader");
+  if (operation === "plan-sources") {
+    if (!config.agentVersion) missing.push("source planner version");
+    if (!deps.plannerModel) missing.push("source planner model");
+  }
+  if (
+    operation === "decide-company" &&
+    deps.decisionModels?.get(String(config.versionHash))?.version.agent !==
+      config.agent
+  )
+    missing.push("pinned decision model");
+  if (operation === "read-facts")
+    for (const role of ["reader", "verifier"] as const) {
+      const key = researchModelKey(String(config[role]), String(config.kind));
+      const version = deps.researchModels?.get(key)?.version;
+      if (!version || !matchesVersion(version, role, config.kind as FactKind))
+        missing.push(`pinned ${role} model`);
+    }
+  if (operation === "verify-facts" && !deps.researchModels?.size)
+    missing.push("research models");
+  // Agent's own unready check is already part of checkGraph.
+  return missing;
+}
+
+async function preflight(server: Server, ref: GraphRef) {
+  const { storage, catalog } = server;
+  const root = await storage.graph(ref);
+  if (!root) throw Error("Unknown graph or revision");
+  const library = [
+    { definition: root, revision: ref.revision },
+    ...(await loadLibrary(root, (child) => storage.graph(child))),
+  ];
+  const fixture = testData();
+  const required = requiredGrants(library, catalog);
+  const allowed = allowedGrants();
+  const checks = library.map(({ definition, revision }) => ({
+    graph: definition.id,
+    revision,
+    issues: checkGraph(definition, library, catalog).map((issue) =>
+      issue.replace(
+        /^(Node "[^"]+": )the model .+ is not connected$/s,
+        "$1agent model is not connected",
+      ),
+    ),
+    missingDependencies: definition.nodes.flatMap((node) =>
+      missingFor(server, node, fixture).map((missing) => ({
+        node: node.id,
+        missing,
+      })),
+    ),
+  }));
+  return {
+    mode: fixture ? "fixture" : "live",
+    verification: "configuration only",
+    requiredGrants: required,
+    allowedGrants: allowed,
+    missingGrants: required.filter((grant) => !allowed.includes(grant)),
+    checks,
+  };
 }
 
 export function createMcpServer(server: Server, signal: AbortSignal) {
@@ -119,12 +256,15 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
   mcp.registerTool(
     "get_operation",
     {
-      description: "Read one step's settings, default ports and permissions.",
-      inputSchema: { operation: id },
+      description:
+        "Read one step's settings, default ports and permissions. Request its pinned revision. Omission keeps revision 1.",
+      inputSchema: { operation: id, revision: z.int().positive().default(1) },
       annotations: reads,
     },
-    async ({ operation }) => {
-      const entry = (await open()).catalog.find((c) => c.id === operation);
+    async ({ operation, revision }) => {
+      const entry = (await open()).catalog.find(
+        (c) => c.id === operation && c.revision === revision,
+      );
       if (!entry) throw Error("Unknown operation: " + operation);
       const { ports } = server.catalog.get(`${entry.id}@${entry.revision}`)!;
       return text({ ...entry, ports: ports(entry.defaultConfig) });
@@ -180,6 +320,112 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
     },
   );
   mcp.registerTool(
+    "plan_research",
+    {
+      description:
+        "Turn a GB market and a falsifiable question into four editable graphs in save order. Includes counterevidence, limits and evaluation guidance. No saves, grants or provider calls.",
+      inputSchema: researchBrief,
+      annotations: reads,
+    },
+    async (brief) =>
+      text(
+        planResearch(
+          brief,
+          server.catalog,
+          (await storage.graphs()).map((g) => g.graph),
+        ),
+      ),
+  );
+  mcp.registerTool(
+    "plan_company_research",
+    {
+      description:
+        "Draft a company investigation across one to eight site, team or workflow questions. Each branch gets its own page-reading agent with exact URL limits, scope gate and pinned independent review. No reads, saves or grants.",
+      inputSchema: companyBrief,
+      annotations: reads,
+    },
+    async (args) => {
+      const review = await storage.graph(siteReview);
+      if (!review)
+        throw Error(
+          "Install the reviewed tam-investigate revision 2 and its data types first.",
+        );
+      if ((await storage.graphs()).some((g) => g.graph === args.graph))
+        throw Error("Use a new graph ID.");
+      const definition = companyInvestigation(args, review);
+      const library = [{ definition: review, revision: siteReview.revision }];
+      const issues = checkGraph(definition, library, server.catalog);
+      if (issues.length) throw Error(issues.join("\n"));
+      return text({
+        definition,
+        review: siteReview,
+        limits: {
+          questions: args.investigations.length,
+          scoutCentsPerQuestion: 10,
+        },
+        next: "Inspect the exact URLs and the pinned review graph before saving. Preflight and check the total run budget. A matched observation still needs human review.",
+      });
+    },
+  );
+  mcp.registerTool(
+    "plan_research_eval",
+    {
+      description:
+        "Prepare unlabelled verifier review cards from original reader inputs and stored evidence in a completed research run. Omits model answers and reviewer notes. Does not create gold labels, score or promote agents.",
+      inputSchema: planResearchEvalInput,
+      annotations: reads,
+    },
+    async (args) => {
+      const run = await storage.run(args.run);
+      if (!run) throw Error("Unknown research run");
+      return text(
+        await planResearchEval(
+          run,
+          await storage.holds(run.id),
+          await storage.outcomes(run.id),
+          server.dependencies.ingest,
+          args,
+        ),
+      );
+    },
+  );
+  mcp.registerTool(
+    "evaluate_research_cases",
+    {
+      description:
+        "Check one independent human label per original review card. Use the exact run, kind, limit and worksheetId from plan_research_eval. Returns disagreements, abstentions and missing checks separately. No new model calls or promotions.",
+      inputSchema: evaluateResearchCasesInput,
+      annotations: reads,
+    },
+    async (args) => {
+      const run = await storage.run(args.run);
+      if (!run) throw Error("Unknown research run");
+      return text(
+        await evaluateResearchCases(
+          run,
+          await storage.holds(run.id),
+          await storage.outcomes(run.id),
+          server.dependencies.ingest,
+          args,
+        ),
+      );
+    },
+  );
+  mcp.registerTool(
+    "evaluate_research",
+    {
+      description:
+        "Compare recorded claim verdicts in one completed, reviewed packet to human labels by GB account ID. Returns coverage, disagreements and precision and recall. Does not predict business outcomes.",
+      inputSchema: evaluateResearchInput,
+      annotations: reads,
+    },
+    async (args) => {
+      const run = await storage.run(args.run);
+      if (!run) throw Error("Unknown research run");
+      return text(evaluateResearch(run, await storage.holds(run.id), args));
+    },
+  );
+  mcp.registerTool(
     "check_graph",
     {
       description: "Check a graph without saving it. Returns ports and issues.",
@@ -206,6 +452,16 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
       if (issues.length) throw Error(issues.join("\n"));
       return text(await server.workflow.save(definition, baseRevision, layout));
     },
+  );
+  mcp.registerTool(
+    "preflight_graph",
+    {
+      description:
+        "Check a saved revision and its pinned graphs for issues, missing MCP grants and missing connections. Reads configuration only. Never starts a run or tests providers.",
+      inputSchema: { graph: id, revision: z.int().positive() },
+      annotations: reads,
+    },
+    async (ref) => text(await preflight(server, ref)),
   );
   mcp.registerTool(
     "start_run",

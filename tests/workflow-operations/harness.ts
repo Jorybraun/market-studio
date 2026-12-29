@@ -49,12 +49,13 @@ export function harness(catalog: OperationCatalog) {
     inputs: Record<string, Json> = {},
     config: Record<string, unknown> = {},
     options: {
+      revision?: number;
       decision?: { choice: string; note: string };
       node?: string;
       signal?: AbortSignal;
     } = {},
   ) {
-    const operation = catalog.get(operationKey(id, 1))!;
+    const operation = catalog.get(operationKey(id, options.revision ?? 1))!;
     const signal = options.signal ?? new AbortController().signal;
     return operation.run(
       context([options.node ?? id], operation.grants, signal),

@@ -12,6 +12,7 @@ import { AddStep, type Container } from "./AddStep";
 import { errorText, send } from "./client";
 import { Config } from "./Config";
 import { EveBar } from "./EveBar";
+import type { BriefFields } from "./ResearchBrief";
 import { GraphCanvas, Status, type Flow, type Selection } from "./GraphCanvas";
 import {
   changes,
@@ -87,8 +88,41 @@ export function GraphStudio() {
 
   const load = useCallback(async () => {
     try {
-      setWorkspace(await send<Workspace>({ op: "open" }));
+      const initial = await send<Workspace>({ op: "open" });
+      const requested = new URL(location.href).searchParams.get("run");
       setNotice(null);
+      if (requested !== null) {
+        // An older run may be outside the most recent twenty. A link is
+        // only a lookup in this workspace, never an instruction to start.
+        let linked = initial.runs.find((r) => r.id === requested);
+        if (!linked && /^run-[\da-f-]{36}$/.test(requested)) {
+          try {
+            linked = await send<RunSnapshot>({
+              op: "snapshot",
+              run: requested,
+            });
+            initial.runs = [linked, ...initial.runs].sort(
+              (a, b) => a.number - b.number,
+            );
+          } catch {
+            // Leave the workspace usable even if the saved run has expired.
+          }
+        }
+        if (
+          linked &&
+          initial.revisions[graphKey(linked.graph, linked.revision)]
+        ) {
+          setRoot(linked.graph);
+          setRunId(linked.id);
+          setViewing(true);
+          setTab("trace");
+        } else {
+          setNotice({
+            text: "This run is unavailable in the current workspace.",
+          });
+        }
+      }
+      setWorkspace(initial);
     } catch (error) {
       fail(error);
     }
@@ -98,6 +132,16 @@ export function GraphStudio() {
   }, [load]);
 
   const run = workspace?.runs.find((r) => r.id === runId);
+  const opened = workspace !== null;
+  const linkedRun = viewing ? run?.id : undefined;
+  useEffect(() => {
+    if (!opened) return;
+    const url = new URL(location.href);
+    if (linkedRun) url.searchParams.set("run", linkedRun);
+    else url.searchParams.delete("run");
+    if (url.href !== location.href)
+      history.replaceState(history.state, "", url);
+  }, [opened, linkedRun]);
   const live = !!run && !terminal(run);
   useEffect(() => {
     if (!live || !runId) return;
@@ -272,6 +316,21 @@ export function GraphStudio() {
   }, [viewing, run, scope]);
 
   const previewing = proposal?.graph === scope?.graph ? proposal : null;
+  useEffect(() => {
+    if (!previewing) return;
+    let frame = 0;
+    const refit = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        void flow.current?.fitView({ padding: 0.12, maxZoom: 1 });
+      });
+    };
+    window.addEventListener("resize", refit);
+    return () => {
+      window.removeEventListener("resize", refit);
+      cancelAnimationFrame(frame);
+    };
+  }, [previewing]);
   const preview = useMemo(() => {
     if (!previewing || !scope) return null;
     const { changes: list } = previewing.proposal;
@@ -633,12 +692,13 @@ export function GraphStudio() {
     edit({ ...definition, edges: [...definition.edges, made.edge] });
   };
 
-  const ask = async (goal: string) => {
+  const ask = async (goal: string, research?: BriefFields) => {
     setReply("");
     try {
       const next = await send<Proposal>({
         op: "propose",
         goal,
+        ...(research && { research }),
         definition,
         layout,
         ...(selected?.type === "node" ? { selected: selected.id } : {}),
@@ -660,8 +720,15 @@ export function GraphStudio() {
     try {
       for (const d of proposal.proposal.data)
         if (!(await saveData(d, 0))) return;
-      for (const g of proposal.proposal.subgraphs)
+      for (const g of proposal.proposal.subgraphs) {
+        // A later save might have failed on the previous attempt.
+        const created = workspace.graphs.find(
+          (item) => item.definition.id === g.id,
+        );
+        if (created?.revision === 1 && digest(created.definition) === digest(g))
+          continue;
         await store({ definition: g, layout: place(g, {}) });
+      }
       commit({
         definition: proposal.preview,
         layout: place(proposal.preview, layout),
@@ -704,6 +771,18 @@ export function GraphStudio() {
   };
 
   const runs = workspace.runs.filter((r) => r.graph === root);
+  const mode =
+    viewing && run
+      ? (run.dataMode ?? "unknown")
+      : workspace.testData
+        ? "test"
+        : "live";
+  const empty =
+    graph === root &&
+    !definition.nodes.length &&
+    !definition.edges.length &&
+    !Object.keys(definition.inputs).length &&
+    !Object.keys(definition.outputs).length;
   const node = selected?.type === "node" ? selected.id : undefined;
   const heading = node
     ? (definition.nodes.find((n) => n.id === node)?.title ??
@@ -738,7 +817,11 @@ export function GraphStudio() {
                 ? `Layout only: ${change.moved} moved`
                 : `Saved r${saved.revision}`}
         </span>
-        {workspace.testData && <span className="gs-state">Test data</span>}
+        {mode !== "live" && (
+          <span className="gs-state">
+            {mode === "test" ? "Test data" : "Data mode unknown"}
+          </span>
+        )}
         <span className="push" />
         {viewing ? (
           <button onClick={leaveRun}>Back to editing</button>
@@ -812,7 +895,7 @@ export function GraphStudio() {
         )}
       </header>
       <div className="gs-work">
-        <div className="gs-canvas">
+        <div className="gs-canvas" data-preview={!!previewing}>
           <GraphCanvas
             key={[
               viewing ? run?.id : "edit",
@@ -944,6 +1027,9 @@ export function GraphStudio() {
           )}
           {!viewing && (
             <EveBar
+              key={"eve-" + graph}
+              empty={empty}
+              testData={workspace.testData}
               proposal={previewing}
               reply={reply}
               disabled={locked}
@@ -980,7 +1066,7 @@ export function GraphStudio() {
             />
           )}
         </div>
-        {drawer && (
+        {drawer && !previewing && (
           <aside className="gs-drawer" aria-label="Step details">
             <div className="gs-line gs-heading">
               <h2>{heading}</h2>
@@ -1013,7 +1099,15 @@ export function GraphStudio() {
                 definition={definition}
                 context={workspace}
                 selected={selected}
-                issues={viewing ? [] : found}
+                issues={
+                  viewing
+                    ? []
+                    : empty
+                      ? found.filter(
+                          (i) => i.message !== "Graph: add at least one node",
+                        )
+                      : found
+                }
                 locked={
                   viewing
                     ? "This is the version the run used."

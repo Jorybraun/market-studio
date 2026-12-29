@@ -48,6 +48,53 @@ const companies = [
   },
 ];
 
+// The second site in each market contradicts the reader's first impression.
+// A third company has only a register row. No production provider uses these.
+const operations = [
+  {
+    name: "Drift Ice Cream",
+    number: "00000011",
+    industry: "10520",
+    region: "Leeds",
+    text: "We copy amended orders by hand for the packing team.",
+  },
+  {
+    name: "Glacier Kitchen",
+    number: "00000012",
+    industry: "10520",
+    region: "York",
+    text: "We automatically sync revised orders for the packing team.",
+  },
+  {
+    name: "Summit Scoops",
+    number: "00000013",
+    industry: "10520",
+    region: "York",
+    text: null,
+  },
+  {
+    name: "Oakline Heating",
+    number: "00000021",
+    industry: "43220",
+    region: "Leeds",
+    text: "We copy paper job sheets by hand for the billing team.",
+  },
+  {
+    name: "Nightjar Systems",
+    number: "00000022",
+    industry: "80200",
+    region: "York",
+    text: "We automatically sync signed jobs for the billing team.",
+  },
+  {
+    name: "Vale Service",
+    number: "00000023",
+    industry: "43220",
+    region: "York",
+    text: null,
+  },
+];
+
 const whole = (text: string) => ({
   excerpt: text,
   locator: { start: 0, end: Array.from(text).length },
@@ -56,13 +103,41 @@ const whole = (text: string) => ({
 function researchModel(
   role: "reader" | "verifier",
   answer: (text: string) => object,
+  kind: "service_offering" | "workflow_step" = "service_offering",
 ): ResearchModel {
   return {
-    version: agentVersion(role, role + "-model", "service_offering"),
+    version: agentVersion(role, role + "-model", kind),
     complete: async ({ input }) =>
       JSON.stringify(answer(JSON.parse(input).document.text)),
   };
 }
+
+const fixturePages = operations.flatMap((c) => {
+  if (!c.text) return [];
+  const process = c.industry === "10520" ? "Order amendments" : "Job sheets";
+  return [
+    {
+      url: "https://company-" + c.number + ".example/",
+      text: [c.name, process, c.text].join("\n"),
+    },
+  ];
+});
+// These pages are available only by URL, outside the discovery fixtures.
+fixturePages.push(
+  {
+    url: "https://linen.example/dispatch",
+    text: "Willow Linen\nLinen dispatch\nThe dispatch team scans each clean linen cage at the depot.\nDispatch team",
+  },
+  {
+    url: "https://linen.example/returns",
+    text: "Willow Linen\nReturned stock\nThe returns desk reconciles missing cages before billing.\nReturns desk",
+  },
+);
+
+const hasTextField = (
+  output: { fields: { name: string; kind: string }[] },
+  name: string,
+) => output?.fields.some((f) => f.kind === "text" && f.name === name);
 
 // Searches when it may, then quotes the first line of each document it has.
 const testAgent: AgentModel = {
@@ -76,16 +151,38 @@ const testAgent: AgentModel = {
   },
   worstCost: () => 0,
   complete: async ({ input }) => {
-    const { inputs, history, outputs, tools } = JSON.parse(input);
+    const { inputs, history, outputs, tools, allowedPages } = JSON.parse(input);
     const given = [
       ...Object.values(inputs),
       ...history,
     ] as Partial<Documents>[];
     const documents = given.flatMap((item) => item.documents ?? []);
     const [output] = outputs;
+    const processFields = ["company", "process", "clue"].every((name) =>
+      hasTextField(output, name),
+    );
     const answer = () => {
       const records = documents.map(({ text, ...source }) => {
         const quote = text.split("\n")[0];
+        if (
+          fixturePages.some((p) => p.url === source.url && p.text === text) &&
+          processFields
+        ) {
+          const [company, process, clue, team] = text.split("\n");
+          const cite = (quote: string) => ({
+            value: quote,
+            evidence: [{ ...source, quote }],
+          });
+          return {
+            key: source.url,
+            value: {
+              company: cite(company),
+              process: cite(process),
+              clue: cite(clue),
+              ...(team && hasTextField(output, "team") && { team: cite(team) }),
+            },
+          };
+        }
         return {
           key: source.url ?? quote,
           value: Object.fromEntries(
@@ -105,6 +202,26 @@ const testAgent: AgentModel = {
         value: output.list ? records : records[0].value,
       };
     };
+    if (
+      processFields &&
+      allowedPages &&
+      tools.some((t: { name: string }) => t.name === "read-page")
+    ) {
+      const tried = new Set(
+        history.map((entry: Partial<Documents>) => entry.request?.url),
+      );
+      const url = allowedPages.find((page: string) => !tried.has(page));
+      const next = documents.length
+        ? answer()
+        : url
+          ? { action: "tool", tool: "read-page", args: { url } }
+          : { action: "unanswered", reason: "No allowed page could be read" };
+      return {
+        text: JSON.stringify(next),
+        costMicros: 0,
+        receipt: "test-data",
+      };
+    }
     const search = "search-companies-house";
     const next =
       !history.length && tools.some((t: { name: string }) => t.name === search)
@@ -113,6 +230,59 @@ const testAgent: AgentModel = {
           ? answer()
           : { action: "unanswered", reason: "No documents to quote" };
     return { text: JSON.stringify(next), costMicros: 0, receipt: "test-data" };
+  },
+};
+
+// A distinct offline fixture for checking a proposal against the original
+// page. Only literal, site-matched quotes are supported in this simulation.
+const testVerifier: AgentModel = {
+  version: { ...testAgent.version, model: researchModelRefs.verifier },
+  worstCost: () => 0,
+  complete: async ({ input }) => {
+    const { inputs, outputs } = JSON.parse(input);
+    const page = inputs.documents?.documents?.[0] as
+      | Documents["documents"][number]
+      | undefined;
+    const proposal = inputs.proposal;
+    const names = ["company", "process", "clue"];
+    if (page?.text.split("\n")[3] && hasTextField(outputs[0], "team"))
+      names.push("team");
+    const valid =
+      page &&
+      inputs.documents.documents.length === 1 &&
+      fixturePages.some((p) => p.url === page.url && p.text === page.text) &&
+      inputs.target?.page?.value === page.url &&
+      proposal?.company?.value === inputs.target?.company?.value &&
+      names.every((name, index) => {
+        const field = proposal?.[name];
+        const citation = field?.evidence?.[0];
+        return (
+          field?.value === page.text.split("\n")[index] &&
+          field?.evidence?.length === 1 &&
+          citation?.quote === field.value &&
+          citation?.source === page.source &&
+          citation.url === page.url &&
+          citation.observedAt === page.observedAt
+        );
+      });
+    const result = valid
+      ? {
+          action: "answer",
+          output: outputs[0].name,
+          value: Object.fromEntries(
+            names.map((name) => [name, proposal[name]]),
+          ),
+        }
+      : {
+          action: "unanswered",
+          reason:
+            "The fixture page does not support this company and proposal.",
+        };
+    return {
+      text: JSON.stringify(result),
+      costMicros: 0,
+      receipt: "test-verifier",
+    };
   },
 };
 
@@ -140,7 +310,7 @@ export function testDependencies(
   return {
     ingest,
     searchRegister: async (market, sic, start, size) => {
-      const found = companies.filter(
+      const found = [...companies, ...operations].filter(
         (c) =>
           c.industry === sic &&
           (!market.region ||
@@ -164,11 +334,25 @@ export function testDependencies(
       };
     },
     driveSources: async (run) => {
+      const queries = ingest
+        .version(ingest.run(run).version)
+        .sources.flatMap((s) => (s.kind === "search" ? s.queries : []))
+        .join(" ");
+      const pilot = operations.filter((c) =>
+        c.industry === "10520"
+          ? /ice cream/i.test(queries)
+          : // Both the generated pilot and the original HVAC graph use
+            // these companies, even when the search omits “field service”.
+            /\b(?:field services?|hvac maintenance|maintenance service contractor)\b/i.test(
+              queries,
+            ),
+      );
+      const pages = pilot.length ? pilot : companies;
       for (const { source } of store.many<{ source: string }>(
         "select source from ingest_sources where run=?",
         run,
       ))
-        for (const [position, c] of companies.entries())
+        for (const [position, c] of pages.entries())
           if (c.text)
             ingest.document(run, source, {
               kind: "page",
@@ -203,10 +387,76 @@ export function testDependencies(
     },
     // The search above already returns every fictional company.
     lookupCompany: async () => null,
-    readPage: async () => {
+    readPage: async (url) => {
+      const page = fixturePages.find((p) => p.url === url);
+      if (page) return { ...page };
       throw Error("No other test pages");
     },
     researchModels: new Map([
+      [
+        researchModelKey(researchModelRefs.reader, "workflow_step"),
+        researchModel(
+          "reader",
+          (text) => {
+            if (!operations.some((c) => c.text === text))
+              return {
+                state: "not_observed",
+                applicability: "applicable",
+                value: null,
+                eventTime: null,
+                passage: null,
+              };
+            return {
+              state: "observed",
+              applicability: "applicable",
+              polarity: "affirmed",
+              eventTime: null,
+              value: {
+                kind: "workflow_step",
+                actor: "We",
+                input: null,
+                action: text.includes("packing")
+                  ? "copy amended orders by hand"
+                  : "copy paper job sheets by hand",
+                tool: null,
+                output: null,
+                mode: "manual",
+              },
+              passage: whole(text),
+            };
+          },
+          "workflow_step",
+        ),
+      ],
+      [
+        researchModelKey(researchModelRefs.verifier, "workflow_step"),
+        researchModel(
+          "verifier",
+          (text) =>
+            text.includes("automatically")
+              ? {
+                  verdict: "contradicted",
+                  reason: "conflicting_value",
+                  passage: whole(text),
+                  probabilities: {
+                    supported: 0.05,
+                    contradicted: 0.9,
+                    unknown: 0.05,
+                  },
+                }
+              : {
+                  verdict: "supported",
+                  reason: "entailed",
+                  passage: whole(text),
+                  probabilities: {
+                    supported: 0.9,
+                    contradicted: 0.05,
+                    unknown: 0.05,
+                  },
+                },
+          "workflow_step",
+        ),
+      ],
       [
         researchModelKey(researchModelRefs.reader, "service_offering"),
         researchModel("reader", (text) => {
@@ -236,7 +486,10 @@ export function testDependencies(
         })),
       ],
     ]),
-    agentModels: new Map([[testAgent.version.model, testAgent]]),
+    agentModels: new Map([
+      [testAgent.version.model, testAgent],
+      [testVerifier.version.model, testVerifier],
+    ]),
     // Stands in for Jev. It takes the first route when a verified fact mentions
     // acquisitions and the second when a fact says something else.
     decisionModels: new Map([

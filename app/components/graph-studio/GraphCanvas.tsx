@@ -3,6 +3,7 @@ import {
   Background,
   Controls,
   Handle,
+  Panel,
   Position,
   ReactFlow,
   type Connection,
@@ -19,7 +20,8 @@ import {
   Sigma,
   Workflow,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
+import { stepLayout } from "./step-layout";
 import type {
   GraphDefinition,
   GraphEdge,
@@ -51,6 +53,7 @@ type CardData = {
   mark?: Mark;
   open?: () => void;
   boundary: boolean;
+  overview?: boolean;
 };
 type Card = Node<CardData, "card">;
 
@@ -86,6 +89,39 @@ export function Status({ value }: { value: NodeStatus }) {
 function CardView({ data, selected }: NodeProps<Card>) {
   const Icon = icons[data.icon];
   const { inputs, outputs } = data.ports;
+  if (data.overview)
+    return (
+      <article
+        className="gs-step"
+        data-icon={data.icon}
+        data-status={data.status}
+        aria-label={data.title}
+      >
+        <Handle type="target" position={Position.Top} id="top" />
+        <Handle type="source" position={Position.Bottom} id="bottom" />
+        <Handle type="source" position={Position.Right} id="fromSide" />
+        <Handle type="target" position={Position.Right} id="toSide" />
+        <span>
+          <Icon size={19} />
+        </span>
+        <div>
+          <small>
+            {data.kind}
+            {data.status && <> · {statusLabel[data.status]}</>}
+          </small>
+          <h3>{data.title}</h3>
+        </div>
+        {data.open && (
+          <button
+            aria-label={"Open " + data.title}
+            className="gs-icon gs-quiet nodrag"
+            onClick={data.open}
+          >
+            <ArrowRight size={16} />
+          </button>
+        )}
+      </article>
+    );
   return (
     <article
       className="gs-card"
@@ -220,6 +256,12 @@ const ends = (c: Connection | Edge) => ({
   to: { node: c.target, port: c.targetHandle ?? "" },
 });
 
+const compact = () => window.matchMedia("(max-width: 820px)").matches;
+const subscribe = (update: () => void) => {
+  const q = window.matchMedia("(max-width: 820px)");
+  q.addEventListener("change", update);
+  return () => q.removeEventListener("change", update);
+};
 export function GraphCanvas(props: Props) {
   const { definition, layout, context, events, marks, selected, locked } =
     props;
@@ -228,6 +270,20 @@ export function GraphCanvas(props: Props) {
     Record<string, { width: number; height: number }>
   >({});
   const [dragging, setDragging] = useState(false);
+  const phone = useSyncExternalStore(subscribe, compact, () => false);
+  const [wiring, setWiring] = useState(false);
+  const steps = useMemo(
+    () =>
+      locked &&
+      !marks.removed.size &&
+      (marks.nodes.size === definition.nodes.length ||
+        definition.nodes.some(
+          (n) => n.kind === "operation" && n.operation === "measure-signal",
+        ))
+        ? stepLayout(definition)
+        : undefined,
+    [locked, marks, definition],
+  );
 
   const taken = useMemo(() => {
     const found = new Set<string>();
@@ -332,14 +388,60 @@ export function GraphCanvas(props: Props) {
     [context.ports, definition, locked, marks, selected, taken],
   );
 
+  const overview = steps && !wiring;
+  const shown = overview
+    ? nodes.flatMap((n) => {
+        const level = steps.positions.get(n.id);
+        if (!level) return [];
+        const narrow = !!level.column;
+        return [
+          {
+            ...n,
+            measured: undefined,
+            style: { width: phone ? (narrow ? 162 : 244) : 340 },
+            position: {
+              x:
+                level.column * (phone ? 174 : 370) -
+                (phone && !narrow ? 122 : phone ? 81 : 170),
+              y: level.row * (phone ? 53 : 106),
+            },
+            data: { ...n.data, overview: true },
+          },
+        ];
+      })
+    : nodes;
+  const paths: Edge[] = overview
+    ? [...steps.links].flatMap(([target, parents]) =>
+        [...parents].map((source) => {
+          const side =
+            steps.positions.get(target)!.row >
+            steps.positions.get(source)!.row + 1;
+          return {
+            id: source + "-" + target,
+            source,
+            target,
+            type: "smoothstep",
+            sourceHandle: side ? "fromSide" : "bottom",
+            targetHandle: side ? "toSide" : "top",
+            className: "gs-step-path",
+            selectable: false,
+            deletable: false,
+          };
+        }),
+      )
+    : edges;
   return (
     <ReactFlow<Card, Edge>
-      nodes={nodes}
-      edges={edges}
+      key={overview ? (phone ? "small" : "steps") : "ports"}
+      nodes={shown}
+      edges={paths}
       nodeTypes={nodeTypes}
       onInit={props.onReady}
       fitView
-      fitViewOptions={{ padding: 0.12, maxZoom: 1 }}
+      fitViewOptions={{
+        padding: overview ? (phone ? 0.08 : 0.15) : 0.12,
+        maxZoom: 1,
+      }}
       minZoom={0.25}
       maxZoom={1.6}
       panOnScroll
@@ -353,7 +455,7 @@ export function GraphCanvas(props: Props) {
         const moves: GraphLayout = {};
         let done = false;
         for (const c of list) {
-          if (c.type === "dimensions" && c.dimensions)
+          if (!overview && c.type === "dimensions" && c.dimensions)
             sizes[c.id] = c.dimensions;
           if (c.type === "position") {
             if (c.position)
@@ -400,6 +502,16 @@ export function GraphCanvas(props: Props) {
       }}
     >
       <Background gap={19} size={1.2} color="var(--dot)" />
+      {steps && (
+        <Panel
+          position={events ? "bottom-left" : "top-left"}
+          className="gs-diagram-switch"
+        >
+          <button onClick={() => setWiring(!wiring)}>
+            {wiring ? "Show steps" : "Show connections"}
+          </button>
+        </Panel>
+      )}
       <Controls showInteractive={false} position="top-right" />
     </ReactFlow>
   );

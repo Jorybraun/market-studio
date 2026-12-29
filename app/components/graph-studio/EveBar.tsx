@@ -2,6 +2,12 @@
 import { ArrowUp } from "lucide-react";
 import { useState } from "react";
 import type { Proposal } from "./model";
+import {
+  ResearchBrief,
+  exampleBrief,
+  sampleQuestions,
+  type BriefFields,
+} from "./ResearchBrief";
 
 function describe({ proposal, preview }: Proposal) {
   const nodes = proposal.changes.flatMap((c) =>
@@ -32,6 +38,8 @@ export function EveBar({
   proposal,
   reply,
   disabled,
+  empty,
+  testData,
   about,
   ask,
   apply,
@@ -41,33 +49,84 @@ export function EveBar({
   reply: string;
   disabled: boolean;
   about?: string;
-  ask: (goal: string) => Promise<void>;
+  empty: boolean;
+  testData: boolean;
+  ask: (goal: string, brief?: BriefFields) => Promise<void>;
   apply: () => Promise<void>;
   dismiss: () => void;
 }) {
   const [goal, setGoal] = useState("");
   const [busy, setBusy] = useState(false);
+  const [planning, setPlanning] = useState(false);
   return (
-    <section className="gs-eve" aria-label="Eve">
+    <section
+      className="gs-eve"
+      aria-label="Eve"
+      data-stage={proposal ? "review" : empty && !planning ? "start" : "edit"}
+    >
+      {empty && planning && (
+        <section hidden={!!proposal}>
+          <ResearchBrief
+            goal={goal}
+            fixture={testData}
+            busy={busy}
+            close={() => setPlanning(false)}
+            submit={async (question, brief) => {
+              setBusy(true);
+              try {
+                await ask(question, brief);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
+          {reply && <p role="alert">{reply}</p>}
+        </section>
+      )}
       {proposal ? (
-        <div>
-          <strong>{proposal.proposal.summary}</strong>
-          <ul>
-            {[...describe(proposal), ...proposal.proposal.assumptions].map(
-              (x) => (
-                <li key={x}>{x}</li>
-              ),
+        <div className="gs-proposal">
+          <div
+            className="gs-proposal-body"
+            tabIndex={0}
+            role="region"
+            aria-label="Proposed changes"
+          >
+            <small>Eve · Preview</small>
+            <h2>{proposal.proposal.summary}</h2>
+            <details
+              className="gs-changes"
+              open={!proposal.proposal.subgraphs.length}
+            >
+              <summary>Graph changes</summary>
+              <ul>
+                {describe(proposal).map((x, i) => (
+                  <li key={i}>{x}</li>
+                ))}
+              </ul>
+            </details>
+            {proposal.proposal.assumptions.length > 0 && (
+              <>
+                <h3>Assumptions and limits</h3>
+                <ul>
+                  {proposal.proposal.assumptions.map((x, i) => (
+                    <li key={i}>{x}</li>
+                  ))}
+                </ul>
+              </>
             )}
-          </ul>
-          <div className="gs-line">
+          </div>
+          <div className="gs-line gs-proposal-actions">
             <button
               className="primary"
               disabled={busy}
               onClick={async () => {
                 setBusy(true);
-                await apply();
-                setBusy(false);
-                setGoal("");
+                try {
+                  await apply();
+                  setGoal("");
+                } finally {
+                  setBusy(false);
+                }
               }}
             >
               Apply
@@ -77,8 +136,9 @@ export function EveBar({
             </button>
           </div>
         </div>
-      ) : (
+      ) : empty && planning ? null : (
         <>
+          {empty && <h2>What should Eve build?</h2>}
           {reply && <p role="status">{reply}</p>}
           {busy ? (
             <p role="status">Eve is working…</p>
@@ -90,22 +150,49 @@ export function EveBar({
               e.preventDefault();
               if (goal.trim().length < 3) return;
               setBusy(true);
-              await ask(goal);
-              setBusy(false);
+              try {
+                await ask(goal, empty ? exampleBrief(goal) : undefined);
+              } finally {
+                setBusy(false);
+              }
             }}
           >
-            <span>Eve</span>
-            <input
-              aria-label="Ask Eve to change this graph"
-              placeholder={
-                about
-                  ? "Say what this step should do"
-                  : "Describe a market plan or a change"
-              }
-              value={goal}
-              maxLength={500}
-              onChange={(e) => setGoal(e.target.value)}
-            />
+            {empty ? (
+              <textarea
+                rows={2}
+                aria-label="Ask Eve to change this graph"
+                placeholder="Which companies should I find, and what should I check?"
+                value={goal}
+                maxLength={500}
+                onChange={(e) => setGoal(e.target.value)}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "Enter" &&
+                    !e.shiftKey &&
+                    !e.nativeEvent.isComposing
+                  ) {
+                    e.preventDefault();
+                    if (!busy && !disabled)
+                      e.currentTarget.form?.requestSubmit();
+                  }
+                }}
+              />
+            ) : (
+              <>
+                <span>Eve</span>
+                <input
+                  aria-label="Ask Eve to change this graph"
+                  placeholder={
+                    about
+                      ? "Say what this step should do"
+                      : "Describe a market plan or a change"
+                  }
+                  value={goal}
+                  maxLength={500}
+                  onChange={(e) => setGoal(e.target.value)}
+                />
+              </>
+            )}
             <button
               className="gs-icon"
               aria-label="Ask Eve"
@@ -114,6 +201,38 @@ export function EveBar({
               <ArrowUp size={14} />
             </button>
           </form>
+          {empty && (
+            <section className="gs-starters" aria-label="Research examples">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setGoal(sampleQuestions.food)}
+              >
+                Ice cream orders
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setGoal(sampleQuestions.service)}
+              >
+                Field service billing
+              </button>
+              <button
+                className="gs-quiet"
+                type="button"
+                disabled={busy || disabled}
+                onClick={() => setPlanning(true)}
+              >
+                Search criteria
+              </button>
+            </section>
+          )}
+          {empty && testData && (
+            <p>
+              Test data · Choose an example or set criteria. Live models are
+              off.
+            </p>
+          )}
         </>
       )}
     </section>

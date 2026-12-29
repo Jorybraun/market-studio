@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { buildGraph } from "./agents/graph-builder";
+import { researchProposal } from "./agents/graph-builder/research";
 import {
   baseType,
   checkGraph,
@@ -20,10 +21,12 @@ import {
   portTypes,
 } from "./workflow-operations";
 import { testData, workflowServer } from "./workflow-server";
+import { verifiedCompanyOutputs } from "./workflow/company-review";
 import {
   digest,
   graphKey,
   nodeKey,
+  runDataMode,
   type Checked,
   type Command,
   type Issue,
@@ -105,8 +108,15 @@ async function snapshot(
     seen.set(key, attempt);
     return { ...hold, attempt };
   });
+  const incomplete =
+    run.status === "complete" && run.outputs?.incomplete
+      ? portTypes.cohort.safeParse(run.outputs.incomplete).data
+      : undefined;
+  const outcomes = await storage.outcomes(run.id);
+  const verified = await verifiedCompanyOutputs(storage, run, outcomes);
   return {
     id: run.id,
+    dataMode: runDataMode(run.manifest?.dependencies?.data),
     number,
     graph: run.graph,
     revision: run.revision,
@@ -114,10 +124,47 @@ async function snapshot(
     grants: run.grants.map((g) => g.id),
     state: run.status === "queued" ? "running" : run.status,
     trace: await storage.trace(run.id),
+    ...(incomplete &&
+      !incomplete.members.length && {
+        incomplete: {
+          excluded: incomplete.excluded.map(
+            ({ accountId, name, rule, reason }) => ({
+              accountId,
+              name,
+              rule,
+              reason,
+            }),
+          ),
+          held: incomplete.held.map(({ accountId, name, reason }) => ({
+            accountId,
+            name,
+            reason,
+          })),
+          coverage: incomplete.coverage,
+        },
+      }),
+    ...(run.status === "complete" && {
+      observations: Object.entries(run.outputs ?? {}).flatMap(([key, value]) =>
+        value &&
+        typeof value === "object" &&
+        !Array.isArray(value) &&
+        "outcome" in value &&
+        "scopeQuestion" in value &&
+        isRecords(value)
+          ? [{ key, value, verified: verified.has(key) }]
+          : [],
+      ),
+      reviewedPackets: holds.flatMap(({ kind, decision, payload }) =>
+        kind === "wait" &&
+        decision &&
+        ["approved", "needsResearch", "rejected"].includes(decision.choice) &&
+        portTypes.packet.safeParse(payload).success
+          ? [{ choice: decision.choice, payload }]
+          : [],
+      ),
+    }),
     // Only a person's own data. Built-in values have their own views.
-    data: (await storage.outcomes(run.id)).filter(({ value }) =>
-      isRecords(value),
-    ),
+    data: outcomes.filter(({ value }) => isRecords(value)),
     holds: holds
       .filter((h) => !h.decision)
       .map(({ id, path, attempt, reason, choices, payload }) => ({
@@ -251,6 +298,43 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
         revision: await storage.saveData(c.definition, c.baseRevision),
       } satisfies SavedData;
     case "propose": {
+      if (c.research) {
+        const existing = (await storage.graphs()).map((g) => g.graph);
+        try {
+          const { proposal, preview } = researchProposal(
+            c.definition,
+            {
+              ...c.research,
+              question: c.goal,
+              prefix: c.definition.id.slice(0, 48),
+            },
+            catalog,
+            existing,
+          );
+          const library = [...proposal.subgraphs, preview].map(
+            (definition) => ({ definition, revision: 1 }),
+          );
+          const checks = library.map(({ definition }) =>
+            check(server, definition, library),
+          );
+          for (const result of checks)
+            if (result.issues.length) throw Error(result.issues[0].message);
+          return {
+            graph: c.definition.id,
+            baseDigest: digest(c.definition),
+            proposal,
+            preview,
+            ports: Object.assign({}, ...checks.map((result) => result.ports)),
+          } satisfies Proposal;
+        } catch (error) {
+          throw new Refused(
+            error instanceof Error
+              ? error.message
+              : "Check the research brief.",
+            422,
+          );
+        }
+      }
       if (!models.graphBuilderModel)
         throw new Refused(
           "Eve is not connected. " + models.missing.join(". "),
@@ -285,18 +369,25 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
           422,
         );
       const { proposal, preview } = result;
+      const combined = [
+        ...library,
+        ...proposal.subgraphs.map((definition) => ({
+          revision: 1,
+          definition,
+        })),
+      ];
+      const drafts = { catalog: withData(proposal.data) };
       return {
         graph: c.definition.id,
         baseDigest: digest(c.definition),
         proposal,
         preview,
-        ports: check({ catalog: withData(proposal.data) }, preview, [
-          ...library,
-          ...proposal.subgraphs.map((definition) => ({
-            revision: 1,
-            definition,
-          })),
-        ]).ports,
+        ports: Object.assign(
+          {},
+          ...[...proposal.subgraphs, preview].map(
+            (g) => check(drafts, g, combined).ports,
+          ),
+        ),
       } satisfies Proposal;
     }
     case "start": {

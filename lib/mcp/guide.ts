@@ -1,4 +1,4 @@
-export const guideVersion = 5;
+export const guideVersion = 10;
 
 // What an agent must know to build a good graph without reading this repository.
 export const guide = `# Market Studio builder guide, version ${guideVersion}
@@ -22,10 +22,11 @@ Market Studio finds companies in a market, researches them with evidence, qualif
 1. Call list_operations and list_graphs. Reuse a graph before writing a new one.
 2. Agree the market, the exclusions and what a good result looks like.
 3. Build small graphs, then join them: define, find, resolve, research, verify, qualify, review, draft.
-4. Call get_operation for the exact settings and ports of each step you use.
+4. Call get_operation with the pinned revision for each step. An omitted revision means 1. New research plans use revision 2 for read-facts and verify-facts, with unique locators and verifier evidence restricted to the supplied context.
 5. Call check_graph until it reports no issues, then save_graph. Saving never runs anything.
-6. Ask the person to look at the graph in the app. Start a run when they want one.
-7. Change one rule at a time and compare the companies that joined or left.
+6. Call preflight_graph with the saved graph ID and revision. Check mode, missingGrants and each pinned graph's issues and missingDependencies. In fixture mode the connections and permissions are for test data only. A clean check cannot verify provider access, input values, live coverage or available spend.
+7. Ask the person to review the graph and any permission gaps in the app. Only when they want a run, pass the requiredGrants as grants to start_run. A preflight never grants permission or runs a step.
+8. Change one rule at a time and compare the companies that joined or left.
 
 ## Graph rules
 
@@ -56,6 +57,22 @@ Market Studio finds companies in a market, researches them with evidence, qualif
 - save_data defines a type as a list of fields. Use it as "data:<id>@<revision>", or "Item<data:<id>@<revision>>[]" for a list, which is also what a foreach takes.
 - Every field holds a value and its evidence: source, URL, date and exact quote. A null value means unknown. Functions can only pass on evidence they were given.
 - When later records do not fit, save a new revision and move the graph to it. Do not force values into the wrong field.
+
+## From a conversation to a reviewed market
+
+1. Name one handoff and the evidence that would change your mind. Distinguish a site's process from its parent company's claims. Treat missing dates, headcount or site identity as gaps.
+2. Use plan_research with a new prefix, a GB market name, a question, industry codes, clues, opposing terms in against and distinct supportingQuery and contraryQuery searches. Pick a fact kind such as workflow_step or service_offering. A plan reads nothing from providers.
+3. Default to one matching passage. If asked to read deeper, set passagesPerCompany to 2 or 3 and supply distinct clues. The second read favours a different search stance when available. Check the subject and site manually. Inspect limits and model costs. After the user asks to save, call save_graph on each definition in order with baseRevision 0. If interrupted, compare existing revisions to the proposal before resuming. Never overwrite a collision.
+4. Use preflight_graph on the root revision. Inspect the grants and limits with the operator before any live run. Route ambiguous identities and the final packet to a person.
+5. Use plan_research_eval for up to 20 unlabelled proposals of one kind. Pass only the cards to a human reviewer without trace access. Include abstentions and report missing context, held companies and sampling limits. Never infer gold labels or promote an agent from these cards.
+6. Prefer evaluate_research_cases with the same run, kind, limit and worksheetId. Supply exactly one independently adjudicated label per card with caseId and expected (supported, contradicted or unknown). Use evaluate_research for independent company labels with accountId such as GB:00000001 only when one proposition represents the account. A supported negative statement still counts as supported. Missing or invalid checks are distinct from verifier abstentions.
+7. Precision compares supported predictions to decisive labels. Case recall covers all human-supported cards on the worksheet, including unchecked ones. Company recall counts every supported company label, including held and absent companies. A zero denominator gives null. Test operational impact separately with records of actual outcomes.
+
+## Investigate a company and its teams
+
+Use plan_company_research after identifying the operating company. Supply an unused graph ID, company and one to eight investigations. Each has a unique output key, a narrow question including the site or team, and one to five approved canonical HTTPS pages on one host. Ask separately about locations, ownership, handoffs, systems, exceptions and contrary evidence. A company website alone cannot prove a legal relationship, staff count or inefficiency.
+
+Inspect each scout agent's allowedPages and prompt. The agent chooses a read, another allowed page or unanswered. A deterministic check binds its proposal to the company and one URL. The pinned tam-investigate revision 2 reads the selected page again for a reader and separate verifier without the scout claim. It needs the saved research kit. Check the whole graph, grants and costs before use. The scout cap excludes the later reader and verifier. Use get_run and retain each output separately. Report unanswered questions and scope mismatches. Never merge operating sites or infer private personal habits.
 
 ## A good graph
 
