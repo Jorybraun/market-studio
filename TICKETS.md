@@ -55,16 +55,16 @@ The December 29 operator decision supersedes the LangGraph instructions in G1, G
 | 03 · Recovery | Execution owner · RS-12 | Retire LangGraph, retain durable outcomes and restart without duplicate calls | 32 local checks and 60 browser tests passed on the integrated runtime |
 | 04 · Framework | Eve integrator · RS-13 | Demonstrate an official framework turn and a registered tool | Planner merged in #77, synthetic model |
 | 05 · Tool contracts | Tool designer · G4, G8 | Expose scoped inspect, propose and validate operations via conversation and MCP | Merged in #77, no live provider check |
-| 06 · Canvas | Studio editor · G3 | Edit specialist goals, inputs, outputs and subgraphs, save and reopen a revision | Specialist editing and replay merged in #79. Nested role visibility under review |
+| 06 · Canvas | Studio editor · G3 | Edit specialist goals, inputs, outputs and subgraphs, save and reopen a revision | Specialist editing and replay merged in #79. Nested roles and company selection merged in #83 |
 | 07 · Delegation | Specialist designer · RS-01, RS-10 | A new brief changes the assigned roles or tools for a justified reason | Native skills merged in #81. Scripted cases pass, independent labels pending |
-| 08 · Market coverage | Discovery researcher · RS-02 | Start without an account list, record every resolution, exclusion and hold | Queued after 05 |
-| 09 · Operations | Company researcher · RS-03 | See dated customer, site, team, system and handoff evidence by company | Queued after 08 |
+| 08 · Market coverage | Discovery researcher · RS-02 | Start without an account list, record every resolution, exclusion and hold | Two fictional markets exercised through MCP and Studio. Live coverage remains unmeasured |
+| 09 · Operations | Company researcher · RS-03 | See dated customer, site, team, system and handoff evidence by company | Page scouts for explicit single-company requests merged in #85. Two supported answers and one gap in a synthetic example |
 | 10 · Evidence | Independent verifier · RS-04 | Reject a wrong-site claim and surface disproof and unanswered questions | Company-level handoffs merged in #78. Cited scope checks for challenges merged in #81 |
 | 11 · Improvement | Experiment designer · RS-05 | Propose, criticize and stop bounded experiments without executing them | Two native Eve study cards merged in #80. Plans require human review |
-| 12 · Identity and memory | Account owner · RS-14 | A seller correction persists, unauthorized attachment access fails | Business brief under review in #82. Automatic model recall remains off |
+| 12 · Identity and memory | Account owner · RS-14 | A seller correction persists, unauthorized attachment access fails | Reviewed business brief and revocable references merged in #82. Automatic model recall remains off |
 | 13 · CRM | Record designer · RS-06 | Open reviewed history and list membership across revisions | Company history merged in #75, cross-list membership pending |
-| 14 · Analytics | Analytics designer · RS-09 | Reconcile a dashboard with underlying eligible records, including unknowns | Queued after 13 |
-| 15 · Task queue | Schedule owner · RS-11 | Redelivery, cancellation and no-change wakes have no duplicate effects | Queued after 07 |
+| 14 · Analytics | Analytics designer · RS-09 | Reconcile a dashboard with underlying eligible records, including unknowns | Pinned dashboard, refresh and evidence drill-downs merged in #84 |
+| 15 · Task queue | Schedule owner · RS-11 | Redelivery, cancellation and no-change wakes have no duplicate effects | Local operator-triggered comparison in #86. Hosted scheduling and dispatch recovery remain open |
 | 16 · Evals | Evaluation owner · RS-07 | Score held-out cases, changed evidence, explicit abstention and replay | Native receipt checks merged in #80. Independent evaluation pending |
 | 17 · Permissions | Boundary reviewer · G6 | Prove denied tools, budget, tenant and review checks before effects | Queue per slice |
 | 18 · Spec review | Product reviewer · RS-08 | Walk the operator journey against the decision log, flag missing links | Review found provenance, metric and exclusion issues |
@@ -100,6 +100,14 @@ The merge owner updates the checklist and records actual PR links as heads becom
 | [Agent editing, replay and fixture provenance](https://github.com/Jorybraun/market-studio/pull/79) | [8621547](https://github.com/Jorybraun/market-studio/actions/runs/52494947265) | `0d89420` |
 | [Eve study designer and critic](https://github.com/Jorybraun/market-studio/pull/80) | [fd8b9a5](https://github.com/Jorybraun/market-studio/actions/runs/52495682523) | `640a6fc` |
 | [Pinned research skills in Studio and MCP](https://github.com/Jorybraun/market-studio/pull/81) | [5ebea8e](https://github.com/Jorybraun/market-studio/actions/runs/52496052570) | `7ff3f0f` |
+| [Reviewed business brief](https://github.com/Jorybraun/market-studio/pull/82) | [4b80a00](https://github.com/Jorybraun/market-studio/actions/runs/52497202039) | `bde4b87` |
+| [Nested agents, handoffs and company selection](https://github.com/Jorybraun/market-studio/pull/83) | [647cbc5](https://github.com/Jorybraun/market-studio/actions/runs/52498203622) | `66d3a0c` |
+| [Dashboard revisions and evidence](https://github.com/Jorybraun/market-studio/pull/84) | [efd5e13](https://github.com/Jorybraun/market-studio/actions/runs/52499546010) | `565338f` |
+| [Native Eve page selection](https://github.com/Jorybraun/market-studio/pull/85) | [23920d9](https://github.com/Jorybraun/market-studio/actions/runs/52499830251) | `047b29b` |
+
+**Local checks.** In a disposable PostgreSQL cluster, a restricted application role saw only the active tenant's business brief. Migration races, corrected reviews, revocation, competing decisions and repeated deliveries have separate regression cases. With PostgreSQL 17 tools available, run `STUDIO_LOCAL_POSTGRES_TEST=1 npx vitest run --maxWorkers=1 tests/business-postgres.test.ts tests/queue-postgres.test.ts`. Default CI skips those opt-in tests. They provide no evidence of hosted migrations or production isolation.
+
+**Operator check.** Run `npx playwright test browser/graph-studio.spec.ts --workers=1 -g "two approvals with changed coverage"` in fixture mode. Follow a changed market from its dashboard to a task. Verify the two links, model cap, dismissal, return to history and offline replay. The designer and critic use scripted model replies. A passing test shows that the handoff works. It leaves the quality of model judgment open.
 
 The offline operator check at `8621547` covered two newly assembled market investigations and two existing pilots. Eight fictional evaluations matched their expected labels. Both new specialist investigations replayed without additional calls. The `STUDIO_TEST_DATA` path now identifies its own synthetic documents even when no fixture server is set.
 

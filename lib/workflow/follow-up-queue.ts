@@ -2,14 +2,18 @@ import { hosted } from "../hosted";
 import { accountRecords } from "../../app/components/graph-studio/account-history";
 import { planEnrichment } from "../agents/graph-builder/research";
 import type { ApprovedList } from "./reviewed-lists";
-import type { FollowUpChoice, FollowUpRequest } from "./follow-up";
+import type {
+  FollowUpChoice,
+  FollowUpRequest,
+  FollowUpTask,
+} from "./follow-up";
 import { followUpRequest, followUpReview } from "./follow-up";
 import { dimensions, studyState } from "./enrichment-study";
 import { digest } from "./json";
 import { checkGraph } from "./graph";
 import type { GraphDefinition, OperationCatalog } from "./contract";
 import type { Workflow } from "./runner";
-import type { WorkflowStorage } from "./storage";
+import type { Run, WorkflowStorage } from "./storage";
 
 type Mode = "test" | "live";
 function measure({ entry }: ApprovedList) {
@@ -131,6 +135,63 @@ export function followUps(lists: ApprovedList[], graph: string, mode: Mode) {
   });
 }
 
+const trigger = (graph: string, mode: Mode, request: FollowUpRequest) =>
+  "coverage-" + digest({ graph, mode, request });
+
+// Match the original trigger, even if later approvals have displaced both
+// lists. A task title or event label alone does not identify its market.
+export function followUpTasks(
+  runs: Run[],
+  graph: string,
+  mode: Mode,
+): FollowUpTask[] {
+  const tasks: FollowUpTask[] = [];
+  for (const run of runs) {
+    if (
+      run.event.type !== "reviewed.coverage.changed" ||
+      run.manifest.dependencies.data !== mode
+    )
+      continue;
+    const input = run.inputs.change;
+    if (!input || Array.isArray(input) || typeof input !== "object") continue;
+    const review = followUpReview.safeParse(input.review).data;
+    const study = studyState.safeParse(input.study).data;
+    if (
+      !review ||
+      !study ||
+      review.mode !== mode ||
+      run.event.causedBy !== review.after.run
+    )
+      continue;
+    const { budgetCents, market, before, after } = review;
+    const { goal } = study;
+    if (
+      run.event.id !==
+      trigger(graph, mode, {
+        before: before.review,
+        after: after.review,
+        budgetCents,
+        goal,
+        grant: "model.call",
+      })
+    )
+      continue;
+    const outcome = studyState.safeParse(run.outputs?.experiments).data;
+    tasks.push({
+      run: run.id,
+      revision: run.revision,
+      status: run.status,
+      goal,
+      market,
+      from: before.number,
+      to: after.number,
+      budgetCents,
+      result: outcome?.stop ?? null,
+    });
+  }
+  return tasks;
+}
+
 type Queue = {
   storage: WorkflowStorage;
   workflow: Workflow;
@@ -161,7 +222,7 @@ export async function queueFollowUp(
 ) {
   if (hosted()) throw Error("Follow-ups are available in local Studio only.");
   const request = followUpRequest.parse(input);
-  const eventId = "coverage-" + digest({ graph, mode, request });
+  const eventId = trigger(graph, mode, request);
   // An acknowledgement can be lost. Return the original terminal or pending
   // task before considering whether a newer pair of lists is now eligible.
   const prior = (await server.storage.runs()).find(

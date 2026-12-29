@@ -430,6 +430,32 @@ function IncompleteList({ held, excluded = [], coverage }: ListSummary) {
   );
 }
 
+function SourceComparison({
+  review,
+}: {
+  review: z.infer<typeof followUpReview>;
+}) {
+  return (
+    <div aria-label="Source comparison" role="group">
+      <strong>{review.market}</strong>
+      <p>{review.question}</p>
+      <p>
+        {review.mode === "test" ? "Simulation only" : "Workspace models"} ·
+        Model cap ${(review.budgetCents / 100).toFixed(2)}
+      </p>
+      {[review.before, review.after].map((source, index) => (
+        <p key={source.review}>
+          {index === 0 ? "Before" : "After"} ·{" "}
+          <a href={"?run=" + source.run} target="_blank" rel="noreferrer">
+            Run {source.number} · r{source.revision}
+          </a>{" "}
+          · Approved {source.at.slice(0, 19).replace("T", " ")} UTC
+        </p>
+      ))}
+    </div>
+  );
+}
+
 function Decision({
   hold,
   title,
@@ -448,25 +474,7 @@ function Decision({
   return (
     <section className="gs-hold" aria-label={`Decision: ${title}`}>
       <strong>{title}</strong>
-      {review && (
-        <div aria-label="Source comparison" role="group">
-          <strong>{review.market}</strong>
-          <p>{review.question}</p>
-          <p>
-            {review.mode === "test" ? "Simulation only" : "Workspace models"} ·
-            Model cap ${(review.budgetCents / 100).toFixed(2)}
-          </p>
-          {[review.before, review.after].map((source, index) => (
-            <p key={source.review}>
-              {index === 0 ? "Before" : "After"} ·{" "}
-              <a href={"?run=" + source.run} target="_blank" rel="noreferrer">
-                Run {source.number} · r{source.revision}
-              </a>{" "}
-              · Approved {source.at.slice(0, 19).replace("T", " ")} UTC
-            </p>
-          ))}
-        </div>
-      )}
+      {review && <SourceComparison review={review} />}
       <p>{hold.reason}</p>
       <Identities payload={hold.payload} />
       <Packet payload={hold.payload} />
@@ -592,6 +600,16 @@ export function Trace({
           decide={decide}
         />
       ))}
+      {run.reviewedChange && !prefix.length && !node && (
+        <section className="gs-hold" aria-label="Follow-up decision">
+          <strong>
+            {run.reviewedChange.choice === "plan"
+              ? "Planning approved"
+              : "Dismissed before planning"}
+          </strong>
+          <SourceComparison review={run.reviewedChange.review} />
+        </section>
+      )}
       {run.incomplete && <IncompleteList {...run.incomplete} />}
       {run.experiments && !prefix.length && !node && (
         <section className="gs-hold" aria-label="Enrichment experiments">

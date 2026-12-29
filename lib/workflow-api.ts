@@ -1,8 +1,13 @@
 import { z } from "zod";
 import { hosted } from "./hosted";
+import { followUpReview } from "./workflow/follow-up";
 import { approvedLists } from "./workflow/reviewed-lists";
 import { agentHandoffs } from "../app/components/graph-studio/agent-handoffs";
-import { followUps, queueFollowUp } from "./workflow/follow-up-queue";
+import {
+  followUps,
+  followUpTasks,
+  queueFollowUp,
+} from "./workflow/follow-up-queue";
 import { buildGraph } from "./agents/graph-builder";
 import { researchProposal } from "./agents/graph-builder/research";
 import {
@@ -112,6 +117,23 @@ async function snapshot(
     seen.set(key, attempt);
     return { ...hold, attempt };
   });
+  let reviewedChange: RunSnapshot["reviewedChange"];
+  if (run.event.type === "reviewed.coverage.changed") {
+    for (const hold of holds) {
+      const choice = hold.decision?.choice;
+      if (hold.kind !== "wait" || (choice !== "plan" && choice !== "dismiss"))
+        continue;
+      const review = followUpReview.safeParse(hold.payload).data;
+      if (
+        review &&
+        review.mode === runDataMode(run.manifest.dependencies.data) &&
+        review.after.run === run.event.causedBy
+      ) {
+        reviewedChange = { choice, review };
+        break;
+      }
+    }
+  }
   const incomplete =
     run.status === "complete" && run.outputs?.incomplete
       ? portTypes.cohort.safeParse(run.outputs.incomplete).data
@@ -129,6 +151,7 @@ async function snapshot(
   return {
     id: run.id,
     ...(specialistHandoffs.length && { specialistHandoffs }),
+    ...(reviewedChange && { reviewedChange }),
     dataMode: runDataMode(run.manifest?.dependencies?.data),
     number,
     graph: run.graph,
@@ -307,10 +330,8 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
           "Follow-ups are available in local Studio only.",
           403,
         );
-      const lists = await approvedLists(
-        storage,
-        (await numberedRuns(server)).reverse(),
-      );
+      const runs = (await numberedRuns(server)).reverse();
+      const lists = await approvedLists(storage, runs);
       if (c.op === "accounts") return lists.map(({ entry }) => entry);
       const mode = testData() ? "test" : "live";
       if (c.mode !== mode)
@@ -318,7 +339,14 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
           "The dashboard and workspace data modes differ. Reopen Studio.",
         );
       if (c.op === "followUps")
-        return followUps(lists, c.graph, mode).map(({ choice }) => choice);
+        return {
+          choices: followUps(lists, c.graph, mode).map(({ choice }) => choice),
+          tasks: followUpTasks(
+            runs.map(({ run }) => run),
+            c.graph,
+            mode,
+          ),
+        };
       const run = await queueFollowUp(server, lists, c.graph, mode, c.request);
       return {
         run: run.id,
