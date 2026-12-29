@@ -1262,6 +1262,17 @@ test("a scripted Eve specialist handoff is editable, reviewed and replayed on a 
       timeout: 5000,
     });
   await expect(step.getByLabel("inspect_handoff")).toBeChecked();
+  const skills = step.getByRole("group", { name: "Research skills" });
+  const catalogue = JSON.parse(await call("list_research_skills"));
+  await expect(
+    skills.getByRole("checkbox", { name: "challenge-v1" }),
+  ).toBeChecked();
+  const challenge = catalogue.find(
+    (entry: { name: string }) => entry.name === "challenge-v1",
+  );
+  await skills.getByText(challenge.purpose).click();
+  await expect(skills).toContainText(challenge.evaluation);
+  await skills.getByRole("checkbox", { name: "handoff-v1" }).check();
   await expect(
     step.getByRole("textbox", { name: "stop conditions 1", exact: true }),
   ).toHaveValue(/Abstain/);
@@ -1274,6 +1285,12 @@ test("a scripted Eve specialist handoff is editable, reviewed and replayed on a 
     updated.definition.nodes.find((n: { id: string }) => n.id === "reviewer")
       .config.goal,
   ).toContain("packing station");
+  expect(
+    updated.definition.nodes.find((n: { id: string }) => n.id === "reviewer"),
+  ).toMatchObject({
+    revision: 2,
+    config: { skills: ["challenge-v1", "handoff-v1"] },
+  });
   root.nodes.find((n: { kind: string }) => n.kind === "foreach").body.revision =
     2;
   await call("save_graph", { definition: root, baseRevision: 0 });

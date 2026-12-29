@@ -51,6 +51,7 @@ export function createOperationCatalog(
     ...statisticsOperations,
     ...eventOperations(dependencies.findData),
     specialistOperation(dependencies),
+    specialistOperation(dependencies, 2),
     ...configurableAgents(dependencies),
     ...functionOperations(dependencies.findData),
     ...toolOperations(dependencies),

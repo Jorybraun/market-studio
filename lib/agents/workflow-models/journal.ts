@@ -1,7 +1,8 @@
 import { simulateStreamingMiddleware, wrapLanguageModel } from "ai";
 import { defineAgent } from "eve";
 import { createAgent, type AgentConfig } from "eve/experimental/agent";
-import { createMaxStepsHarness } from "eve/experimental/harness";
+import type { mountSkills } from "../eve-skills";
+import { defineHarness, createMaxStepsHarness } from "eve/experimental/harness";
 import type { OperationContext } from "../../workflow/contract";
 import { digest, toJson } from "../../workflow/json";
 import type { AgentModel } from "../../workflow-operations/agent";
@@ -22,6 +23,7 @@ type Turn = {
   // Study auditors consume the normalized action beside the native receipt.
   studyAction?: (name: string, args: unknown) => unknown;
   toolSignal?: AbortSignal;
+  procedures?: ReturnType<typeof mountSkills>;
   maxSteps: number;
   spendingLimitCents: number;
 };
@@ -67,7 +69,11 @@ export async function runJournaledEve(turn: Turn) {
       defaultTools: false,
       modelContextWindowTokens: 128_000,
       experimental: {
-        harness: createMaxStepsHarness(maxSteps),
+        harness: turn.procedures
+          ? defineHarness({
+              use: [turn.procedures.observer, createMaxStepsHarness(maxSteps)],
+            })
+          : createMaxStepsHarness(maxSteps),
         eagerToolExecution: false,
       },
       limits: {
@@ -270,6 +276,7 @@ export async function runJournaledEve(turn: Turn) {
     }),
     instructions,
     tools,
+    ...(turn.procedures && { skills: turn.procedures.skills }),
   });
   try {
     const result = await agent.run(input, { signal });

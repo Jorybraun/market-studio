@@ -236,7 +236,14 @@ function testLanguageModel() {
         throw Error("Invalid fixture design");
       }
       if (task.assignment) {
-        const { tools, choices } = task.assignment;
+        const { tools, choices, skills = [] } = task.assignment;
+        const loaded = toolResults.filter(
+          (r) => r.name === "eve__skill",
+        ).length;
+        if (loaded < skills.length)
+          return ask("eve__skill", { name: skills[loaded] });
+        if (skills.includes("automation-v1") && !result("inspect_coverage"))
+          return ask("inspect_coverage");
         if (tools.includes("inspect_handoff") && !result("inspect_handoff"))
           return ask("inspect_handoff");
         const read = result("inspect_evidence");

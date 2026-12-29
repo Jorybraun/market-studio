@@ -1,3 +1,6 @@
+import { skillCatalogue } from "../../lib/agents/eve-skills";
+import { procedureText } from "../../lib/agents/research-skills";
+import { digest } from "../../lib/workflow/json";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMcpServer } from "../../lib/mcp/server";
@@ -62,15 +65,22 @@ const empty = graph("working", {}, {}, [], []);
 const agentName = "synthetic/research";
 const controller = () => new AbortController().signal;
 
-function scriptedPlan(b: Brief) {
+function scriptedPlan(b: Brief, skilled = false) {
   const specialist = (
     name: string,
     goal: string,
     routes: string[],
     handoff = false,
   ) =>
-    op(name, "company-specialist", {
+    (skilled ? verifiedOp : op)(name, "company-specialist", {
       name,
+      ...(skilled && {
+        skills: handoff
+          ? ["challenge-v1"]
+          : b === museum
+            ? ["handoff-v1", "automation-v1"]
+            : ["handoff-v1"],
+      }),
       goal,
       prompt: goal,
       assumptions: ["Public documents cannot establish operational cost."],
@@ -87,7 +97,7 @@ function scriptedPlan(b: Brief) {
         meaning: "Request " + route + " review.",
       })),
       spendingLimitCents: 10,
-      maxSteps: 5,
+      maxSteps: skilled ? 6 : 5,
     });
   // Different specialist roles and topology, specified by the simulated
   // model's response. The application never sees these examples as rules.
@@ -259,8 +269,16 @@ afterEach(() => vi.unstubAllEnvs());
 async function exercise(
   b: Brief,
   mitigated = false,
-  scenario: "normal" | "batch" | "cap" = "normal",
+  scenario:
+    | "normal"
+    | "batch"
+    | "cap"
+    | "skills"
+    | "skip-skill"
+    | "skip-read" = "normal",
 ) {
+  const skilled = ["skills", "skip-skill", "skip-read"].includes(scenario);
+  const loads: string[] = [];
   if (scenario === "cap") vi.stubEnv("STUDIO_SPEND_CAP_USD", "0");
   vi.stubEnv("STUDIO_TEST_DATA", "1");
   vi.stubEnv("STUDIO_FIXTURE_ORIGIN", "http://127.0.0.1:4197");
@@ -361,6 +379,28 @@ async function exercise(
               },
             ],
           };
+        }
+        if (skilled) {
+          const loaded = toolResults.filter((t) => t.name === "eve__skill");
+          const names: string[] = assignment.skills;
+          if (scenario !== "skip-skill" && loaded.length < names.length)
+            return call("eve__skill", { name: names[loaded.length] });
+          if (
+            toolResults.at(-1)?.name === "eve__skill" &&
+            loaded.length === names.length
+          ) {
+            loaded.forEach((r, i) => {
+              const skill = skillCatalogue.find((s) => s.name === names[i])!;
+              expect(r.output).toEqual(procedureText(skill));
+              loads.push(skill.name);
+            });
+          }
+          if (
+            scenario !== "skip-read" &&
+            names.includes("automation-v1") &&
+            !toolResults.some((t) => t.name === "inspect_coverage")
+          )
+            return call("inspect_coverage");
         }
         const read = toolResults.find((t) => t.name === "inspect_evidence");
         if (!read) return call("inspect_evidence");
@@ -470,10 +510,16 @@ async function exercise(
             return call("list_capabilities");
           case 2:
             return call("inspect_operations", {
-              steps: [{ operation: "company-specialist", revision: 1 }],
+              steps: [
+                { operation: "company-specialist", revision: skilled ? 2 : 1 },
+              ],
             });
           case 3:
-            return call("validate_workflow", scriptedPlan(b));
+            if (skilled)
+              expect(toolResults[1].output).toMatchObject({
+                skills: skillCatalogue,
+              });
+            return call("validate_workflow", scriptedPlan(b, skilled));
           case 4: {
             const checked = z
               .object({ draft: z.string() })
@@ -495,6 +541,16 @@ async function exercise(
     try {
       await mcp.connect(far);
       await client.connect(near);
+      if (skilled) {
+        const result = await client.callTool({
+          name: "list_research_skills",
+          arguments: {},
+        });
+        const [{ text }] = z
+          .array(z.object({ text: z.string() }))
+          .parse(result.content);
+        expect(JSON.parse(text)).toEqual(skillCatalogue);
+      }
       const result = await client.callTool({
         name: "ask_eve",
         arguments: { goal: b.question, definition: empty },
@@ -650,6 +706,7 @@ async function exercise(
   }
   return {
     packet,
+    loads,
     paths,
     modelEffects,
     calls,
@@ -762,4 +819,49 @@ test("a caller cannot turn input-shaped company claims into live evidence by sup
     reason: "No same-site verified source.",
   });
   expect(result.claims[0]).toMatchObject({ status: "unknown", check: null });
+});
+
+test("Eve loads the selected versioned procedures before a checked handoff and reloads them on offline replay", async () => {
+  const a = await exercise(museum, false, "skills");
+  expect(a.loads).toContain("automation-v1");
+  expect(a.loads).toContain("challenge-v1");
+  expect(a.packet.companies[0].decisions.intake.choice).toBe("check");
+  const b = await exercise(recycler, false, "skills");
+  expect(b.loads).not.toContain("automation-v1");
+  expect(b.loads).toContain("handoff-v1");
+  expect(b.packet.companies[0].decisions.credits.choice).toBe("review");
+});
+test.each(["skip-skill", "skip-read"] as const)(
+  "the same valid citation cannot bypass a required procedure or inspection (%s)",
+  async (scenario) => {
+    const a = await exercise(museum, false, scenario);
+    expect(a.packet.companies[0].decisions.registrar.choice).toBeNull();
+    expect(a.packet.companies[0].decisions.intake).toBeUndefined();
+  },
+);
+test("procedures cannot grant tools or spend and are pinned separately from legacy specialist cards", () => {
+  const catalog = createOperationCatalog();
+  const current = catalog.get("company-specialist@2")!;
+  const original = catalog.get("company-specialist@1")!;
+  const config = current.defaultConfig;
+  expect(original.config.safeParse(config).success).toBe(false);
+  expect(original.defaultConfig).not.toHaveProperty("skills");
+  const pin = current.pin!(config);
+  expect(pin).not.toBe(original.pin!(original.defaultConfig));
+  expect(pin).not.toBe(current.pin!({ ...config, skills: ["automation-v1"] }));
+  expect(current.grants).toEqual(["model.call"]);
+  for (const settings of [
+    { skills: ["challenge-v1"] },
+    { skills: ["handoff-v1", "handoff-v1"] },
+    { skills: ["handoff-v2"] },
+    { skills: [] },
+    { skills: ["automation-v1"], maxSteps: 4 },
+  ]) {
+    expect(current.config.safeParse({ ...config, ...settings }).success).toBe(
+      false,
+    );
+  }
+  for (const { digest: pin, ...skill } of skillCatalogue) {
+    expect(pin).toBe(digest({ skill, content: procedureText(skill) }));
+  }
 });

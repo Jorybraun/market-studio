@@ -1,4 +1,4 @@
-export const guideVersion = 11;
+export const guideVersion = 12;
 
 // What an agent must know to build a good graph without reading this repository.
 export const guide = `# Market Studio builder guide, version ${guideVersion}
@@ -41,7 +41,9 @@ Market Studio finds companies in a market, researches them with evidence, qualif
 
 - A tool step makes one read with an installed connector and returns documents. Use it when you already know what to read.
 - Use agent revision 3 for a new Eve card. Give it a goal, a prompt, typed inputs and outputs, allowed tools, assumptions, stop conditions and a spending limit. Keep existing revision pins for replay.
-- For per-company work use company-specialist revision 1 inside a reusable body. Name each decision and wire its routes plus unknown. It inspects both sides of independently checked evidence. Downstream specialists can inspect the earlier handoff. Return the same company through the chosen branch for packet review.
+- For new per-company work use company-specialist revision 2 inside a reusable body. Call list_research_skills and select the relevant versioned procedures in skills. Name each decision and wire its routes plus unknown. Return the company through the chosen branch for packet review. Keep existing revision 1 pins for replay.
+- Include inspect_evidence and inspect_contrary in tools. Add inspect_coverage for automation-v1 and inspect_handoff for challenge-v1. A challenge needs an earlier, current Eve decision with citations in scope for the same company and site. A rules route does not qualify.
+- Set maxSteps to at least the number of skills plus the number of distinct required inspections plus one final decision. Each skill loads through eve__skill. A skill grants no permissions. Keep a separate spending limit and let the specialist abstain.
 - Every value an agent states needs an exact quote from an input or a page it read. Otherwise the value is unknown.
 - An agent leaves by unanswered when evidence is missing or it reaches a limit. Connect that output to something a person will see.
 - Limit an agent to the sites it needs. Give it one job.
