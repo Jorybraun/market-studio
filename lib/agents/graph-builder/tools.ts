@@ -7,6 +7,8 @@ import {
 } from "./market-catalogue";
 import { skillCatalogue } from "../eve-skills";
 import { defineTool } from "eve/tools";
+import { defineHarness } from "eve/experimental/harness";
+import { applyPatch } from "./patch";
 import { z } from "zod";
 import { id, operationKey } from "../../workflow/contract";
 import { findGraph } from "../../workflow/graph";
@@ -20,6 +22,8 @@ import {
 } from "./validation";
 
 export type StudioDraft = {
+  inspectedPrior?: boolean;
+  seenCodes?: Set<string>;
   valid?: {
     token: string;
     result: Extract<BuildResult, { status: "proposed" }>;
@@ -27,6 +31,41 @@ export type StudioDraft = {
   result?: BuildResult;
   problems?: readonly string[];
 };
+
+// A batch of tool calls can include a prewritten validation. Only count
+// successful results that actually reached a subsequent model request.
+export function observeInspections(request: BuildRequest, draft: StudioDraft) {
+  const prior = request.previous && digest(request.previous);
+  return defineHarness({
+    async request(ctx, below) {
+      const outgoing = await below();
+      if (ctx.purpose === "turn") {
+        for (const message of outgoing.messages) {
+          if (message.role !== "tool") continue;
+          for (const part of message.content) {
+            if (part.type !== "tool-result" || part.isError) continue;
+            if (
+              part.toolName === "inspect_workflow" &&
+              prior &&
+              digest(part.output) === prior
+            )
+              draft.inspectedPrior = true;
+            if (part.toolName === "lookup_industries") {
+              const result = z
+                .object({
+                  matches: z.array(z.object({ code: z.string() })),
+                })
+                .safeParse(part.output);
+              for (const match of result.data?.matches ?? [])
+                (draft.seenCodes ??= new Set()).add(match.code);
+            }
+          }
+        }
+      }
+      return outgoing;
+    },
+  });
+}
 
 function bounded<T>(value: T) {
   return Buffer.byteLength(JSON.stringify(value)) <= 64_000
@@ -37,7 +76,6 @@ function bounded<T>(value: T) {
 // No storage, provider, network, credentials, approval or execution handles.
 export function studioTools(request: BuildRequest, draft: StudioDraft) {
   const { current, library, catalog, signal } = request;
-  const seenCodes = new Set<string>();
   const ref = z.strictObject({ graph: id, revision: z.int().positive() });
   const contract = z.strictObject({
     operation: id,
@@ -49,21 +87,29 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
       inputSchema: industryQuery,
       execute(input) {
         signal.throwIfAborted();
-        const result = lookupIndustries(input);
-        for (const match of result.matches) seenCodes.add(match.code);
-        return result;
+        return lookupIndustries(input);
       },
     }),
     inspect_workflow: defineTool({
       description:
-        "Inspect the editable graph or an exact saved body. Omit saved for the current draft. Use node to read just one card.",
+        "Inspect the editable graph or an exact saved body. Omit saved for the current draft. Use node to read just one card. Set previous alone to inspect the prior unapplied patch on a revision.",
       inputSchema: z.strictObject({
         saved: ref.optional(),
         node: id.optional(),
+        previous: z.boolean().optional(),
       }),
-      execute({ saved, node }) {
+      execute({ saved, node, previous }) {
         signal.throwIfAborted();
-        const graph = saved ? findGraph(library, saved) : current.definition;
+        if (previous) {
+          if (saved || node || !request.previous)
+            return { problem: "Use previous alone when revising a proposal." };
+          return structuredClone(request.previous);
+        }
+        const graph = saved
+          ? findGraph(library, saved)
+          : node && request.previous
+            ? applyPatch(current.definition, request.previous.changes)
+            : current.definition;
         if (!graph) return { problem: "Unknown saved graph revision" };
         if (node)
           return bounded(
@@ -162,6 +208,12 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
       execute(proposal) {
         signal.throwIfAborted();
         draft.valid = undefined;
+        if (request.previous && !draft.inspectedPrior) {
+          draft.problems = [
+            "Read the prior draft with inspect_workflow and previous true before revising.",
+          ];
+          return { valid: false, problems: draft.problems };
+        }
         const {
           problems,
           preview,
@@ -174,7 +226,7 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
               draftGraphs(current.definition, library),
               graphs,
               proposal.assumptions,
-              seenCodes,
+              draft.seenCodes ?? new Set(),
             ),
           );
         draft.problems = problems.slice(0, 20);

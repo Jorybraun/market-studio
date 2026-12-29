@@ -1198,6 +1198,16 @@ test("scripted Eve edits a draft from conversation and MCP without treating a ty
   await expect(eve.getByText("Find companies from the market.")).toBeVisible();
   await expect(eve).toContainText("10520 Manufacture of ice cream");
   await expect(eve).not.toContainText("70229");
+  await eve.getByRole("button", { name: "Revise", exact: true }).click();
+  await eve
+    .getByLabel("What should Eve change?")
+    .fill("Change the scope to include deliveries.");
+  await eve.getByRole("button", { name: "Update preview" }).click();
+  await expect(eve.getByRole("alert")).toContainText(
+    "The preview is unchanged.",
+  );
+  await expect(eve).toContainText("10520 Manufacture of ice cream");
+  await eve.getByRole("button", { name: "Back", exact: true }).click();
   await expect(
     eve.getByText("Return the findings for human review."),
   ).toBeVisible();
@@ -1262,9 +1272,32 @@ test("a scripted Eve specialist handoff is editable, reviewed and replayed on a 
     "Simulated handoff with two editable Eve specialists",
   );
   await expect(eve.getByText("2 specialists", { exact: true })).toBeVisible();
-  await eve.getByText(/Exception reviewer · /).click();
+  await eve.getByText("Process triage", { exact: true }).click();
+  const route = eve.getByRole("button", {
+    name: "Inspect Exception reviewer from exceptions",
+  });
+  await expect(eve.getByLabel("Routes from Process triage")).toContainText(
+    "Graph output · result",
+  );
+  await route.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    eve.locator("summary").filter({ hasText: "Exception reviewer" }),
+  ).toBeFocused();
   await expect(eve.getByText(/Skills · challenge-v1/)).toBeVisible();
   await expect(eve.getByText(/Tools · .*inspect_handoff/)).toBeVisible();
+  const beforeRevision = JSON.parse(
+    await call("get_graph", { graph: body.id }),
+  );
+  await eve.getByRole("button", { name: "Revise", exact: true }).click();
+  const revision = "Check failed order imports with the dispatch supervisor.";
+  await eve.getByLabel("What should Eve change?").fill(revision);
+  await eve.getByRole("button", { name: "Update preview" }).click();
+  await expect(eve.getByText(revision)).toBeVisible();
+  await expect(eve.getByText("2 specialists", { exact: true })).toBeVisible();
+  expect(JSON.parse(await call("get_graph", { graph: body.id }))).toEqual(
+    beforeRevision,
+  );
   if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1")
     await page.screenshot({
       path: test.info().outputPath("synthetic-assignment-preview.png"),
@@ -1278,6 +1311,9 @@ test("a scripted Eve specialist handoff is editable, reviewed and replayed on a 
   await expect(cards).toContainText("inspect_contrary");
   await cards.getByRole("button", { name: /Exception reviewer/ }).click();
   const step = page.getByLabel("Step details");
+  await expect(
+    step.getByRole("textbox", { name: "goal", exact: true }),
+  ).toHaveValue(revision);
   await step
     .getByRole("textbox", { name: "goal", exact: true })
     .fill("Find who owns exceptions at the packing station.", {
@@ -1676,4 +1712,104 @@ test("two approvals with changed coverage queue one reviewable Eve follow-up and
   await page.reload();
   await expect(sourcesAfterDecision).toContainText("Dismissed before planning");
   await expect(sourcesAfterDecision.getByRole("link")).toHaveCount(2);
+});
+
+test("a blank canvas becomes an editable connected agent graph with typed handoffs, a saved run and offline replay", async ({
+  page,
+  baseURL,
+}) => {
+  const call = await agent(baseURL);
+  await open(page, "market-plan");
+  const eve = page.getByRole("region", { name: "Eve", exact: true });
+  const choose = async () => {
+    await page.getByRole("button", { name: "New graph" }).click();
+    await eve.getByRole("button", { name: "Agent graph", exact: true }).click();
+    return page.getByLabel("Graph", { exact: true }).inputValue();
+  };
+  const id = await choose();
+  await eve.getByRole("button", { name: "Load fictional brief" }).click();
+  await eve.getByRole("textbox").press("Enter");
+  await expect(eve).toContainText("Simulated agent graph from supplied pages");
+  const cards = page.locator('.gs-card[data-agent="true"]');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toContainText("Process evidence r1");
+  await expect(page.locator(".react-flow__edge-return")).toHaveCount(1);
+  await expect(cards.first()).toContainText("read-page");
+  await expect(cards.first()).toContainText("3 steps");
+  expect(
+    JSON.parse(await call("get_graph", { graph: id })).definition.nodes,
+  ).toEqual([]);
+  await eve.getByRole("button", { name: "Apply", exact: true }).click();
+  const first = "Find the cited dispatch step.";
+  const second = "Check the next step at the returns desk.";
+  const editor = page
+    .getByLabel("Step details")
+    .getByRole("textbox", { name: "goal", exact: true });
+  async function edit(title: string, goal: string) {
+    await page.locator(".gs-card h3").filter({ hasText: title }).click();
+    await editor.fill(goal);
+    await expect(cards.filter({ hasText: title })).toContainText(goal);
+  }
+  await edit("Dispatch reader", first);
+  await edit("Comparison reader", second);
+  await expect(cards.first()).toContainText(first);
+  await page.getByRole("button", { name: "Save r2", exact: true }).click();
+  await expect(page.getByLabel("Save state")).toContainText("Saved r2");
+  await open(page, id);
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toContainText(first);
+  await expect(cards.last()).toContainText(second);
+  const saved = JSON.parse(await call("get_graph", { graph: id })).definition;
+  expect(
+    saved.nodes.map((n: { config: { goal: string } }) => n.config.goal),
+  ).toEqual([first, second]);
+  expect(saved.edges).toContainEqual(
+    expect.objectContaining({
+      from: { node: "reader-1", port: "observed" },
+      to: { node: "compare", port: "source1" },
+    }),
+  );
+  if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1")
+    await page.screenshot({
+      path: test.info().outputPath("synthetic-connected-agents.png"),
+      animations: "disabled",
+    });
+  await run(page);
+  await expect(
+    page.getByRole("region", { name: "Data: finding" }),
+  ).toContainText("Returned stock", { timeout: 10000 });
+  const runId = new URL(page.url()).searchParams.get("run");
+  expect(JSON.parse(await call("replay_run", { run: runId }))).toMatchObject({
+    status: "same",
+  });
+  await open(page, id);
+  const alternate = await choose();
+  await eve
+    .getByRole("textbox")
+    .fill(
+      "Compare two source records with a third page. https://company-00000011.example/ https://company-00000012.example/ https://company-00000021.example/",
+    );
+  await eve.getByRole("textbox").press("Enter");
+  await expect(cards).toHaveCount(3);
+  await eve.getByRole("button", { name: "Apply", exact: true }).click();
+  await page.getByRole("button", { name: "Save r2", exact: true }).click();
+  await expect(page.getByLabel("Save state")).toContainText("Saved r2");
+  const parallel = JSON.parse(
+    await call("get_graph", { graph: alternate }),
+  ).definition;
+  expect(
+    parallel.edges.filter(
+      (e: { to: { node: string } }) => e.to.node === "compare",
+    ),
+  ).toHaveLength(2);
+  expect(
+    parallel.nodes.filter(
+      (n: { config: { inputs: unknown[] } }) => !n.config.inputs.length,
+    ),
+  ).toHaveLength(2);
+  if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1")
+    await page.screenshot({
+      path: test.info().outputPath("synthetic-parallel-agents.png"),
+      animations: "disabled",
+    });
 });

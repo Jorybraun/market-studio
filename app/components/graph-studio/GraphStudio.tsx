@@ -16,6 +16,7 @@ import { errorText, send } from "./client";
 import { Config } from "./Config";
 import { ReviewDashboard } from "./ReviewDashboard";
 import { BusinessBrief } from "./BusinessBrief";
+import { agentGraphProblems } from "../../../lib/agents/graph-builder/agent-graph";
 import { EveBar } from "./EveBar";
 import type { BriefFields } from "./ResearchBrief";
 import { GraphCanvas, Status, type Flow, type Selection } from "./GraphCanvas";
@@ -69,6 +70,7 @@ export function GraphStudio() {
   const [viewing, setViewing] = useState(false);
   const [starting, setStarting] = useState(false);
   const [proposal, setProposal] = useState<Proposal | null>(null);
+  const planningTurn = useRef(0);
   const [reply, setReply] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
   const [saving, setSaving] = useState(false);
@@ -406,6 +408,7 @@ export function GraphStudio() {
   const edit = (next: GraphDefinition, merge?: string) =>
     commit({ definition: next, layout: place(next, layout) }, merge);
   const go = (id: string) => {
+    planningTurn.current++;
     setRoot(id);
     setTrail([]);
     setSelected(null);
@@ -735,22 +738,36 @@ export function GraphStudio() {
     edit({ ...definition, edges: [...definition.edges, made.edge] });
   };
 
-  const ask = async (goal: string, research?: BriefFields) => {
+  const ask = async (
+    goal: string,
+    research?: BriefFields,
+    prior?: Proposal,
+    agents = false,
+  ) => {
+    const turn = ++planningTurn.current;
     setReply("");
     try {
       const next = await send<Proposal>({
         op: "propose",
-        goal,
+        goal: agents ? goal + "\nBuild a connected agent graph." : goal,
         ...(research && { research }),
+        ...(prior && {
+          previous: { baseDigest: prior.baseDigest, proposal: prior.proposal },
+        }),
         definition,
         layout,
         ...(selected?.type === "node" ? { selected: selected.id } : {}),
       });
+      if (planningTurn.current !== turn) return;
+      if (agents) {
+        const [problem] = agentGraphProblems(next.preview);
+        if (problem) throw Error(problem);
+      }
       setWorkspace((w) => w && { ...w, ports: { ...w.ports, ...next.ports } });
       setProposal(next);
       setSelected(null);
     } catch (error) {
-      setReply(errorText(error));
+      if (planningTurn.current === turn) setReply(errorText(error));
     }
   };
   const apply = async () => {
@@ -990,6 +1007,13 @@ export function GraphStudio() {
               previewing
                 ? {
                     ...workspace,
+                    data: [
+                      ...workspace.data,
+                      ...previewing.proposal.data.map((definition) => ({
+                        definition,
+                        revision: 1,
+                      })),
+                    ],
                     revisions: {
                       ...workspace.revisions,
                       ...Object.fromEntries(
@@ -1130,7 +1154,11 @@ export function GraphStudio() {
               about={definition.nodes.find((n) => n.id === node)?.title}
               ask={ask}
               apply={apply}
-              dismiss={() => setProposal(null)}
+              dismiss={() => {
+                planningTurn.current++;
+                setProposal(null);
+                setReply("");
+              }}
             />
           )}
           {notice && (

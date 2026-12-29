@@ -1,6 +1,6 @@
 "use client";
 import { ArrowUp } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Proposal } from "./model";
 import {
   ResearchBrief,
@@ -53,6 +53,15 @@ function ResearchPreview({
   review: NonNullable<Proposal["marketReview"]>;
 }) {
   const { roles, sectors, omissions } = review;
+  const cards = useRef(new Map<string, HTMLDetailsElement>());
+  const keys = new Set(roles.map((role) => role.graph + "/" + role.step));
+  function inspect(key: string) {
+    const card = cards.current.get(key);
+    if (!card) return;
+    card.open = true;
+    card.querySelector("summary")?.focus({ preventScroll: true });
+    card.scrollIntoView({ block: "nearest" });
+  }
   return (
     <details className="gs-changes" open={roles.length > 0}>
       <summary>
@@ -73,10 +82,19 @@ function ResearchPreview({
         </>
       )}
       {roles.map((role) => (
-        <details className="gs-changes" key={role.graph + "/" + role.step}>
-          <summary>
-            {role.title} · {role.graph}
-          </summary>
+        <details
+          className="gs-assignment"
+          key={role.graph + "/" + role.step}
+          ref={(card) => {
+            const key = role.graph + "/" + role.step;
+            if (card) cards.current.set(key, card);
+            else cards.current.delete(key);
+          }}
+        >
+          <summary>{role.title}</summary>
+          <small>
+            {role.graph} / {role.step}
+          </small>
           <p>{role.goal}</p>
           {role.site && <p>Site · {role.site}</p>}
           {role.tools.includes("read-page") && (
@@ -89,7 +107,52 @@ function ResearchPreview({
           {role.pages.length > 0 && <p>Pages · {role.pages.join(", ")}</p>}
           {role.tools.length > 0 && <p>Tools · {role.tools.join(", ")}</p>}
           {role.skills.length > 0 && <p>Skills · {role.skills.join(", ")}</p>}
-          <p>Routes · {role.routes.join(", ")}</p>
+          {role.inputs.length > 0 && (
+            <p>
+              Inputs ·{" "}
+              {role.inputs
+                .map(
+                  (v) =>
+                    v.name +
+                    (v.type === v.name ? "" : " (" + v.type + ")") +
+                    (v.required ? "" : " optional"),
+                )
+                .join(", ")}
+            </p>
+          )}
+          {role.assumptions.map((assumption, index) => (
+            <p key={"assumption-" + index}>Assumption · {assumption}</p>
+          ))}
+          <dl className="gs-handoffs" aria-label={"Routes from " + role.title}>
+            {role.handoffs.map(({ port, type, meaning, targets }) => (
+              <div key={port}>
+                <dt>
+                  {port} <small>{type === port ? "" : type}</small>
+                </dt>
+                {meaning && <dd>{meaning}</dd>}
+                {targets.map((to) => {
+                  const key = role.graph + "/" + to.node;
+                  return (
+                    <dd key={to.node + "/" + to.port}>
+                      <span aria-hidden="true">→ </span>
+                      {keys.has(key) ? (
+                        <button
+                          type="button"
+                          aria-label={"Inspect " + to.title + " from " + port}
+                          onClick={() => inspect(key)}
+                        >
+                          {to.title}
+                        </button>
+                      ) : (
+                        to.title
+                      )}{" "}
+                      · {to.port}
+                    </dd>
+                  );
+                })}
+              </div>
+            ))}
+          </dl>
           {role.stopConditions.map((stop, index) => (
             <p key={index}>Stop · {stop}</p>
           ))}
@@ -111,7 +174,9 @@ function ResearchPreview({
           </ul>
         </>
       )}
-      <small>A registry label alone cannot confirm company fit.</small>
+      {sectors.length > 0 && (
+        <small>A registry label alone cannot confirm company fit.</small>
+      )}
     </details>
   );
 }
@@ -135,7 +200,12 @@ export function EveBar({
   empty: boolean;
   testData: boolean;
   simulated?: boolean;
-  ask: (goal: string, brief?: BriefFields) => Promise<void>;
+  ask: (
+    goal: string,
+    brief?: BriefFields,
+    prior?: Proposal,
+    agents?: boolean,
+  ) => Promise<void>;
   apply: () => Promise<void>;
   dismiss: () => void;
 }) {
@@ -145,8 +215,11 @@ export function EveBar({
     setGoal(text);
     setSample(example);
   };
+  const [editing, setEditing] = useState<Proposal | null>(null);
+  const [revision, setRevision] = useState("");
   const [busy, setBusy] = useState(false);
   const [planning, setPlanning] = useState(false);
+  const [agentGraph, setAgentGraph] = useState(false);
   return (
     <section
       className="gs-eve"
@@ -215,30 +288,119 @@ export function EveBar({
               </>
             )}
           </div>
-          <div className="gs-line gs-proposal-actions">
-            <button
-              className="primary"
-              disabled={busy}
-              onClick={async () => {
+          {editing === proposal ? (
+            <form
+              className="gs-proposal-actions gs-revise"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (busy || revision.trim().length < 3) return;
                 setBusy(true);
                 try {
-                  await apply();
-                  changeGoal("");
+                  await ask(
+                    revision.trim(),
+                    undefined,
+                    proposal,
+                    empty && agentGraph,
+                  );
                 } finally {
                   setBusy(false);
                 }
               }}
             >
-              Apply
-            </button>
-            <button disabled={busy} onClick={dismiss}>
-              Dismiss
-            </button>
-          </div>
+              <label>
+                What should Eve change?
+                <textarea
+                  rows={3}
+                  disabled={busy}
+                  maxLength={agentGraph && empty ? 465 : 500}
+                  value={revision}
+                  onChange={(e) => setRevision(e.target.value)}
+                />
+              </label>
+              {reply && <p role="alert">{reply} The preview is unchanged.</p>}
+              <small>
+                {proposal.source === "simulation"
+                  ? "Simulated model"
+                  : "Up to $1 for this turn"}{" "}
+                · Nothing is saved.
+              </small>
+              <div className="gs-line">
+                <button
+                  type="submit"
+                  className="primary"
+                  disabled={busy || revision.trim().length < 3}
+                >
+                  {busy ? "Revising…" : "Update preview"}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setEditing(null)}
+                >
+                  Back
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="gs-line gs-proposal-actions">
+              <button
+                className="primary"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await apply();
+                    changeGoal("");
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Apply
+              </button>
+              {proposal.source !== "sample" && (
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    setRevision("");
+                    setEditing(proposal);
+                  }}
+                >
+                  Revise
+                </button>
+              )}
+              <button disabled={busy} onClick={dismiss}>
+                Dismiss
+              </button>
+            </div>
+          )}
         </div>
       ) : empty && planning ? null : (
         <>
-          {empty && <h2>What should Eve build?</h2>}
+          {empty && (
+            <>
+              <h2>What should Eve build?</h2>
+              <div className="gs-intent" role="group" aria-label="Graph type">
+                <button
+                  disabled={busy}
+                  aria-pressed={!agentGraph}
+                  onClick={() => setAgentGraph(false)}
+                >
+                  Market research
+                </button>
+                <button
+                  disabled={busy}
+                  aria-pressed={agentGraph}
+                  onClick={() => {
+                    setAgentGraph(true);
+                    if (sample) changeGoal("");
+                  }}
+                >
+                  Agent graph
+                </button>
+              </div>
+            </>
+          )}
           {reply && <p role="status">{reply}</p>}
           {busy ? (
             <p role="status">
@@ -256,6 +418,8 @@ export function EveBar({
                 await ask(
                   goal,
                   empty && sample ? exampleBrief(sample) : undefined,
+                  undefined,
+                  empty && agentGraph,
                 );
               } finally {
                 setBusy(false);
@@ -266,9 +430,13 @@ export function EveBar({
               <textarea
                 rows={2}
                 aria-label="Ask Eve to change this graph"
-                placeholder="Which companies should I find, and what should I check?"
+                placeholder={
+                  agentGraph
+                    ? "Describe the decision, the sources agents can use and what should change the handoff."
+                    : "Which companies should I find, and what should I check?"
+                }
                 value={goal}
-                maxLength={500}
+                maxLength={agentGraph && empty ? 465 : 500}
                 onChange={(e) => changeGoal(e.target.value)}
                 onKeyDown={(e) => {
                   if (
@@ -293,7 +461,7 @@ export function EveBar({
                       : "Describe a market plan or a change"
                   }
                   value={goal}
-                  maxLength={500}
+                  maxLength={agentGraph && empty ? 465 : 500}
                   onChange={(e) => changeGoal(e.target.value)}
                 />
               </>
@@ -301,12 +469,40 @@ export function EveBar({
             <button
               className="gs-icon"
               aria-label={empty && sample ? "Preview sample" : "Ask Eve"}
-              disabled={busy || disabled || goal.trim().length < 3}
+              disabled={
+                busy ||
+                disabled ||
+                goal.trim().length < 3 ||
+                (empty && agentGraph && goal.length > 465)
+              }
             >
               <ArrowUp size={14} />
             </button>
           </form>
-          {empty && (
+          {empty && agentGraph && simulated && (
+            <div className="gs-starters">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  changeGoal(
+                    "Compare dispatch and returns for the same supplier. Check https://linen.example/dispatch and https://linen.example/returns",
+                  )
+                }
+              >
+                Load fictional brief
+              </button>
+            </div>
+          )}
+          {empty && agentGraph && (
+            <p>
+              Start with a brief and approved sources. Edit each agent and its
+              connections before running.
+              {simulated &&
+                " This simulation takes two or three fictional page URLs."}
+            </p>
+          )}
+          {empty && !agentGraph && (
             <section className="gs-starters" aria-label="Research examples">
               <button
                 type="button"

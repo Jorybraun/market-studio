@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  previousPreview,
+  type GraphProposal,
+} from "../../../lib/agents/graph-builder/proposal";
 import { followUpRequest } from "../../../lib/workflow/follow-up";
 import {
   graphDefinition,
@@ -21,7 +25,6 @@ import {
   dataType,
   listOf,
   resultsOf,
-  type DataDefinition,
   type SavedData,
 } from "../../../lib/workflow/data";
 
@@ -120,30 +123,13 @@ export type Workspace = {
   simulatedPlanner?: boolean;
 };
 
-// Same shape as graphProposal in lib/agents/graph-builder.
-export type GraphChange =
-  | { type: "setDashboard"; view: NonNullable<GraphDefinition["dashboard"]> }
-  | { type: "rename"; name: string }
-  | {
-      type: "setPorts";
-      inputs: GraphDefinition["inputs"];
-      outputs: GraphDefinition["outputs"];
-    }
-  | { type: "addNode" | "replaceNode"; node: GraphNode }
-  | { type: "removeNode" | "disconnect"; id: string }
-  | { type: "connect"; edge: GraphEdge };
+export type GraphChange = GraphProposal["changes"][number];
 export type Proposal = {
   marketReview?: import("../../../lib/agents/graph-builder/market-review").MarketReview;
   source: "sample" | "eve" | "simulation";
   graph: string;
   baseDigest: string;
-  proposal: {
-    summary: string;
-    assumptions: string[];
-    subgraphs: GraphDefinition[];
-    data: DataDefinition[];
-    changes: GraphChange[];
-  };
+  proposal: GraphProposal;
   preview: GraphDefinition;
   ports: Record<string, Ports>;
 };
@@ -189,6 +175,7 @@ export const command = z.discriminatedUnion("op", [
     workspace,
     goal: z.string().trim().min(3).max(500),
     research: z.record(z.string(), z.json()).optional(),
+    previous: previousPreview.optional(),
     selected: id.optional(),
     ...draft,
   }),
@@ -455,12 +442,28 @@ export function changes(before: Draft, after: Draft) {
 }
 
 // Gives a position to every card that has none, to the right of what feeds it.
+export function nativeCard(node: GraphNode) {
+  return (
+    node.kind === "operation" &&
+    (node.operation === "company-specialist" ||
+      (node.operation === "agent" && node.revision >= 3))
+  );
+}
+export const teamCanvas = (graph: GraphDefinition) =>
+  graph.nodes.length > 1 &&
+  graph.nodes.every(nativeCard) &&
+  !Object.keys(graph.inputs).length;
+
 export function place(
   definition: GraphDefinition,
   layout: GraphLayout,
 ): GraphLayout {
   const next: GraphLayout = {};
-  const waiting = new Set(["input", ...definition.nodes.map((n) => n.id)]);
+  const team = teamCanvas(definition);
+  const waiting = new Set([
+    ...(team ? [] : ["input"]),
+    ...definition.nodes.map((n) => n.id),
+  ]);
   if (Object.keys(definition.outputs).length) waiting.add("output");
   for (const key of waiting)
     if (layout[key]) {
@@ -477,18 +480,24 @@ export function place(
     const before = sources(key).flatMap((x) => next[x] ?? []);
     let { x, y } = before.length
       ? {
-          x: Math.max(...before.map((p) => p.x)) + 285,
-          y: before[0].y,
+          x: Math.max(...before.map((p) => p.x)) + (team ? 345 : 285),
+          y: team
+            ? (Math.min(...before.map((p) => p.y)) +
+                Math.max(...before.map((p) => p.y))) /
+              2
+            : before[0].y,
         }
       : { x: 40, y: 80 };
     x = Math.round(x);
     y = Math.round(y);
     while (
       Object.values(next).some(
-        (p) => Math.abs(p.x - x) < 240 && Math.abs(p.y - y) < 150,
+        (p) =>
+          Math.abs(p.x - x) < (team ? 290 : 240) &&
+          Math.abs(p.y - y) < (team ? 270 : 150),
       )
     )
-      y += 190;
+      y += team ? 295 : 190;
     next[key] = { x, y };
   }
   return next;

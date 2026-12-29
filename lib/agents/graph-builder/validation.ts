@@ -1,3 +1,8 @@
+import {
+  agentGraphProblems,
+  agentHandoffProblems,
+  connectedAgents,
+} from "./agent-graph";
 import type {
   GraphDefinition,
   OperationCatalog,
@@ -11,6 +16,8 @@ export type SavedGraph = { revision: number; definition: GraphDefinition };
 
 export type BuildRequest = {
   goal: string;
+  composingAgents?: boolean;
+  previous?: GraphProposal;
   current: SavedGraph;
   // The step the operator has selected on the canvas.
   selected?: string;
@@ -91,9 +98,33 @@ export function validateProposal(
   const graphs = draftGraphs(preview, library, proposal.subgraphs);
   for (const [key, graph] of graphs) {
     if (graph === preview) continue;
-    for (const problem of request.validate(graph, library, proposal.data))
+    for (const problem of [
+      ...request.validate(graph, library, proposal.data),
+      ...agentHandoffProblems(graph),
+    ])
       problems.push(key + ": " + problem);
   }
   problems.push(...request.validate(preview, library, proposal.data));
+  const blank =
+    !request.current.definition.nodes.length &&
+    !Object.keys(request.current.definition.inputs).length &&
+    !Object.keys(request.current.definition.outputs).length;
+  const team =
+    blank &&
+    (request.composingAgents ||
+      (preview.nodes.length > 1 &&
+        preview.nodes.every(
+          (n) =>
+            n.kind === "operation" &&
+            n.operation === "agent" &&
+            n.revision === 3,
+        )) ||
+      (request.previous &&
+        connectedAgents(
+          applyPatch(request.current.definition, request.previous.changes),
+        )));
+  problems.push(
+    ...(team ? agentGraphProblems(preview) : agentHandoffProblems(preview)),
+  );
   return { problems, preview, graphs, library };
 }

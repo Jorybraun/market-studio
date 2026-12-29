@@ -12,6 +12,7 @@ import {
   planningModels,
   researchBindingProblems,
 } from "./agents/graph-builder/market-catalogue";
+import { applyPatch } from "./agents/graph-builder/patch";
 import { buildGraph } from "./agents/graph-builder";
 import { researchProposal } from "./agents/graph-builder/research";
 import {
@@ -376,6 +377,28 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
         revision: await storage.saveData(c.definition, c.baseRevision),
       } satisfies SavedData;
     case "propose": {
+      let visible = c.definition;
+      if (c.previous) {
+        if (c.research)
+          throw new Refused("Choose a sample or a revision.", 422);
+        if (c.previous.baseDigest !== digest(c.definition))
+          throw new Refused("This graph changed. Request a fresh preview.");
+        if (Buffer.byteLength(JSON.stringify(c.previous.proposal)) > 64_000)
+          throw new Refused(
+            "This preview is too large to revise in one turn. Narrow the draft first.",
+            422,
+          );
+        try {
+          visible = applyPatch(c.definition, c.previous.proposal.changes);
+        } catch {
+          throw new Refused(
+            "The previous changes no longer fit this graph.",
+            422,
+          );
+        }
+      }
+      if (c.selected && !visible.nodes.some((node) => node.id === c.selected))
+        throw new Refused("Choose a step in the draft", 422);
       if (c.research) {
         const existing = (await storage.graphs()).map((g) => g.graph);
         try {
@@ -420,6 +443,19 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
           422,
         );
       const library = await loadAll(server);
+      const data = await storage.allData();
+      const prior = c.previous?.proposal;
+      if (
+        prior &&
+        (prior.subgraphs.some(({ id }) =>
+          library.some((g) => g.definition.id === id),
+        ) ||
+          prior.data.some(({ id }) => data.some((d) => d.definition.id === id)))
+      )
+        throw new Refused(
+          "A draft graph or record ID is now in use. Request a fresh preview.",
+          422,
+        );
       // Data Eve proposes is not saved until the operator applies it.
       const withData = (drafts: readonly DataDefinition[]) =>
         createOperationCatalog({
@@ -431,12 +467,13 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
       const result = await buildGraph(
         {
           goal: c.goal,
+          previous: c.previous?.proposal,
           models: planningModels(server.dependencies),
           selected: c.selected,
           current: { revision: 0, definition: c.definition },
           library: library.filter((g) => g.definition.id !== c.definition.id),
           catalog,
-          data: await storage.allData(),
+          data,
           validate: (graph, all, drafts) => [
             ...checkGraph(graph, all, withData(drafts)),
             ...researchBindingProblems(server.dependencies, graph),

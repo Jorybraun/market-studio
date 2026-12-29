@@ -1000,6 +1000,12 @@ test.each(assignments)(
       skills: expect.arrayContaining([skill]),
       site: brief.site,
       goal: brief.question,
+      inputs: [{ name: "company", type: "company", required: true }],
+      handoffs: [
+        { targets: [{ node: initial, port: "company" }] },
+        { port: expected.route, targets: [{ node: revised, port: "company" }] },
+        { port: "unknown", targets: [{ node: "output", port: "result" }] },
+      ],
       spendingLimitCents: 10,
     });
     expect(actionChange(before, after, expected)).toBe(true);

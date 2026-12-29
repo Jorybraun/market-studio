@@ -20,3 +20,10 @@ export const graphProposal = z.strictObject({
   changes: graphPatch,
 });
 export type GraphProposal = z.infer<typeof graphProposal>;
+
+// Accept only the earlier patch. Studio's full result also contains ports,
+// a computed preview and the graph digest, none of which are model context.
+export const previousPreview = z.strictObject({
+  baseDigest: z.string().min(1).max(1_000_000),
+  proposal: graphProposal,
+});
