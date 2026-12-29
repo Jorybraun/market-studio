@@ -563,7 +563,7 @@ export default function EmployerBoards({ close }: { close: () => void }) {
               ? (data.packet?.account.name ?? data.receipt.account)
               : "PIPEY employers"}
           </h2>
-          <small>Saved watchlist · not workflow results</small>
+          <small>Saved watchlist · separate from plan results</small>
         </div>
         <button
           className="quiet push"
