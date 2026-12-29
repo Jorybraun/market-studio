@@ -608,7 +608,7 @@ export class SqliteWorkflowStorage implements WorkflowStorage {
     });
   }
 
-  async startEffect(lease: Lease, effect: NewEffect) {
+  async startEffect(lease: Lease, effect: NewEffect, cardLimitMicros?: number) {
     this.leased(lease, () => {
       const run = this.store.one<{ grants: string }>(
         "select grants from workflow_runs where id=?",
@@ -625,6 +625,15 @@ export class SqliteWorkflowStorage implements WorkflowStorage {
       )!;
       if (spent + effect.maxCostMicros > grant.budgetMicros)
         throw new BudgetExceeded("The budget for " + grant.id + " is used up");
+      if (cardLimitMicros !== undefined) {
+        const card = this.store.one<{ spent: number }>(
+          "select coalesce(sum(coalesce(cost,reserved)),0) spent from workflow_effects where run=? and path=?",
+          lease.run,
+          json(effect.path),
+        )!;
+        if (card.spent + effect.maxCostMicros > cardLimitMicros)
+          throw new BudgetExceeded("The card spending limit is used up");
+      }
       this.store.write(
         "insert into workflow_effects values(?,?,?,?,?,?,?,'started',null,null,null,?)",
         lease.run,

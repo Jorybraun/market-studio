@@ -159,7 +159,12 @@ export interface WorkflowStorage {
 
   note(lease: Lease, note: Note): Promise<void>;
   complete(lease: Lease, outcome: Outcome, summary: string): Promise<void>;
-  startEffect(lease: Lease, effect: NewEffect): Promise<void>;
+  // Reserve against the run grant and the exact card invocation in one transaction.
+  startEffect(
+    lease: Lease,
+    effect: NewEffect,
+    cardLimitMicros?: number,
+  ): Promise<void>;
   finishEffect(
     lease: Lease,
     effect: Pick<Effect, "path" | "key" | "attempt">,

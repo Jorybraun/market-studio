@@ -23,6 +23,7 @@ export interface Host {
   ): Promise<{ port: string; value: Json }>;
   note(note: Note): Promise<void>;
   collected?(path: Path): string | undefined;
+  replayedFailure?(path: Path): string | undefined;
 }
 
 export type ItemResult =
@@ -318,7 +319,13 @@ export class Program {
               status: "failed",
               summary: error.message,
             });
-          return { key, status: "failed", error: error.message };
+          // Old workers recorded whichever failure arrived first. Replaying
+          // the children still checks their outcomes, including successful siblings.
+          return {
+            key,
+            status: "failed",
+            error: this.host.replayedFailure?.(path) ?? error.message,
+          };
         }
       },
       stop,

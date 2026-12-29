@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   body,
   catalogOf,
@@ -172,6 +172,90 @@ test("only explicit retry advances a stopped item after a sibling decision, reus
   expect(attempts).toEqual([1, 2, 2, 3]);
   expect((await next.workflow.replay(id)).status).toBe("same");
   expect(calls).toEqual([1, 2, 3]);
+});
+
+test("replay respects the recorded sibling failure order and still checks the successful sibling", async () => {
+  const branch = (name: string) =>
+    operation(
+      name,
+      {
+        inputs: { in: number },
+        outputs: { out: number },
+      },
+      async () => {
+        if (name === "kept") return emit(10);
+        throw Error(name + " failed");
+      },
+    );
+  const children = graph(
+    "item",
+    { item: number },
+    { result: number },
+    [op("first"), op("second"), op("kept"), op("combine")],
+    [
+      "input.item > first.in",
+      "input.item > second.in",
+      "input.item > kept.in",
+      "first.out > combine.a",
+      "second.out > combine.b",
+      "kept.out > combine.c",
+      "combine.out > output.result",
+    ],
+  );
+  const session = connect(
+    workspace(),
+    catalogOf(
+      branch("first"),
+      branch("second"),
+      branch("kept"),
+      operation(
+        "combine",
+        {
+          inputs: { a: number, b: number, c: number },
+          outputs: { out: number },
+        },
+        async () => emit(0),
+      ),
+    ),
+  );
+  const { workflow, storage } = session;
+  const id = await start(
+    session,
+    await save(session, children, list("collect")),
+    { items: [rows[0]] },
+  );
+  const completed = (await storage.run(id))!;
+  const trace = await storage.trace(id);
+  expect(completed.status).toBe("complete");
+  expect(
+    trace.some((t) => t.path.at(-1) === "kept" && t.status === "complete"),
+  ).toBe(true);
+  // Emulate the persisted result from a worker whose second branch finished
+  // first. Only the read view changes. No legacy tables are mutated.
+  const outputs = {
+    results: [{ key: rows[0].key, status: "failed", error: "second failed" }],
+  };
+  vi.spyOn(storage, "run").mockResolvedValue({ ...completed, outputs });
+  vi.spyOn(storage, "trace").mockResolvedValue(
+    trace.map((t) =>
+      t.path.length === 2 && t.status === "failed"
+        ? { ...t, summary: "second failed" }
+        : t,
+    ),
+  );
+  expect(await workflow.replay(id)).toEqual({
+    status: "same",
+    outputs,
+    changes: [],
+    missing: [],
+  });
+  const outcomes = await storage.outcomes(id);
+  vi.spyOn(storage, "outcomes").mockResolvedValue(
+    outcomes.map((o) => ({ ...o, value: 11 })),
+  );
+  expect((await workflow.replay(id)).changes).toEqual([
+    expect.objectContaining({ path: ["each", "item:r/1", "kept"] }),
+  ]);
 });
 
 test("a held item inside a collected loop pass stays pending, never a failed item", async () => {

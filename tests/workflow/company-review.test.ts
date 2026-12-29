@@ -221,6 +221,44 @@ test("a reviewed site counts only its own completed branch and replays offline",
   const completed = (await storage.run(snapshot.id))!;
   const outcomes = await storage.outcomes(snapshot.id);
   const effects = await storage.effects(snapshot.id);
+  const accepted = effects.find(
+    (e) => e.path.at(-1) === "verifier" && e.state === "done",
+  )!;
+  expect(accepted.key).toBe("step:1");
+  const earlier = { ...accepted, value: { text: "malformed", costMicros: 0 } };
+  const terminal = { ...accepted, key: "step:2" };
+  const checked = (calls: typeof effects) =>
+    verifiedCompanyOutputs(
+      {
+        graph: storage.graph.bind(storage),
+        effects: async () => [
+          ...effects.filter((e) => e !== accepted),
+          ...calls,
+        ],
+      },
+      completed,
+      outcomes,
+    );
+  expect(await checked([earlier, terminal])).toEqual(new Set(["dispatch"]));
+  expect(await checked([earlier])).toEqual(new Set());
+  expect(await checked([earlier, { ...terminal, receipt: null }])).toEqual(
+    new Set(),
+  );
+  expect(
+    await checked([
+      earlier,
+      {
+        ...terminal,
+        value: {
+          text: JSON.stringify({
+            action: "answer",
+            output: "evidence",
+            value: {},
+          }),
+        },
+      },
+    ]),
+  ).toEqual(new Set());
   for (const role of ["reader", "verifier", "page"]) {
     const missing = {
       graph: storage.graph.bind(storage),

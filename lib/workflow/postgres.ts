@@ -614,7 +614,7 @@ export class PostgresWorkflowStorage implements WorkflowStorage {
     });
   }
 
-  async startEffect(lease: Lease, effect: NewEffect) {
+  async startEffect(lease: Lease, effect: NewEffect, cardLimitMicros?: number) {
     await this.leased(lease, async () => {
       const run = (await this.db.one<{ grants: string }>(
         "select grants from workflow_runs where id=? for update",
@@ -631,6 +631,15 @@ export class PostgresWorkflowStorage implements WorkflowStorage {
       ))!;
       if (Number(spent) + effect.maxCostMicros > grant.budgetMicros)
         throw new BudgetExceeded("The budget for " + grant.id + " is used up");
+      if (cardLimitMicros !== undefined) {
+        const card = (await this.db.one<{ spent: string | number }>(
+          "select coalesce(sum(coalesce(cost,reserved)),0) spent from workflow_effects where run=? and path=?",
+          lease.run,
+          json(effect.path),
+        ))!;
+        if (Number(card.spent) + effect.maxCostMicros > cardLimitMicros)
+          throw new BudgetExceeded("The card spending limit is used up");
+      }
       await this.db.write(
         "insert into workflow_effects(run,path,key,attempt,grant_id,input_hash,reserved,state,created) values(?,?,?,?,?,?,?,'started',?)",
         lease.run,

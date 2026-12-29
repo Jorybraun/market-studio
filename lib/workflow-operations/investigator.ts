@@ -1,6 +1,5 @@
 import { z } from "zod";
 import {
-  coverageRow,
   critique,
   dimensions,
   lens,
@@ -9,10 +8,11 @@ import {
   type StudyState,
 } from "../workflow/enrichment-study";
 import type { OperationContext } from "../workflow/contract";
+import { studyEvidence } from "../workflow/study-evidence";
 import { defineOperation, toJson } from "./define";
 import { need, type OperationDependencies } from "./dependencies";
 import { researchModelRefs } from "./models";
-import { digest, type Cohort } from "./values";
+import { digest } from "./values";
 
 const defaultGoal =
   "Which missing evidence would most improve our ability to choose the next company to investigate?";
@@ -28,7 +28,7 @@ const brainstorm =
 const challenge =
   common +
   " Independently challenge the proposal. Reject unsafe, untestable and redundant suggestions. Revise weak joins, vague tests and unaddressed alternatives. Shortlisting only queues the plan for human review.";
-const response = z.discriminatedUnion("action", [
+export const studyAction = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("inspect"), kind: lens }),
   z.strictObject({ action: z.literal("propose"), proposal: proposedTest }),
   z.strictObject({ action: z.literal("stop") }),
@@ -39,24 +39,6 @@ const modelConfig = z.strictObject({
   spendingLimitCents: z.int().min(1).max(100).default(10),
 });
 
-// The tools expose aggregates only. Unchecked proposals and missing sources
-// cannot improve coverage. A checked alternative is still a checked fact.
-function summarize(cohort: Cohort | undefined): StudyState["coverage"] {
-  if (!cohort) return [];
-  return dimensions.map((kind) => {
-    const count = { kind, supported: 0, contrary: 0, both: 0, unresolved: 0 };
-    for (const company of cohort.members) {
-      const claims = company.claims.filter((c) => c.kind === kind);
-      const yes = claims.some((c) => c.status === "supported");
-      const no = claims.some((c) => c.status === "contradicted");
-      if (yes && no) count.both++;
-      else if (yes) count.supported++;
-      else if (no) count.contrary++;
-      else count.unresolved++;
-    }
-    return coverageRow.parse(count);
-  });
-}
 const frame = defineOperation({
   id: "measure-research-gaps",
   title: "Measure research gaps",
@@ -95,7 +77,7 @@ const frame = defineOperation({
         cohort: cohort?.id ?? null,
         companies,
         held,
-        coverage: summarize(cohort),
+        coverage: cohort ? studyEvidence(cohort.members).coverage : [],
         history: [],
         stop: cohort && !companies ? "empty cohort" : null,
       },
@@ -230,7 +212,7 @@ export function enrichmentStudyOperations(dependencies: OperationDependencies) {
             tools,
             stepsLeft: config.maxSteps - step + 1,
           },
-          response,
+          studyAction,
         );
         if ("stop" in reply) return finish(study, reply.stop);
         const value = reply.result;

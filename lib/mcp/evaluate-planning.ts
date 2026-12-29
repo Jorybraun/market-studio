@@ -1,14 +1,21 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import { runDataMode } from "../../app/components/graph-studio/model";
 import {
+  isFixtureSource,
+  runDataMode,
+} from "../../app/components/graph-studio/model";
+import {
+  critique,
   dimensions,
   lens,
+  studyPitch,
   studyState,
   type StudyState,
 } from "../workflow/enrichment-study";
 import { digest } from "../workflow/json";
-import type { Outcome, WorkflowStorage } from "../workflow/storage";
+import type { Effect, Outcome, WorkflowStorage } from "../workflow/storage";
+import { studyEvidence } from "../workflow/study-evidence";
+import { studyAction } from "../workflow-operations/investigator";
 import {
   digest as cohortDigest,
   portTypes,
@@ -60,7 +67,11 @@ const accepts = (
 
 // Compare the coverage the planner could inspect. A new cohort digest alone
 // can reflect a changed timestamp or receipt without a change in evidence.
-function snapshot(study: StudyState, outcomes: Outcome[]) {
+function snapshot(
+  study: StudyState,
+  outcomes: Outcome[],
+  mode: "test" | "live",
+) {
   const { cohort, companies, held, coverage, history, stop, ...brief } = study;
   const empty = cohort !== null && !companies;
   const initial = {
@@ -117,31 +128,18 @@ function snapshot(study: StudyState, outcomes: Outcome[]) {
   const accounts = members.map((c) => c.accountId);
   if (accounts.some((a) => !a.trim()) || !unique(accounts))
     throw Error("Invalid cohort account IDs");
-  const cells = dimensions.map((kind) => {
-    const counts = { kind, supported: 0, contrary: 0, both: 0, unresolved: 0 };
-    const states = members.map((company) => {
-      const statuses = new Set(
-        company.claims.filter((c) => c.kind === kind).map((c) => c.status),
-      );
-      const state = statuses.has("supported")
-        ? statuses.has("contradicted")
-          ? "both"
-          : "supported"
-        : statuses.has("contradicted")
-          ? "contrary"
-          : "unresolved";
-      counts[state]++;
-      return state;
-    });
-    if (
-      !isDeepStrictEqual(
-        counts,
-        coverage.find((row) => row.kind === kind),
-      )
-    )
-      throw Error("Study coverage disagrees with the frozen cohort");
-    return states;
-  });
+  const measured = studyEvidence(members);
+  for (const source of measured.sources) {
+    if (!source) throw Error("Ungrounded checked claim in frozen cohort");
+    const fixture = isFixtureSource(
+      source.origin,
+      new URL(source.url).hostname,
+    );
+    if (fixture !== (mode === "test"))
+      throw Error("Study evidence disagrees with run provenance");
+  }
+  if (!isDeepStrictEqual(coverage, measured.coverage))
+    throw Error("Study coverage disagrees with the frozen cohort");
   return {
     population: digest([
       brief,
@@ -150,8 +148,107 @@ function snapshot(study: StudyState, outcomes: Outcome[]) {
       accounts,
       sample.held.map((h) => h.accountId).sort(),
     ]),
-    cells,
+    cells: measured.cells,
   };
+}
+
+const receipt = z.object({
+  id: z.string().trim().min(1),
+  model: z.string().trim().min(1),
+});
+const answer = z.object({
+  text: z.string(),
+  costMicros: z.int().nonnegative().nullable(),
+});
+
+// Match the actual operation paths so a receipt from another round or an
+// unrelated model call cannot stand in for either side of the review.
+function verifyStudyCalls(
+  study: StudyState,
+  outcomes: Outcome[],
+  effects: Effect[],
+  mode: "test" | "live",
+) {
+  if (study.stop === "empty cohort" && effects.length)
+    throw Error("Unexpected model calls for empty cohort");
+  function replies<S extends z.ZodType>(node: Outcome | undefined, schema: S) {
+    if (!node) throw Error("Missing recorded study outcome");
+    // Timestamps may tie in storage. The step keys are local to each path.
+    const calls = effects
+      .filter((e) => e.state === "done" && isDeepStrictEqual(e.path, node.path))
+      .sort((a, b) => a.key.localeCompare(b.key));
+    if (!calls.length) throw Error("Missing completed study model receipt");
+    return calls.map((effect, i) => {
+      const proof = receipt.safeParse(effect.receipt).data;
+      const value = answer.safeParse(effect.value).data;
+      if (
+        effect.grant !== "model.call" ||
+        effect.key !== "study:" + (i + 1) ||
+        !proof ||
+        proof.id === "not reported" ||
+        !value ||
+        value.costMicros !== effect.costMicros
+      )
+        throw Error("Invalid study model receipt");
+      if (mode === "live" && /^(fixture-|test-|local$)/.test(proof.id))
+        throw Error("Study model receipt disagrees with run provenance");
+      try {
+        return {
+          model: proof.model,
+          reply: schema.parse(JSON.parse(value.text)),
+        };
+      } catch {
+        throw Error("Invalid recorded study model reply");
+      }
+    });
+  }
+  const state = (rounds: number) => ({
+    ...study,
+    history: study.history.slice(0, rounds),
+    stop: rounds === study.rounds ? study.stop : null,
+  });
+  for (const [i, { proposal, review }] of study.history.entries()) {
+    const designer = outcomes.find(
+      (o) =>
+        o.port === "proposal" &&
+        isDeepStrictEqual(studyPitch.safeParse(o.value).data?.study, state(i)),
+    );
+    const pitch = studyPitch.safeParse(designer?.value).data;
+    const design = replies(designer, studyAction);
+    const last = design.at(-1)!.reply;
+    const inspections = design
+      .slice(0, -1)
+      .map(({ reply }) => (reply.action === "inspect" ? reply.kind : null));
+    if (
+      !pitch ||
+      design.some((call) => call.model !== pitch.author) ||
+      inspections.includes(null) ||
+      !inspections.includes(proposal.kind) ||
+      last.action !== "propose" ||
+      !isDeepStrictEqual(last.proposal, proposal) ||
+      !isDeepStrictEqual(pitch.proposal, proposal)
+    )
+      throw Error("Designer receipts disagree with the recorded study");
+    const critic = outcomes.find(
+      (o) =>
+        o.port === (i + 1 === study.rounds ? "complete" : "next") &&
+        isDeepStrictEqual(o.value, state(i + 1)),
+    );
+    const checks = replies(critic, critique);
+    if (
+      checks.length !== 1 ||
+      checks[0].model === pitch.author ||
+      !isDeepStrictEqual(checks[0].reply, review)
+    )
+      throw Error("Critic receipt disagrees with the recorded study");
+  }
+  if (study.stop === "abstained") {
+    const terminal = outcomes.find(
+      (o) => o.port === "complete" && isDeepStrictEqual(o.value, study),
+    );
+    if (replies(terminal, studyAction).at(-1)!.reply.action !== "stop")
+      throw Error("Missing recorded designer abstention");
+  }
 }
 
 async function score(storage: Storage, expected: z.infer<typeof label>) {
@@ -164,10 +261,12 @@ async function score(storage: Storage, expected: z.infer<typeof label>) {
   if (!result.success || !result.data.stop)
     throw Error("Missing complete experiments output");
   const { history, cohort, companies, held, stop } = result.data;
-  const sample = snapshot(result.data, await storage.outcomes(run.id));
-  const effects = (await storage.effects(run.id)).filter(
-    (e) => e.grant === "model.call" && e.key.startsWith("study:"),
+  const outcomes = await storage.outcomes(run.id);
+  const sample = snapshot(result.data, outcomes, mode);
+  const effects = (await storage.effects(run.id)).filter((e) =>
+    e.key.startsWith("study:"),
   );
+  verifyStudyCalls(result.data, outcomes, effects, mode);
   const observed = {
     first: history[0]?.proposal.kind ?? null,
     priority:

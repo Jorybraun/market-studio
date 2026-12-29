@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { GraphDefinition } from "./contract";
+import type { GraphDefinition, Json } from "./contract";
 import { graphKey } from "./graph";
 import { digest } from "./json";
 import type { Effect, Outcome, Run, WorkflowStorage } from "./storage";
@@ -28,6 +28,47 @@ const pageReceipt = z.object({
   problem: z.null(),
 });
 const modelReceipt = z.object({ model: z.string(), id: z.string().min(1) });
+
+const answer = z.object({
+  action: z.literal("answer"),
+  output: z.literal("evidence"),
+  value: z.record(z.string(), z.json()),
+});
+
+// Earlier steps may have returned unusable JSON. Only the final answer in
+// the contiguous sequence can establish the reviewed observation.
+function finalAnswerMatches(
+  calls: readonly Effect[],
+  model: Json,
+  emitted: Record<string, Json>,
+) {
+  const ordered = calls
+    .filter((call) => call.state === "done")
+    .sort((a, b) => a.key.localeCompare(b.key, "en", { numeric: true }));
+  const last = ordered.at(-1);
+  if (!last || ordered.some((call, i) => call.key !== "step:" + (i + 1)))
+    return false;
+  const receipt = modelReceipt.safeParse(last.receipt).data;
+  const text = z.object({ text: z.string() }).safeParse(last.value).data?.text;
+  if (!text || !receipt || receipt.model !== model) return false;
+  try {
+    const fenced = /^\s*\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}\s*$/.exec(text);
+    const fields = answer.parse(JSON.parse(fenced?.[1] ?? text)).value;
+    if (Object.keys(fields).some((key) => !Object.hasOwn(emitted, key)))
+      return false;
+    return Object.entries(emitted).every(([key, value]) => {
+      const field = Object.hasOwn(fields, key) ? fields[key] : null;
+      // The card fills in omitted unknown fields on the way to the journal.
+      const expected =
+        field && typeof field === "object" && !Array.isArray(field)
+          ? { evidence: [], ...field }
+          : { value: field, evidence: [] };
+      return digest(expected) === digest(value);
+    });
+  } catch {
+    return false;
+  }
+}
 
 // Only the reviewed scope operation can turn a verifier's proposal into a
 // match. Each receipt and checkpoint must belong to this exact invocation.
@@ -68,12 +109,10 @@ function recordedReview(
       !proposal ||
       typeof proposal !== "object" ||
       Array.isArray(proposal) ||
-      !effects.some(
-        (e) =>
-          here(e.path, role) &&
-          e.grant === "model.call" &&
-          e.state === "done" &&
-          modelReceipt.safeParse(e.receipt).data?.model === node.config.model,
+      !finalAnswerMatches(
+        effects.filter((e) => here(e.path, role) && e.grant === "model.call"),
+        node.config.model,
+        proposal,
       )
     )
       return;
