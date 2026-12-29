@@ -92,6 +92,8 @@ Use ask_eve to propose a dashboard on a graph. Choose coverage, contradictions, 
 
 For a connected team of 2–12 agents use compose_agent_graph with draft, version and team. Give the team a name, optional inputs and agents. Choose each role, tool scope, question, stop conditions and routes. Use list_data first. On every input and route set record to the saved type ID and recordRevision to the exact positive revision. Set list to true for keyed rows. Include targets such as [{agent:"reviewer",input:"observation"}] for a handoff or [{agent:"output",input:"finding"}] for a final result. Give each route a name and when to use it. All targets on the selected route receive that record. Each agent also has an unanswered exit.
 
+A target such as {agent:"checker",input:"primary"} is required by default. Use {agent:"checker",input:"corroboration",required:false} on another agent's route to let the checker proceed without that record. It waits for both branches to settle. Missing primary evidence skips the checker. Missing corroboration is unknown and cannot count for or against a claim. Keep at least one required input. Supplied graph inputs and lookup sources must stay required. Omit required on graph results. Alternatives feeding one port must be mutually exclusive and agree on type, revision, list shape and requiredness. Give simultaneous deliveries separate ports.
+
 The tool updates only the draft. A failed composition leaves its version unchanged. Inspect individual cards with inspect_agent_graph, refine them using edit_graph, then compare before saving. For a single card or a mixed workflow use edit_graph. For help designing the team or proposing new schemas use ask_eve.
 
 ## Ask Eve to compose or revise a workflow

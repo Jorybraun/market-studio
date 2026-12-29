@@ -14,12 +14,14 @@ import {
   type TraceEvent,
 } from "./contract";
 import { Failure, Held, pause, Program, type Host } from "./compile";
+import { agentInputProblems } from "./agent-handoffs";
 import { checkInputEvidence } from "./data";
 import {
   checkGraph,
   graphKey,
   loadLibrary,
   nodePorts,
+  pinnedInputProblems,
   type GraphRef,
   type Library,
 } from "./graph";
@@ -151,17 +153,24 @@ export class Workflow {
       return parsed.error.issues.map(
         ({ path, message }) => (path.join(".") || "Graph") + ": " + message,
       );
-    return checkGraph(
-      parsed.data,
-      await this.children(parsed.data),
-      this.catalog,
-    );
+    const children = await this.children(parsed.data);
+    return [
+      ...checkGraph(parsed.data, children, this.catalog),
+      ...pinnedInputProblems(children),
+    ];
   }
 
   /** Unfinished graphs can be saved. start() refuses to run one. */
   async save(value: unknown, expectedRevision: number, layout?: GraphLayout) {
     const parsed = graphDefinition.safeParse(value);
     if (!parsed.success) throw new InvalidGraph(await this.check(value));
+    // Studio permits unfinished layouts, but a new revision must never
+    // silently turn an evidence-gated reviewer into an unconditional call.
+    const issues = [
+      ...agentInputProblems(parsed.data),
+      ...pinnedInputProblems(await this.children(parsed.data)),
+    ];
+    if (issues.length) throw new InvalidGraph(issues);
     const ref = await this.storage.saveGraph(parsed.data, expectedRevision);
     if (layout) await this.storage.saveLayout(ref, layout);
     return ref;

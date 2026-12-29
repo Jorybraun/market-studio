@@ -50,6 +50,53 @@ test("a tool-only reader needs a reachable source and time to answer", () => {
   );
 });
 
+test("a reviewer needs a wired primary, but an independent root and a supplied primary remain valid", () => {
+  const g = team(3, "source.example");
+  const [reader, reviewer] = g.nodes;
+  if (reader.kind !== "operation" || reviewer.kind !== "operation")
+    throw Error("Expected agent cards");
+  g.inputs = { source: port("finding") };
+  reader.config.inputs = [];
+  reviewer.config.inputs = [
+    { name: "finding", type: "finding", required: false },
+    { name: "primary", type: "finding" },
+  ];
+  const required =
+    "review needs at least one connected required evidence input.";
+  // A disconnected required input and an unanswered exit are not evidence.
+  expect(agentHandoffProblems(g)).toEqual([required]);
+  const wire = {
+    id: "supply",
+    from: { node: "research", port: "unanswered" },
+    to: { node: "review", port: "primary" },
+  };
+  g.edges.push(wire);
+  expect(agentHandoffProblems(g)).toEqual([required]);
+  wire.from = { node: "input", port: "source" };
+  expect(agentHandoffProblems(g)).toEqual([]);
+  // Even a root with its own page reader cannot search an optional supply.
+  reader.config.inputs = [{ name: "terms", type: "finding", required: false }];
+  g.edges.push({
+    id: "terms",
+    from: { node: "input", port: "source" },
+    to: { node: "research", port: "terms" },
+  });
+  g.inputs.source.required = false;
+  expect(agentHandoffProblems(g)).toEqual([]);
+  reader.config.maxSteps = 1;
+  expect(agentHandoffProblems(g)).toContainEqual(
+    expect.stringMatching(/research needs at least one connected required/),
+  );
+  reader.config.maxSteps = 2;
+  reader.revision = 4;
+  reader.config.lookups = [{ input: "terms" }];
+  expect(agentHandoffProblems(g)).toEqual([
+    "research.terms is a lookup input and must be required.",
+  ]);
+  reader.config.inputs = [{ name: "terms", type: "finding" }];
+  expect(agentHandoffProblems(g)).toEqual([]);
+});
+
 test("manual wiring refuses simultaneous supplies to one port before a run exists", async () => {
   const session = connect(workspace(), createOperationCatalog());
   const g = team(3, "source.example");

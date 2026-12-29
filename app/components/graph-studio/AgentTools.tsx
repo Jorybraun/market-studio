@@ -120,7 +120,8 @@ export function AgentTools({
     );
   }
   const lookups = rows(config.lookups);
-  const inputNames = rows(config.inputs).flatMap(({ name, type }) =>
+  const inputNames = rows(config.inputs).flatMap(({ name, type, required }) =>
+    required !== false &&
     typeof name === "string" &&
     name &&
     typeof type === "string" &&
@@ -176,7 +177,7 @@ export function AgentTools({
         <div className="gs-reader">
           <h4>Input lookups</h4>
           <p>
-            Give the agent a named search over one wired record or list. Only
+            Give the agent a named search over one required record or list. Only
             matching cited fields go to the model. Removing the lookup makes the
             input available directly.
           </p>
@@ -196,7 +197,7 @@ export function AgentTools({
                   >
                     {!inputNames.includes(String(row.input)) && (
                       <option value={String(row.input)} disabled>
-                        Missing input · {String(row.input)}
+                        Missing or optional input · {String(row.input)}
                       </option>
                     )}
                     {inputNames.map((name) => (
@@ -245,7 +246,7 @@ export function AgentTools({
           })}
           {!inputNames.length && (
             <small>
-              Add a typed record or list under Inputs to enable a lookup.
+              Add a required record or list under Inputs to enable a lookup.
             </small>
           )}
           <button

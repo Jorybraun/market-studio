@@ -64,12 +64,14 @@ function TypeSelect({
 
 function Field({
   name,
+  agentInput,
   schema,
   value,
   context,
   onChange,
 }: {
   name: string;
+  agentInput?: (name: string) => string | undefined;
   context: Context;
   schema: Schema;
   value: Json | undefined;
@@ -165,18 +167,44 @@ function Field({
         {rows.map((r, i) => (
           <div key={i} className="gs-row">
             {item.type === "object" ? (
-              Object.entries(item.properties ?? {}).map(([k, p]) => (
-                <Field
-                  key={k}
-                  name={k}
-                  context={context}
-                  schema={p as Schema}
-                  value={(r as Record<string, Json>)[k]}
-                  onChange={(v) =>
-                    set(i, { ...(r as Record<string, Json>), [k]: v })
-                  }
-                />
-              ))
+              Object.entries(item.properties ?? {}).map(([k, p]) => {
+                if (agentInput && k === "required") {
+                  const row = r as Record<string, Json>;
+                  const port = String(row.name || i + 1);
+                  const required = row.required !== false;
+                  const reason = required && agentInput(port);
+                  return (
+                    <label
+                      key={k}
+                      className="gs-check"
+                      title={reason || undefined}
+                    >
+                      <input
+                        type="checkbox"
+                        aria-label={"Required for " + port}
+                        checked={required}
+                        disabled={!!reason}
+                        onChange={(e) =>
+                          set(i, { ...row, required: e.target.checked })
+                        }
+                      />
+                      Required
+                    </label>
+                  );
+                }
+                return (
+                  <Field
+                    key={k}
+                    name={k}
+                    context={context}
+                    schema={p as Schema}
+                    value={(r as Record<string, Json>)[k]}
+                    onChange={(v) =>
+                      set(i, { ...(r as Record<string, Json>), [k]: v })
+                    }
+                  />
+                );
+              })
             ) : (
               <input
                 aria-label={`${label} ${i + 1}`}
@@ -739,6 +767,32 @@ export function Config({
   const operation = operationOf(node, context);
   const agentTools = operation?.id === "agent" && operation.revision >= 3;
   const properties = operation?.config.properties ?? {};
+  function requiredReason(port: string) {
+    if (node?.kind !== "operation") return;
+    const { inputs, lookups } = node.config;
+    if (
+      Array.isArray(lookups) &&
+      lookups.some(
+        (l) =>
+          l && typeof l === "object" && !Array.isArray(l) && l.input === port,
+      )
+    )
+      return "Lookup inputs must be required.";
+    const wired = definition.edges.filter(({ to }) => to.node === node.id);
+    if (!wired.some(({ from }) => from.node !== "input")) return;
+    const other =
+      Array.isArray(inputs) &&
+      inputs.some(
+        (p) =>
+          p &&
+          typeof p === "object" &&
+          !Array.isArray(p) &&
+          p.name !== port &&
+          p.required !== false &&
+          wired.some(({ to }) => to.port === p.name),
+      );
+    if (!other) return "Keep one connected primary input required.";
+  }
   const field = (name: string) => {
     const schema = properties[name] as Schema;
     if (node?.kind !== "operation" || !schema) return null;
@@ -748,6 +802,9 @@ export function Config({
         name={name}
         context={context}
         schema={schema}
+        agentInput={
+          agentTools && name === "inputs" ? requiredReason : undefined
+        }
         value={node.config[name] ?? (schema.default as Json | undefined)}
         onChange={(value) =>
           replace({ ...node, config: { ...node.config, [name]: value } }, name)
@@ -862,6 +919,17 @@ export function Config({
                             ? "Connect the event or a matching output."
                             : "Supply it when you run, or connect a matching output."}
                         </p>
+                        {definition.edges.some(
+                          (e) =>
+                            e.to.node === node.id && e.from.node !== "input",
+                        ) && (
+                          <p>
+                            Keep one primary input required. If it’s missing,
+                            this agent skips. Uncheck Required for optional
+                            corroboration. A missing source is unknown and
+                            counts neither for nor against a claim.
+                          </p>
+                        )}
                         {field("inputs")}
                         {connections}
                       </div>

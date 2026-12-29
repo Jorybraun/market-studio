@@ -164,7 +164,7 @@ export function registerGraphEdits(
     "compose_agent_graph",
     {
       description:
-        "Build a team in a blank draft in one versioned edit. Choose each agent, goal, tools, evidence routes and recipients. Use exact record and recordRevision pins from list_data on every input and route. Use edit_graph for later changes. No model call, run, schema write, permission grant or saved graph revision.",
+        "Build a team in a blank draft in one versioned edit. Choose each agent, goal, tools, evidence routes and recipients. Use exact record and recordRevision pins from list_data on every input and route. Agent handoffs default to required. Set required to false on a target for optional corroboration. Keep a required primary input and require all lookup inputs. Use edit_graph for later changes. No model call, run, schema write, permission grant or saved graph revision.",
       inputSchema: edit.extend({ team: savedAgentTeam }),
     },
     async ({ draft, version, team }) => {

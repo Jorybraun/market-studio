@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { agentHandoffProblems } from "./agent-handoffs";
+import { agentHandoffProblems, agentInputProblems } from "./agent-handoffs";
 import {
   listeners,
   operationKey,
@@ -226,6 +226,15 @@ export function checkGraph(
   for (const id of incoming.keys())
     issues.push(`Node "${id}": cycle; use a loop node for feedback`);
   return issues;
+}
+
+/** Only pass the exact pinned descendants, never the workspace catalogue. */
+export function pinnedInputProblems(children: Library): string[] {
+  return children.flatMap(({ definition, revision }) =>
+    agentInputProblems(definition).map(
+      (issue) => definition.id + "@" + revision + ": " + issue,
+    ),
+  );
 }
 
 /** Loads every graph a definition pins, at any depth. */

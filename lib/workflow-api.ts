@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { hosted } from "./hosted";
+import { loadLibrary, pinnedInputProblems } from "./workflow/graph";
 import {
   inspectionContext,
   runHistory,
@@ -366,8 +367,15 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
         status: run.status,
       };
     }
-    case "check":
-      return check(server, c.definition, await loadAll(server));
+    case "check": {
+      const children = await loadLibrary(c.definition, (ref) =>
+        storage.graph(ref),
+      );
+      const result = check(server, c.definition, children);
+      for (const message of pinnedInputProblems(children))
+        result.issues.push({ message });
+      return result;
+    }
     case "save": {
       const ref = await workflow.save(c.definition, c.baseRevision, c.layout);
       return {

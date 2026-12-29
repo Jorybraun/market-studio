@@ -47,6 +47,7 @@ import {
   teamCanvas,
   showGraphInputs,
   typeLabel,
+  place,
   portsOf,
   titleOf,
   words,
@@ -501,12 +502,35 @@ const subscribe = (update: () => void) => {
   return () => q.removeEventListener("change", update);
 };
 export function GraphCanvas(props: Props) {
-  const { definition, layout, context, events, marks, selected, locked } =
-    props;
+  const { definition, context, events, marks, selected, locked } = props;
   const { issues, onOpen, onHandoff, previewing } = props;
   const [measured, setMeasured] = useState<
     Record<string, { width: number; height: number }>
   >({});
+  // A mixed workflow can place two reviewers closer than the height of
+  // their typed inputs. Space only untouched automatic columns after React
+  // Flow measures them. Never write a layout change just for viewing a run.
+  const layout = useMemo(() => {
+    const original = props.layout;
+    if (!definition.nodes.some(nativeCard)) return original;
+    const defaults = place(definition, {});
+    const next = { ...original };
+    const cursor = new Map<number, number>();
+    const manual = new Set<number>();
+    for (const [id, { x, y }] of Object.entries(original)) {
+      if (defaults[id]?.x !== x || defaults[id]?.y !== y) manual.add(x);
+    }
+    for (const [id, { x, y }] of Object.entries(original).sort(
+      ([, a], [, b]) => a.y - b.y,
+    )) {
+      if (manual.has(x)) continue;
+      const top = Math.max(y, cursor.get(x) ?? y);
+      if (top > y) next[id] = { x, y: top };
+      const size = measured[id];
+      if (size) cursor.set(x, top + Math.ceil(size.height) + 24);
+    }
+    return next;
+  }, [definition, props.layout, measured]);
   const [dragging, setDragging] = useState(false);
   const phone = useSyncExternalStore(subscribe, compact, () => false);
   const [wiring, setWiring] = useState(false);

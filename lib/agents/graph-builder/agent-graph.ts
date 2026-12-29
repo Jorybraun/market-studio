@@ -47,6 +47,12 @@ const route = z.strictObject({
           "Receiving agent ID, or output to return a graph result",
         ),
         input: port.describe("Name on the receiving card or graph output"),
+        required: z
+          .boolean()
+          .optional()
+          .describe(
+            "Agent handoffs only. Defaults to true. Use false for corroboration that may be absent. All alternatives for this input must agree.",
+          ),
       }),
     )
     .min(1)
@@ -140,7 +146,7 @@ export function teamChanges(
   revision: 3 | 4,
   saved?: HasRecord,
 ) {
-  const inputs = new Map<string, Map<string, string>>();
+  const inputs = new Map<string, Map<string, Port>>();
   for (const { id } of plan.agents) {
     if (inputs.has(id) || id === "input" || id === "output")
       throw Error("Choose a unique agent ID instead of " + id);
@@ -184,8 +190,12 @@ export function teamChanges(
         throw Error("Choose a unique graph input name instead of " + r.name);
       supplied.set(r.name, { type, required: true });
     }
-    for (const { agent, input } of r.targets) {
+    for (const { agent, input, required } of r.targets) {
       if (agent === "output") {
+        if (required !== undefined)
+          throw Error(
+            "Set required only on a receiving agent input. Graph results are optional.",
+          );
         if (source === "input")
           throw Error("Connect the supplied record to an agent.");
         if (outputs.has(input))
@@ -194,9 +204,19 @@ export function teamChanges(
       } else {
         const receiving = inputs.get(agent);
         if (!receiving) throw Error("Unknown receiving agent " + agent);
-        if (receiving.has(input) && receiving.get(input) !== type)
+        if (source === "input" && required === false)
+          throw Error(
+            "Supplied graph inputs are required. Only an agent handoff can be optional.",
+          );
+        const prior = receiving.get(input);
+        const target = { type, required: required ?? true };
+        if (prior && prior.type !== type)
           throw Error("Different record types reach " + agent + "." + input);
-        receiving.set(input, type);
+        if (prior && prior.required !== target.required)
+          throw Error(
+            "All routes to " + agent + "." + input + " must agree on required.",
+          );
+        receiving.set(input, target);
       }
       wire(source, r.name, agent, input);
     }
@@ -211,10 +231,9 @@ export function teamChanges(
     wire(a.id, "unanswered", "output", gap);
   }
   const nodes: GraphNode[] = plan.agents.map((a) => {
-    const incoming = [...inputs.get(a.id)!].map(([name, type]) => ({
+    const incoming = [...inputs.get(a.id)!].map(([name, port]) => ({
       name,
-      type,
-      required: true,
+      ...port,
     }));
     if (a.lookups?.length && revision < 4)
       throw Error("Input lookups require agent revision 4.");
@@ -252,6 +271,11 @@ export function teamChanges(
         prompt: [
           a.prompt,
           ...a.routes.map((r) => "Use " + r.name + " when " + r.when),
+          ...(incoming.some((p) => !p.required)
+            ? [
+                "A missing handoff is unknown. Never treat its absence as evidence for or against a claim. Cite only evidence you received.",
+              ]
+            : []),
           "Choose only one output, cite its evidence and use unanswered if no route is justified.",
         ].join("\n"),
         tools: a.tools,

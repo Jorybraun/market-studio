@@ -12,6 +12,7 @@ import { Ingest } from "../../lib/ingest/store";
 import { Store } from "../../lib/store";
 import { simulatedPlanner } from "../../lib/agents/graph-builder/simulation";
 import type { Proposal } from "../../app/components/graph-studio/model";
+import { buildManifest } from "../../lib/workflow/manifest";
 import { body, graph, op, port } from "./fixture";
 
 async function open(
@@ -48,7 +49,7 @@ async function open(
     if (res.isError) throw Error(text);
     return JSON.parse(text);
   }
-  return { ...s, call };
+  return { ...s, call, catalog };
 }
 const add = {
   type: "addNode",
@@ -316,6 +317,234 @@ test("an MCP-authored handoff runs only after a cited observation and skips the 
     revision: 1,
   });
 });
+
+test("an omitted graph input cannot start a source-free reviewer, including after a parent abstains", async () => {
+  vi.stubEnv("STUDIO_TEST_DATA", "1");
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const file = workspace();
+  const records = connect(file, createOperationCatalog());
+  const read = vi.fn(async (url: string) => ({ url, text: "Hours only." }));
+  const s = await open(
+    file,
+    Date.now,
+    {
+      ...testDependencies(records.store, new Ingest(records.store)),
+      readPage: read,
+      findData: (id, revision) => records.storage.data(id, revision),
+    },
+    "test",
+  );
+  const { call, storage, workflow } = s;
+  const { defaultConfig } = await call("get_operation", {
+    operation: "agent",
+    revision: 4,
+  });
+  const { type } = await call("save_data", {
+    baseRevision: 0,
+    definition: {
+      id: "report",
+      name: "Report",
+      fields: ["company", "process", "clue"].map((name) => ({
+        name,
+        kind: "text",
+      })),
+    },
+  });
+  const card = (id: string, overrides: object) => ({
+    ...op(id, "agent", {
+      ...defaultConfig,
+      outputs: [{ name: "reported", type }],
+      ...overrides,
+    }),
+    revision: 4,
+  });
+  const outputs = {
+    result: port(type, false),
+    missing: port("unanswered", false),
+  };
+  const child = (required: boolean) =>
+    graph(
+      "child",
+      { supply: port(type, false) },
+      outputs,
+      [card("review", { inputs: [{ name: "entry", type, required }] })],
+      [
+        "input.supply > review.entry",
+        "review.reported > output.result",
+        "review.unanswered > output.missing",
+      ],
+    );
+  const parent = (revision: number) =>
+    graph(
+      "outer",
+      {},
+      outputs,
+      [
+        card("read", {
+          inputs: [],
+          tools: ["read-page"],
+          allowedPages: ["https://linen.example/dispatch"],
+        }),
+        body("child", "subgraph", "child", {
+          body: { graph: "child", revision },
+        }),
+      ],
+      [
+        "read.reported > child.supply",
+        "read.unanswered > output.missing",
+        "child.result > output.result",
+      ],
+    );
+  const reason = "review needs at least one connected required evidence input.";
+  const unsafe = child(false);
+  expect((await call("check_graph", { definition: unsafe })).issues).toEqual([
+    { message: reason },
+  ]);
+  await expect(workflow.save(unsafe, 0)).rejects.toThrow(reason);
+  await expect(
+    call("save_graph", { definition: unsafe, baseRevision: 0 }),
+  ).rejects.toThrow(reason);
+  const old = await storage.saveGraph(unsafe, 0);
+  const outer = await storage.saveGraph(parent(1), 0);
+  const request = {
+    event: { id: "empty", type: "test" },
+    inputs: {},
+    grants: [
+      { id: "source.read", budgetMicros: 0 },
+      { id: "model.call", budgetMicros: 500000 },
+    ],
+  };
+  for (const ref of [old, outer])
+    await expect(workflow.start({ ...request, ...ref })).rejects.toThrow(
+      reason,
+    );
+  expect(await storage.runs()).toEqual([]);
+  expect(read).not.toHaveBeenCalled();
+
+  // A required card port causes a skip on empty input. A required outer
+  // supply also suffices, since the host then enforces its presence.
+  const supplied = child(false);
+  supplied.inputs.supply.required = true;
+  expect(await workflow.check(supplied)).toEqual([]);
+  await workflow.save(child(true), 1);
+  const ref = await workflow.save(parent(2), 1);
+  const { id } = await workflow.start({ ...request, ...ref });
+  await s.drain();
+  expect((await storage.run(id))?.outputs).toHaveProperty("missing");
+  expect(await statuses(s, id)).toMatchObject({
+    read: "complete",
+    "child/review": "skipped",
+  });
+  expect((await storage.effects(id)).every((e) => e.path[0] === "read")).toBe(
+    true,
+  );
+  expect((await workflow.replay(id)).status).toBe("same");
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+test("preflight refuses a pinned all-optional reviewer for new work while a previously queued run recovers and replays", async () => {
+  vi.stubEnv("STUDIO_TEST_DATA", "1");
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const source = new Store(":memory:");
+  onTestFinished(() => source.db.close());
+  const file = workspace();
+  const records = connect(file, createOperationCatalog());
+  const deps = testDependencies(source, new Ingest(source));
+  const read = vi.fn(deps.readPage!);
+  const dependencies = {
+    ...deps,
+    readPage: read,
+    findData: (id: string, revision: number) =>
+      records.storage.data(id, revision),
+  };
+  const session = await open(file, Date.now, dependencies, "test");
+  const { call, storage, workflow, catalog } = session;
+  const proposal: Proposal = await call("ask_eve", {
+    definition: graph("legacy", {}, {}, [], []),
+    goal: "Compare https://linen.example/dispatch with https://linen.example/returns",
+  });
+  for (const definition of proposal.proposal.data)
+    await call("save_data", { definition, baseRevision: 0 });
+  const legacy = proposal.preview;
+  const reviewer = legacy.nodes.find((n) => n.id === "compare");
+  if (reviewer?.kind !== "operation" || !Array.isArray(reviewer.config.inputs))
+    throw Error("Expected a receiving agent");
+  reviewer.config.inputs = reviewer.config.inputs.map((p) => ({
+    ...(p as object),
+    required: false,
+  }));
+  const reason =
+    "compare needs at least one connected required evidence input.";
+  expect(await workflow.check(legacy)).toEqual([reason]);
+  await expect(workflow.save(legacy, 0)).rejects.toThrow(reason);
+  expect(await storage.graphs()).toEqual([]);
+  // Seed a pre-fix revision and a queued run through the storage interface.
+  // No new-start validation is used to manufacture the historical record.
+  const ref = await storage.saveGraph(legacy, 0);
+  const parent = graph(
+    "outer",
+    {},
+    {},
+    [body("child", "subgraph", legacy.id)],
+    [],
+  );
+  const nested = "legacy@1: " + reason;
+  expect(await workflow.check(parent)).toContain(nested);
+  expect(
+    (await call("check_graph", { definition: parent })).issues,
+  ).toContainEqual({ message: nested });
+  await expect(workflow.save(parent, 0)).rejects.toThrow(nested);
+  await expect(
+    call("save_graph", { definition: parent, baseRevision: 0 }),
+  ).rejects.toThrow(nested);
+  const outer = await storage.saveGraph(parent, 0);
+  const plan = await call("preflight_graph", outer);
+  expect(plan.checks).toContainEqual(
+    expect.objectContaining({
+      graph: legacy.id,
+      revision: 1,
+      issues: [reason],
+    }),
+  );
+  const grants = [
+    { id: "source.read", budgetMicros: 0 },
+    { id: "model.call", budgetMicros: 500000 },
+  ];
+  const request = { event: { id: "new", type: "test" }, inputs: {}, grants };
+  for (const pin of [ref, outer])
+    await expect(workflow.start({ ...pin, ...request })).rejects.toThrow(
+      reason,
+    );
+  expect(await storage.runs()).toEqual([]);
+  expect(read).not.toHaveBeenCalled();
+
+  const queued = await storage.createRun({
+    ...ref,
+    ...request,
+    id: "run-" + crypto.randomUUID(),
+    event: { id: "previous", type: "test" },
+    asOf: "2026-10-18T00:00:00.000Z",
+    seed: "prior",
+    manifest: buildManifest([{ definition: legacy, revision: 1 }], catalog, {
+      data: "test",
+    }),
+  });
+  session.store.db.close();
+  const resumed = connect(file, catalog, { dependencies: { data: "test" } });
+  await resumed.drain();
+  const result = await resumed.storage.run(queued.id);
+  expect(result?.status, result?.error ?? "").toBe("complete");
+  expect(read).toHaveBeenCalledTimes(2);
+  const before = await resumed.storage.effects(queued.id);
+  expect((await resumed.workflow.replay(queued.id)).status).toBe("same");
+  expect(await resumed.storage.effects(queued.id)).toEqual(before);
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
 const boundary = {
   type: "setPorts",
   inputs: {},

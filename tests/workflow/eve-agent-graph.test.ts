@@ -23,6 +23,7 @@ import {
   createOperationCatalog,
   type AgentModel,
 } from "../../lib/workflow-operations";
+import { evaluateRunRoutes } from "../../lib/workflow/run-inspection";
 import { graph } from "./fixture";
 import { connect, save, statuses, summary, workspace } from "./workspace";
 
@@ -700,6 +701,278 @@ it("independent sources can join on separate inputs but may not overwrite one po
     },
   ];
   expect(() => agentProposal(fan)).not.toThrow();
+});
+
+function reviewTeam(): AgentGraph {
+  const source = (id: string) =>
+    role(id, "Check the " + id + " for a signed entry.", [
+      {
+        name: "signed",
+        when: "The entry is signed",
+        record,
+        targets: [
+          { agent: "review", input: id, required: id !== "ledger" },
+          { agent: "strict", input: id },
+        ],
+      },
+    ]);
+  return {
+    ...plan,
+    name: "Exhibit condition review",
+    summary:
+      "Check a signed report with optional corroboration and compare a two-source check.",
+    inputs: ["report", "ledger"].map((agent) => ({
+      name: agent,
+      record,
+      targets: [{ agent, input: "entry" }],
+    })),
+    agents: [
+      source("report"),
+      source("ledger"),
+      role("review", "Review the signed report with any supporting entry.", [
+        send("noted", "The report is signed", "output", "finding"),
+      ]),
+      role("strict", "Check both signatures.", [
+        send("noted", "Both entries are signed", "output", "paired"),
+      ]),
+    ],
+  };
+}
+
+it("alternative handoffs must agree on type and requiredness, cannot collide or make a lookup optional", () => {
+  const team = reviewTeam();
+  const [primary, secondary, reviewer] = team.agents;
+  const route = secondary.routes[0];
+  const variant = { ...structuredClone(route), name: "counterSigned" };
+  secondary.routes.push(variant);
+  // The sources can deliver together, but the two exits of one source cannot.
+  const graph = applyPatch(initial, agentProposal(team).changes);
+  expect(graph.nodes[2]).toMatchObject({
+    revision: 4,
+    config: {
+      inputs: [
+        { name: "report", required: true },
+        { name: "ledger", required: false },
+      ],
+    },
+  });
+  expect(() => agentProposal(team, 3)).not.toThrow();
+  delete variant.targets[0].required;
+  expect(() => agentProposal(team)).toThrow(/agree on required/);
+  variant.targets[0].required = true;
+  expect(() => agentProposal(team)).toThrow(/agree on required/);
+  variant.targets[0].required = false;
+  variant.list = true;
+  expect(() => agentProposal(team)).toThrow(/Different record types/);
+  variant.list = false;
+  primary.routes[0].targets.push({
+    agent: "review",
+    input: "ledger",
+    required: false,
+  });
+  expect(() => agentProposal(team)).toThrow(/two values at once/);
+  primary.routes[0].targets.pop();
+  primary.routes[0].targets[0].required = false;
+  expect(() => agentProposal(team)).toThrow(/required evidence input/);
+  primary.routes[0].targets[0].required = true;
+  reviewer.lookups = [
+    { name: "find_note", input: "ledger", description: "Find a signed note" },
+  ];
+  expect(() => agentProposal(team)).toThrow(
+    /lookup input and must be required/,
+  );
+  reviewer.lookups[0].input = "report";
+  expect(() => agentProposal(team)).not.toThrow();
+  reviewer.routes[0].targets[0].required = false;
+  expect(() => agentProposal(team)).toThrow(/only on a receiving agent/);
+  delete reviewer.routes[0].targets[0].required;
+  team.inputs![0].targets[0].required = false;
+  expect(() => agentProposal(team)).toThrow(
+    /Supplied graph inputs are required/,
+  );
+});
+
+it("Eve checks optional corroboration, strict corroboration and missing primary evidence on one pinned team", async () => {
+  const design = reviewTeam();
+  const turns: {
+    task: string;
+    inputs: Record<string, unknown>;
+  }[] = [];
+  // Synthetic planner and cards use Eve's native tool protocol. Only the
+  // provided source value changes between runs. No source grants or network.
+  const adapter: AgentModel = {
+    version: {
+      model,
+      revision: 1,
+      maxInputBytes: 120000,
+      maxOutputTokens: 1000,
+      timeoutMs: 10000,
+      price: { input: 0.1, output: 0.1 },
+    },
+    worstCost: () => 0,
+    complete: async () => {
+      throw Error("Legacy model dispatched");
+    },
+    languageModel: () =>
+      mockModel(({ lastUserMessage }) => {
+        const task = JSON.parse(lastUserMessage!);
+        turns.push(task);
+        const { entry, report } = task.inputs;
+        if (entry && entry.reason.value !== "Signed")
+          return call("unanswered", {
+            reason: "No signature supplied. Request the signed entry.",
+          });
+        return call("answer", {
+          output: task.outputs[0].name,
+          value: entry ?? report,
+        });
+      }),
+  };
+  const file = workspace();
+  const records = connect(file, createOperationCatalog());
+  const dependencies = {
+    agentModels: new Map([[model, adapter]]),
+    findData: (id: string, rev: number) => records.storage.data(id, rev),
+  };
+  const catalog = createOperationCatalog(dependencies);
+  const options = { dependencies: { data: "test" as const } };
+  const s = connect(file, catalog, options);
+  const proposal = (await handle(
+    {
+      ...s,
+      catalog,
+      dependencies,
+      models: {
+        missing: [],
+        graphBuilderModel: () =>
+          mockModel(({ toolResults }) => {
+            if (!toolResults.length) return call("inspect_workflow", {});
+            if (toolResults.length === 1)
+              return call("compose_agent_graph", design);
+            const last = toolResults.at(-1)!.output as {
+              proposal?: Record<string, unknown>;
+              draft?: string;
+            };
+            if (last.proposal) return call("validate_workflow", last.proposal);
+            if (last.draft)
+              return call("propose_workflow", { draft: last.draft });
+            throw Error(JSON.stringify(last));
+          }),
+      },
+    },
+    {
+      op: "propose",
+      workspace: crypto.randomUUID(),
+      definition: initial,
+      layout: {},
+      goal: design.summary,
+    },
+    new AbortController().signal,
+  )) as Proposal;
+  expect(turns).toEqual([]);
+  for (const data of proposal.proposal.data) await s.storage.saveData(data, 0);
+  const ref = await save(s, proposal.preview);
+  expect(await s.workflow.grantsFor(ref)).toEqual(["model.call"]);
+  const entry = (source: string, signed: boolean) => {
+    const value = signed ? "Signed" : "Signature unknown";
+    return {
+      reason: {
+        value,
+        evidence: [
+          { source, url: null, observedAt: "2026-01-02", quote: value },
+        ],
+      },
+    };
+  };
+  const run = async (report: boolean, ledger: boolean) => {
+    turns.length = 0;
+    const inputs = {
+      report: entry("Inspection", report),
+      ledger: entry("Log", ledger),
+    };
+    const { id } = await s.workflow.start({
+      ...ref,
+      event: { id: crypto.randomUUID(), type: "review" },
+      inputs,
+      grants: [{ id: "model.call", budgetMicros: 500000 }],
+    });
+    await s.drain();
+    const result = await summary(s, id);
+    expect(result.status, JSON.stringify(result.error)).toBe("complete");
+    const count = turns.length;
+    expect(
+      await connect(file, catalog, options).workflow.replay(id),
+    ).toMatchObject({ status: "same" });
+    expect(turns).toHaveLength(count);
+    return {
+      run: id,
+      outputs: result.outputs,
+      views: turns.filter((turn) => !Object.hasOwn(turn.inputs, "entry")),
+    };
+  };
+  const both = await run(true, true);
+  expect(both.views).toHaveLength(2);
+  for (const view of both.views)
+    expect(view.inputs).toEqual({
+      report: entry("Inspection", true),
+      ledger: entry("Log", true),
+    });
+  const one = await run(true, false);
+  expect(one.views).toHaveLength(1);
+  expect(one.views[0].inputs).toEqual({ report: entry("Inspection", true) });
+  expect(one.views[0].task).toContain("A missing handoff is unknown");
+  expect(one.outputs).toMatchObject({ finding: entry("Inspection", true) });
+  expect(one.outputs).not.toHaveProperty("paired");
+  const missing = await run(false, true);
+  expect(missing.views).toEqual([]);
+  expect(missing.outputs).not.toHaveProperty("finding");
+  const check = (card: string, port: string | null) => ({
+    path: [card],
+    expected: [{ status: port ? "complete" : "skipped", port, invocations: 1 }],
+  });
+  const score = await evaluateRunRoutes(s.storage, {
+    cases: [
+      {
+        run: both.run,
+        checks: [check("review", "noted"), check("strict", "noted")],
+      },
+      {
+        run: one.run,
+        checks: [
+          check("ledger", "unanswered"),
+          check("review", "noted"),
+          check("strict", null),
+        ],
+      },
+      {
+        run: missing.run,
+        checks: [
+          check("report", "unanswered"),
+          check("review", null),
+          check("strict", null),
+        ],
+      },
+    ],
+  });
+  expect(score).toMatchObject({
+    revision: 1,
+    evidence: "Synthetic conformance",
+    totals: { matched: 8, total: 8 },
+  });
+  turns.length = 0;
+  const capped = await s.workflow.start({
+    ...ref,
+    event: { id: "no-budget", type: "review" },
+    inputs: { report: entry("Inspection", true), ledger: entry("Log", true) },
+    grants: [{ id: "model.call", budgetMicros: 0 }],
+  });
+  await s.drain();
+  expect(turns).toHaveLength(0);
+  expect(await summary(s, capped.id)).toMatchObject({
+    status: "blocked",
+    error: expect.stringContaining("budget"),
+  });
+  expect(await s.storage.effects(capped.id)).toEqual([]);
 });
 
 it.each(["compose", "direct", "revise"])(
