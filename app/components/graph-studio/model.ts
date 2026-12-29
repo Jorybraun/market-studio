@@ -3,6 +3,7 @@ import {
   previousPreview,
   type GraphProposal,
 } from "../../../lib/agents/graph-builder/proposal";
+import { activityPath } from "../../../lib/workflow/run-activity";
 import { routeEvaluationInput } from "../../../lib/workflow/run-evaluation";
 import { followUpRequest } from "../../../lib/workflow/follow-up";
 import {
@@ -204,6 +205,7 @@ export const command = z.discriminatedUnion("op", [
   }),
   z.strictObject({
     op: z.literal("inspectRun"),
+    activityPath: activityPath.optional(),
     workspace,
     run: z.string().min(1).max(80),
   }),

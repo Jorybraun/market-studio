@@ -2,6 +2,7 @@ import { mockModel } from "eve/evals";
 import { expect, test, vi } from "vitest";
 import { buildGraph, type BuildRequest } from "../../lib/agents/graph-builder";
 import { createOperationCatalog } from "../../lib/workflow-operations";
+import { cardActivity } from "../../lib/workflow/run-activity";
 import { runHistory, summarizeTrace } from "../../lib/workflow/run-inspection";
 import {
   decisionHistory,
@@ -155,6 +156,11 @@ test("Eve sees only transitive run pins and cannot read the workspace catalogue,
     );
   await expect(ask()).rejects.toThrow(/No change needed/);
   expect(views.at(-1)).toContain("Who works at the museum?");
+  expect(views.at(-1)).toContain('"activity"');
+  expect(views.at(-1)).toContain('"path":["inner","inner","target"]');
+  expect(views.join("")).not.toMatch(
+    /activityInput|grant_id|evaluationIdentity|runtimeFingerprint/,
+  );
   expect(views.at(-1)?.match(/Unknown saved graph revision/g)).toHaveLength(2);
   expect(views.join("")).not.toContain(secret);
   expect(views.join("")).not.toContain(reviewRun);
@@ -348,6 +354,16 @@ test.each(["batch", "authority", "ordinary", "other-card"] as const)(
                 { ...event, status: "failed", path: ["reader"] },
                 { ...event, status: "skipped", path: ["peer"] },
               ]),
+              activity: cardActivity(
+                {
+                  root: current,
+                  revision: 1,
+                  manifest: { graphs: {}, operations: {}, dependencies: {} },
+                  library: [],
+                },
+                [],
+                [],
+              ),
               effects: {
                 modelCalls: 1,
                 sourceReads: 0,

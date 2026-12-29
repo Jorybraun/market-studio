@@ -14,7 +14,8 @@ import {
   routeEvaluationInput,
 } from "./run-evaluation";
 import { digest } from "./json";
-import type { Effect, RunStatus, WorkflowStorage } from "./storage";
+import type { RunStatus, WorkflowStorage } from "./storage";
+import { readActivity, cardActivity } from "./run-activity";
 type Observation = Pick<
   TraceEvent,
   "path" | "status" | "attempt" | "sequence" | "port"
@@ -119,43 +120,11 @@ export async function readRunStructure(
     "select sequence,path,status,attempt,port from workflow_trace where run=? order by sequence",
     id,
   );
-  const effects = await db.many<{
-    grant_id: string;
-    state: Effect["state"];
-    calls: number;
-    unpriced: number;
-    reported: number;
-    reserved: number;
-  }>(
-    `select grant_id,state,count(*) calls,
-      sum(case when cost is null then 1 else 0 end) unpriced,
-      sum(coalesce(cost,0)) reported,
-      sum(case when cost is null then reserved else 0 end) reserved
-      from workflow_effects where run=? group by grant_id,state`,
-    id,
-  );
-  const totals = {
-    modelCalls: 0,
-    sourceReads: 0,
-    other: 0,
-    started: 0,
-    done: 0,
-    unknown: 0,
-    reportedCostMicros: 0,
-    unpriced: 0,
-    reservedMicros: 0,
-  };
-  for (const row of effects) {
-    const count = Number(row.calls);
-    if (row.grant_id === "model.call") totals.modelCalls += count;
-    else if (["source.read", "companies-house.read"].includes(row.grant_id))
-      totals.sourceReads += count;
-    else totals.other += count;
-    totals[row.state] += count;
-    totals.unpriced += Number(row.unpriced);
-    totals.reservedMicros += Number(row.reserved);
-    totals.reportedCostMicros += Number(row.reported);
-  }
+  const { effects, rows } = await readActivity(db, id);
+  const events = trace.map((t) => ({
+    ...t,
+    path: JSON.parse(t.path) as string[],
+  }));
   // Never select notes, payloads, receipts, or a sender's name.
   const decisions = await db.many<DecisionRow>(
     `select path,kind,choice,decided_at,
@@ -170,11 +139,10 @@ export async function readRunStructure(
     ...head,
     decisions,
     manifest: JSON.parse(head.manifest) as Manifest,
-    trace: summarizeTrace(
-      trace.map((t) => ({ ...t, path: JSON.parse(t.path) })),
-      focus,
-    ),
-    effects: totals,
+    trace: summarizeTrace(events, focus),
+    effects,
+    // Internal only. The pinned structural projection is the sole public view.
+    activityInput: { events, rows },
   };
 }
 
@@ -234,6 +202,7 @@ export async function inspectionContext(
   id: string,
   draft?: GraphDefinition,
   focus?: string,
+  activityPath?: string[],
 ) {
   const run = await storage.runStructure(id, focus);
   if (!run) return;
@@ -282,6 +251,12 @@ export async function inspectionContext(
       ...(focus && { focus }),
       ...run.trace,
       effects: run.effects,
+      activity: cardActivity(
+        { ...pins, manifest, revision },
+        run.activityInput.events,
+        run.activityInput.rows,
+        activityPath ?? (focus ? [focus] : []),
+      ),
     },
   };
 }
@@ -291,8 +266,18 @@ export type RunInspection = NonNullable<
 >["report"];
 
 // Requested explicitly by the operator. Eve only receives the bounded report.
-export async function runHistory(storage: WorkflowStorage, id: string) {
-  const context = await inspectionContext(storage, id);
+export async function runHistory(
+  storage: WorkflowStorage,
+  id: string,
+  activityPath?: string[],
+) {
+  const context = await inspectionContext(
+    storage,
+    id,
+    undefined,
+    undefined,
+    activityPath,
+  );
   if (!context) return;
   const { report, recent } = context;
   const { graph, revision, status, effects, decisions, handoffs, mode } =
@@ -319,6 +304,7 @@ export async function runHistory(storage: WorkflowStorage, id: string) {
     handoffs,
     recent,
     ...trail,
+    activity: report.activity,
     routeChoices:
       status === "complete" && mode !== "unknown" && context.evaluationIdentity
         ? routeChoices(context)

@@ -173,6 +173,27 @@ test("an MCP-authored handoff runs only after a cited observation and skips the 
   ]);
   expect(emitted.unresolvedOutputs).toEqual([]);
   expect(read).toHaveBeenCalledTimes(2);
+  const cardReport = await call("inspect_run", {
+    run: positive.id,
+    activityPath: ["reader-1"],
+  });
+  expect(cardReport.effects).toMatchObject({
+    modelCalls: 4,
+    sourceReads: 2,
+    done: 6,
+  });
+  expect(cardReport.activity.cards).toMatchObject(
+    ["reader-1", "compare"].map((id) => ({
+      path: [id],
+      operation: "agent",
+      graph: "linen",
+      revision: 1,
+      invocations: 1,
+      skipped: 0,
+      effects: { modelCalls: 2, sourceReads: 1, done: 3, unknown: 0 },
+    })),
+  );
+  expect(read).toHaveBeenCalledTimes(2);
   supported = false;
   read.mockClear();
   const negative = await execute("insufficient");
@@ -225,6 +246,18 @@ test("an MCP-authored handoff runs only after a cited observation and skips the 
       expect.objectContaining({ path: ["reader-1"], port: "unanswered" }),
     ]),
     effects: expect.objectContaining({ sourceReads: 1 }),
+    activity: {
+      cards: [
+        { path: ["reader-1"], skipped: 0, effects: { sourceReads: 1 } },
+        {
+          path: ["compare"],
+          invocations: 1,
+          skipped: 1,
+          maxAttempt: 0,
+          effects: { sourceReads: 0, modelCalls: 0, unknown: 0 },
+        },
+      ],
+    },
   });
   expect(JSON.stringify(report)).not.toMatch(
     /linen\.example|Hours of operation|receipt/i,
