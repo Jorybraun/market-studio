@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { hosted } from "./hosted";
 import { inspectionContext, runHistory } from "./workflow/run-inspection";
+import { compareRuns } from "./workflow/run-comparison";
 import { followUpReview } from "./workflow/follow-up";
 import { approvedLists } from "./workflow/reviewed-lists";
 import { agentHandoffs } from "../app/components/graph-studio/agent-handoffs";
@@ -569,6 +570,8 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
       await dispatchRun(run.id);
       return one(run.id);
     }
+    case "compareRuns":
+      return compareRuns(storage, c.before, c.after);
     case "inspectRun": {
       const history = await runHistory(storage, c.run);
       if (!history)

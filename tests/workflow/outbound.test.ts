@@ -309,6 +309,21 @@ test("silence prepares one follow-up after a restart and a reply stops the graph
     handoffs: { claimed: 0, reportedSent: 2, reportedFailed: 0 },
     decisions: { timer: 1 },
   });
+  const history = await runHistory(run.session.storage, run.id);
+  expect(history?.recent).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        kind: "reply",
+        actor: "timer",
+        choice: "noReply",
+      }),
+      expect.objectContaining({
+        kind: "reply",
+        actor: "agent",
+        choice: "replied",
+      }),
+    ]),
+  );
 });
 
 test("the do-not-contact list is enforced again at hand-off", async () => {

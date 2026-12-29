@@ -1212,6 +1212,53 @@
 .gs-explain dd {
   margin: 0;
 }
+.gs-run-compare,
+.gs-run-diff {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.gs-run-compare {
+  border-block: 1px solid var(--line);
+  padding-block: 10px;
+}
+.gs-run-compare label {
+  display: grid;
+  gap: 5px;
+  font-weight: 550;
+}
+.gs-run-compare select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.gs-run-diff dl {
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+}
+.gs-run-diff ol > li {
+  padding-block: 7px;
+  border-bottom: 1px solid var(--line);
+}
+.gs-run-diff ol > li:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+.gs-route-pair {
+  margin-top: 4px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 6px;
+}
+.gs-route-pair > span {
+  color: var(--muted);
+}
+.gs-route-pair small {
+  display: block;
+}
 .gs-rows {
   display: grid;
   gap: 7px;

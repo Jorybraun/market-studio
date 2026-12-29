@@ -3,14 +3,39 @@ import { useState } from "react";
 import type { RunHistory } from "../../../lib/workflow/run-inspection";
 import { errorText, send } from "./client";
 import { words } from "./model";
+import { CompareRuns, type RecordedRun } from "./RunComparison";
+
+function decisionLabel(item: RunHistory["recent"][number]) {
+  const choice = words(item.choice);
+  switch (item.kind) {
+    case "effect":
+      return "call recovery · " + choice;
+    case "handoff":
+      return (
+        "draft handoff · " +
+        (["sent", "failed"].includes(item.choice) ? "reported " : "") +
+        choice
+      );
+    case "reply":
+      if (item.actor === "timer" && item.choice === "noReply")
+        return "reply timed out";
+      return item.choice === "replied"
+        ? "reply reported"
+        : "reply status · " + choice;
+    case "wait":
+      return "review · " + choice;
+  }
+}
 
 export function HistoryPanel({
-  id,
+  run,
+  runs,
   title,
   onShow,
 }: {
-  id: string;
-  title: (path: string[]) => string;
+  run: RecordedRun;
+  runs: RecordedRun[];
+  title: (path: string[], revision?: number) => string;
   onShow: (path: string[]) => void;
 }) {
   const [history, setHistory] = useState<RunHistory>();
@@ -21,7 +46,7 @@ export function HistoryPanel({
     setError("");
     setHistory(undefined);
     try {
-      setHistory(await send<RunHistory>({ op: "inspectRun", run: id }));
+      setHistory(await send<RunHistory>({ op: "inspectRun", run: run.id }));
     } catch (error) {
       setError(errorText(error));
     } finally {
@@ -76,6 +101,12 @@ export function HistoryPanel({
           Refresh history
         </button>
       )}
+      {history.status === "complete" &&
+        history.graph === run.graph &&
+        history.revision === run.revision &&
+        history.mode === run.dataMode && (
+          <CompareRuns current={run} runs={runs} title={title} />
+        )}
       {outputOrigins.length > 0 && (
         <>
           <strong>Final outputs</strong>
@@ -121,18 +152,7 @@ export function HistoryPanel({
           <summary>Recent decisions ({recent.length})</summary>
           {recent.map((item, i) => (
             <p key={i}>
-              {words(item.actor)} ·{" "}
-              {item.kind === "effect"
-                ? "call recovery"
-                : item.kind === "handoff"
-                  ? "draft handoff"
-                  : "review"}{" "}
-              ·{" "}
-              {item.kind === "handoff" &&
-              (item.choice === "sent" || item.choice === "failed")
-                ? "reported "
-                : ""}
-              {words(item.choice)}
+              {words(item.actor)} · {decisionLabel(item)}
               <br />
               <small>{item.at.replace("T", " ")}</small>
             </p>

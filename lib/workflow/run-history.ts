@@ -118,23 +118,23 @@ export type DecisionRow = {
   decided_at: string | null;
 };
 
-function draftStep(pins: Pins, path: string[]) {
+function waitKind(pins: Pins, path: string[]): "handoff" | "reply" | "wait" {
   let graph: GraphDefinition | undefined = pins.root;
   for (let i = 0; i < path.length; i++) {
     const node = graph?.nodes.find((n) => n.id === path[i]);
-    if (!node) return false;
-    if (node.kind === "operation")
-      return (
-        i === path.length - 1 &&
-        node.operation === "hand-off-draft" &&
-        node.revision === 1
-      );
+    if (!node) return "wait";
+    if (node.kind === "operation") {
+      if (i !== path.length - 1 || node.revision !== 1) return "wait";
+      if (node.operation === "hand-off-draft") return "handoff";
+      if (node.operation === "wait-for-reply") return "reply";
+      return "wait";
+    }
     if (node.kind === "foreach" && !path[++i]?.startsWith("item:"))
-      return false;
-    if (node.kind === "loop" && !path[++i]?.startsWith("pass:")) return false;
+      return "wait";
+    if (node.kind === "loop" && !path[++i]?.startsWith("pass:")) return "wait";
     graph = findGraph(pins.library, node.body);
   }
-  return false;
+  return "wait";
 }
 
 const choices = new Set([
@@ -175,11 +175,11 @@ export function decisionHistory(pins: Pins, rows: DecisionRow[]) {
     actor: DecisionRow["actor"];
     choice: string;
     at: string;
-    kind: Hold["kind"] | "handoff";
+    kind: Hold["kind"] | "handoff" | "reply";
   }[] = [];
   for (const { path, kind, actor, choice, decided_at } of rows) {
-    const handoff = kind === "wait" && draftStep(pins, JSON.parse(path));
-    if (handoff) {
+    const action = kind === "wait" ? waitKind(pins, JSON.parse(path)) : kind;
+    if (action === "handoff") {
       const events = drafts.get(path) ?? [];
       events.push(choice);
       drafts.set(path, events);
@@ -193,7 +193,7 @@ export function decisionHistory(pins: Pins, rows: DecisionRow[]) {
     if (recent.length < 20 && decided_at)
       recent.push({
         actor,
-        kind: handoff ? "handoff" : kind,
+        kind: action,
         choice: choices.has(choice) ? choice : "other",
         at: decided_at,
       });

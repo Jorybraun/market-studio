@@ -1535,6 +1535,7 @@ export function GraphStudio() {
               viewing ? (
                 <Trace
                   run={run}
+                  runs={runs}
                   revisions={workspace.revisions}
                   prefix={path}
                   node={

@@ -18,9 +18,13 @@ async function open(
   file: string,
   now = Date.now,
   dependencies: OperationDependencies = {},
+  mode?: "test",
 ) {
   const catalog = createOperationCatalog(dependencies);
-  const s = connect(file, catalog, { now });
+  const s = connect(file, catalog, {
+    now,
+    ...(mode && { dependencies: { data: mode } }),
+  });
   const server = createMcpServer(
     {
       ...s,
@@ -73,11 +77,16 @@ test("an MCP-authored handoff runs only after a cited observation and skips the 
   );
   const file = workspace();
   const records = connect(file, createOperationCatalog());
-  const session = await open(file, Date.now, {
-    ...deps,
-    readPage: read,
-    findData: (id, revision) => records.storage.data(id, revision),
-  });
+  const session = await open(
+    file,
+    Date.now,
+    {
+      ...deps,
+      readPage: read,
+      findData: (id, revision) => records.storage.data(id, revision),
+    },
+    "test",
+  );
   const { call, workflow, drain, storage } = session;
   const proposal: Proposal = await call("ask_eve", {
     goal: "Compare https://linen.example/dispatch with https://linen.example/returns",
@@ -177,6 +186,34 @@ test("an MCP-authored handoff runs only after a cited observation and skips the 
   expect(read).toHaveBeenCalledTimes(1);
   const definition = await storage.graph(ref);
   const before = await storage.runs();
+  const diff = await call("compare_runs", {
+    before: negative.id,
+    after: positive.id,
+  });
+  expect(diff).toMatchObject({
+    graph: "linen",
+    mode: "test",
+    partial: false,
+    cards: { added: [], removed: [], changed: [] },
+    wiringChanged: false,
+    before: { revision: 1, effects: { sourceReads: 1 } },
+    after: { revision: 1, effects: { sourceReads: 2 } },
+    routes: expect.arrayContaining([
+      expect.objectContaining({
+        path: ["compare"],
+        before: [expect.objectContaining({ status: "skipped" })],
+        after: [
+          expect.objectContaining({ status: "complete", port: "finding" }),
+        ],
+      }),
+    ]),
+  });
+  expect(JSON.stringify(diff)).not.toMatch(
+    /linen\.example|Hours of operation|receipt|Returned stock/i,
+  );
+  await expect(
+    call("compare_runs", { before: negative.id, after: negative.id }),
+  ).rejects.toThrow(/different runs/);
   const report = await call("inspect_run", { run: negative.id });
   expect(report).toMatchObject({
     graph: "linen",

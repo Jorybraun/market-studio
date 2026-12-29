@@ -10,6 +10,7 @@ import {
   registerGraphEdits,
 } from "./graph-edits";
 import { inspectionContext } from "../workflow/run-inspection";
+import { compareRuns } from "../workflow/run-comparison";
 import { recordedOutputs } from "../workflow/run-history";
 import { skillCatalogue } from "../agents/eve-skills";
 import { randomUUID } from "node:crypto";
@@ -719,6 +720,20 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
       if (!report) throw Error("Unknown run or invalid pinned revision");
       return text(report);
     },
+  );
+  mcp.registerTool(
+    "compare_runs",
+    {
+      description:
+        "Compare the observed paths, calls, decisions and handoffs of two distinct completed runs of one graph in one recorded data mode. Compares root cards and wiring using their saved revisions. Never runs the graph. Does not score quality or compare record contents.",
+      inputSchema: {
+        before: z.string().min(1).max(80),
+        after: z.string().min(1).max(80),
+      },
+      annotations: reads,
+    },
+    async ({ before, after }) =>
+      text(await compareRuns(storage, before, after)),
   );
   mcp.registerTool(
     "get_run",
