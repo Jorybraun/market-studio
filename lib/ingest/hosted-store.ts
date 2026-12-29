@@ -9,10 +9,10 @@ import {
   type Collected,
   type Step,
 } from "./collect";
+import { checkReviewedPlan, checkRetry, startApproval } from "./approval";
 import { mentions } from "./extract";
 import { Budget, fixtureOrigin, Skip } from "./net";
 import {
-  connectors,
   hasRetryBudget,
   requestLimit,
   plan as schema,
@@ -77,6 +77,15 @@ export class HostedIngest {
       }>("select * from ingest_versions order by id desc")
     ).map((v) => ({ ...v, config: JSON.parse(v.config) }));
   }
+  async versionId(name: string, revision: number) {
+    return (
+      await this.s.one<{ id: number }>(
+        "select id from ingest_versions where name=? and revision=?",
+        name,
+        revision,
+      )
+    )?.id;
+  }
   async version(id: number): Promise<Plan> {
     const v = await this.s.one<{ config: string }>(
       "select config from ingest_versions where id=?",
@@ -118,9 +127,11 @@ export class HostedIngest {
       }>("select * from ingest_sources where run=? order by run, source", run)
     ).map((b) => ({ ...b, state: JSON.parse(b.state) }));
   }
-  async runs(): Promise<IngestRun[]> {
+  async runs(id?: number): Promise<IngestRun[]> {
     const rows = await this.s.many<Omit<IngestRun, "branches">>(
-      "select r.id,r.version,r.status,r.epoch,r.created,v.name,v.revision,(select count(*) from ingest_documents where run=r.id) documents from ingest_runs r join ingest_versions v on v.id=r.version order by r.id desc limit 100",
+      "select r.id,r.version,r.status,r.epoch,r.created,v.name,v.revision,(select count(*) from ingest_documents where run=r.id) documents from ingest_runs r join ingest_versions v on v.id=r.version " +
+        (id === undefined ? "order by r.id desc limit 100" : "where r.id=?"),
+      ...(id === undefined ? [] : [id]),
     );
     return Promise.all(
       rows.map(async (r) => ({ ...r, branches: await this.branches(r.id) })),
@@ -148,13 +159,24 @@ export class HostedIngest {
     allowed: string[],
     step: boolean,
     nonce: string,
+    reviewed?: Plan,
   ) {
-    const again = await this.s.one<{ id: number }>(
-      "select id from ingest_runs where nonce=?",
+    const d = await this.version(version);
+    checkReviewedPlan(d, reviewed);
+    const approval = startApproval(d, version, allowed, step);
+    const again = await this.s.one<{ id: number; version: number }>(
+      "select id,version from ingest_runs where nonce=?",
       nonce,
     );
-    if (again) return again.id;
-    const d = await this.version(version);
+    if (again)
+      return checkRetry(
+        again,
+        await this.s.many<{ source: string | null; detail: string }>(
+          "select source,detail from ingest_journal where run=? and label='Run started' order by id limit 2",
+          again.id,
+        ),
+        approval,
+      );
     const states = d.sources.map((s) => {
       const state = open(s);
       const missing = readiness(s);
@@ -188,16 +210,7 @@ export class HostedIngest {
           s.id,
           json(states[i]),
         );
-      await this.event(run, null, "Run started", {
-        version,
-        connectors: Object.fromEntries(
-          d.sources.map((s) => [s.id, connectors[s.kind].revision]),
-        ),
-        problem: d.brief.question,
-        allowed: d.sources
-          .filter((s) => allowed.includes(s.id))
-          .map((s) => s.id),
-      });
+      await this.event(run, null, "Run started", approval);
       return run;
     });
   }
