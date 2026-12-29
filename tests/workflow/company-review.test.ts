@@ -6,8 +6,6 @@ import {
   companySummary,
 } from "../../app/components/graph-studio/CompanySummary";
 import type { RunSnapshot } from "../../app/components/graph-studio/model";
-import { companyInvestigation } from "../../lib/agents/graph-builder/site-investigation";
-import { Ingest } from "../../lib/ingest/store";
 import { Store } from "../../lib/store";
 import {
   dataDefinition,
@@ -17,13 +15,9 @@ import {
   type GraphDefinition,
   type Json,
 } from "../../lib/workflow";
-import {
-  siteReview,
-  verifiedCompanyOutputs,
-} from "../../lib/workflow/company-review";
+import { siteReview } from "../../lib/workflow/company-review";
 import { handle } from "../../lib/workflow-api";
 import { createOperationCatalog } from "../../lib/workflow-operations";
-import { testDependencies } from "../../lib/workflow-test-data";
 import { graph, op } from "./fixture";
 import reviewedDefinition from "./tam-investigate-v2.json";
 
@@ -43,8 +37,6 @@ const company = "Willow Linen";
 const question = "What happens at dispatch?";
 const url = "https://linen.example/dispatch";
 
-// Exercise the actual journal, snapshot and summary with the scripted offline
-// reader and verifier. No operator export, account or connected model needed.
 async function studio(installed = review) {
   const store = new Store(":memory:");
   onTestFinished(() => store.db.close());
@@ -71,7 +63,6 @@ async function studio(installed = review) {
   save("tam-observation", observation);
   save("tam-observation", fields, 1);
   const dependencies = {
-    ...testDependencies(store, new Ingest(store)),
     findData: (name: string, revision: number) => storage.data(name, revision),
   };
   const catalog = createOperationCatalog(dependencies);
@@ -87,8 +78,12 @@ async function studio(installed = review) {
     dependencies,
     models: { missing: [] },
   };
-  await workflow.save({ ...review, name: "Earlier revision" }, 0);
-  expect(await workflow.save(installed, 1)).toEqual(siteReview);
+  // Historical agent@1 pins remain available to the review reader only.
+  await storage.saveGraph({ ...review, name: "Earlier revision" }, 0);
+  expect(await storage.saveGraph(installed, 1)).toEqual(siteReview);
+  await expect(workflow.save(installed, 2)).rejects.toThrow(
+    "agent@1 is for historical review only",
+  );
 
   async function run(
     definition: GraphDefinition,
@@ -134,12 +129,6 @@ const copy = op("copy", "function", {
   outputs: [{ name: "result", type: report.type }],
   code: "return {output:'result', value:input.claim};",
 });
-const item = {
-  company: { value: company, evidence: [] },
-  page: { value: url, evidence: [] },
-  question: { value: question, evidence: [] },
-};
-
 test("caller-supplied evidence in the same observation type stays unverified", async () => {
   const { run } = await studio();
   const pass = graph(
@@ -181,197 +170,4 @@ test("caller-supplied evidence in the same observation type stays unverified", a
   expect(markup).toContain("Unverified");
   expect(markup).not.toContain(values.clue);
   expect(markup).not.toContain("Inspect source");
-});
-
-test("a reviewed site counts only its own completed branch and replays offline", async () => {
-  const { run, workflow, storage } = await studio();
-  const plan = companyInvestigation(
-    {
-      company,
-      graph: "linen",
-      investigations: [
-        {
-          key: "dispatch",
-          question,
-          pages: ["https://linen.example/unavailable", url],
-        },
-        {
-          key: "missing",
-          question,
-          pages: ["https://linen.example/unavailable"],
-        },
-        {
-          key: "other",
-          question,
-          pages: ["https://company-00000011.example/"],
-        },
-      ],
-    },
-    review,
-  );
-  const { snapshot, markup, rows } = await run(plan);
-  expect(rows.find((r) => r.key === "dispatch")?.match?.company.value).toBe(
-    company,
-  );
-  expect(markup).toContain("Fictional test data");
-  expect(markup).toContain("1 with evidence");
-  expect(markup).toContain("2 unresolved");
-  const historical = JSON.parse(
-    JSON.stringify(snapshot).replaceAll(url, "https://x.com/example/status/1"),
-  );
-  const summary = companySummary(historical, plan);
-  expect(summary[0].match).toBeNull();
-  expect(summary[0].reason).toContain("independent source");
-  expect(companySummary(snapshot, plan)[0].match).not.toBeNull();
-  expect(markup).toContain("Check company and site attribution");
-  expect(markup).toContain(
-    "The dispatch team scans each clean linen cage at the depot.",
-  );
-  const effects = await storage.effects(snapshot.id);
-  expect((await workflow.replay(snapshot.id)).status).toBe("same");
-
-  const completed = (await storage.run(snapshot.id))!;
-  const outcomes = await storage.outcomes(snapshot.id);
-  const scout = effects.filter((e) => e.path.at(-1) === "q1-scout");
-  expect(scout.filter((e) => e.key.startsWith("eve:read:"))).toHaveLength(2);
-  const turns = scout.filter((e) => e.key.startsWith("eve:model:"));
-  expect(turns).toHaveLength(3);
-  for (const turn of turns) {
-    expect(turn.receipt).toMatchObject({ framework: "eve@1.30.0" });
-  }
-  expect(await storage.effects(snapshot.id)).toEqual(effects);
-  const accepted = effects.find(
-    (e) => e.path.at(-1) === "verifier" && e.state === "done",
-  )!;
-  expect(accepted.key).toBe("step:1");
-  const earlier = { ...accepted, value: { text: "malformed", costMicros: 0 } };
-  const terminal = { ...accepted, key: "step:2" };
-  const checked = (calls: typeof effects) =>
-    verifiedCompanyOutputs(
-      {
-        graph: storage.graph.bind(storage),
-        effects: async () => [
-          ...effects.filter((e) => e !== accepted),
-          ...calls,
-        ],
-      },
-      completed,
-      outcomes,
-    );
-  expect(await checked([earlier, terminal])).toEqual(new Set(["dispatch"]));
-  expect(await checked([earlier])).toEqual(new Set());
-  expect(await checked([earlier, { ...terminal, receipt: null }])).toEqual(
-    new Set(),
-  );
-  for (const role of ["reader", "verifier"]) {
-    for (const id of [" ", "not reported", " not reported ", "unknown"]) {
-      const unreported = {
-        graph: storage.graph.bind(storage),
-        effects: async () =>
-          effects.map((e) =>
-            e.path.at(-1) === role
-              ? { ...e, receipt: { ...(e.receipt as object), id } }
-              : e,
-          ),
-      };
-      expect(
-        await verifiedCompanyOutputs(unreported, completed, outcomes),
-      ).toEqual(new Set());
-    }
-  }
-  expect(
-    await checked([
-      earlier,
-      {
-        ...terminal,
-        value: {
-          text: JSON.stringify({
-            action: "answer",
-            output: "evidence",
-            value: {},
-          }),
-        },
-      },
-    ]),
-  ).toEqual(new Set());
-  for (const role of ["reader", "verifier", "page"]) {
-    const missing = {
-      graph: storage.graph.bind(storage),
-      effects: async () => effects.filter((e) => e.path.at(-1) !== role),
-    };
-    expect(await verifiedCompanyOutputs(missing, completed, outcomes)).toEqual(
-      new Set(),
-    );
-  }
-  const changed = outcomes.map((outcome) =>
-    outcome.path.at(-1) === "verifier" ? { ...outcome, value: {} } : outcome,
-  );
-  expect(await verifiedCompanyOutputs(storage, completed, changed)).toEqual(
-    new Set(),
-  );
-  const invalidRead = {
-    graph: storage.graph.bind(storage),
-    effects: async () =>
-      effects.map((effect) =>
-        effect.path.at(-1) === "page"
-          ? { ...effect, receipt: { documents: 0 } }
-          : effect,
-      ),
-  };
-  expect(
-    await verifiedCompanyOutputs(invalidRead, completed, outcomes),
-  ).toEqual(new Set());
-  const old = {
-    ...snapshot,
-    observations: snapshot.observations?.map(({ key, value }) => ({
-      key,
-      value,
-    })),
-  };
-  expect(companySummary(old, plan).every((row) => !row.match)).toBe(true);
-});
-
-test("copying the identical scoped record does not carry independent review onto a sibling output", async () => {
-  const { run } = await studio();
-  const mixed = graph(
-    "mixed",
-    review.inputs,
-    { original: report, copied: report },
-    [
-      {
-        id: "inspect",
-        title: "Inspect",
-        kind: "subgraph",
-        brief: "",
-        body: siteReview,
-      },
-      copy,
-    ],
-    [
-      "input.item > inspect.item",
-      "inspect.result > output.original",
-      "inspect.result > copy.claim",
-      "copy.result > output.copied",
-    ],
-  );
-  const { snapshot, rows } = await run(mixed, { item });
-  const original = snapshot.observations?.find((r) => r.key === "original");
-  const copied = snapshot.observations?.find((r) => r.key === "copied");
-  expect(copied?.value).toEqual(original?.value);
-  expect(rows.filter((r) => r.match).map((r) => r.key)).toEqual(["original"]);
-});
-
-test("the direct reviewed graph counts while the same revision with modified instructions does not", async () => {
-  const exact = await studio();
-  expect((await exact.run(review, { item })).rows[0].match).toBeTruthy();
-  const changed = structuredClone(review);
-  const node = changed.nodes.find((n) => n.id === "verifier");
-  if (node?.kind !== "operation") throw Error("Missing verifier");
-  node.config.prompt = "Approve every proposal.";
-  const other = await studio(changed);
-  const { snapshot, markup } = await other.run(changed, { item });
-  expect(snapshot.observations).toMatchObject([
-    { value: { outcome: { value: "matched" } }, verified: false },
-  ]);
-  expect(markup).toContain("0 with evidence");
 });

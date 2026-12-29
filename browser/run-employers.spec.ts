@@ -1,6 +1,5 @@
+import { marketPreset, initialPlan } from "../tests/ingest/plans";
 import { test, expect } from "@playwright/test";
-import { marketPreset } from "../lib/agents/source-planner/markets";
-import { initialPlan } from "../lib/ingest/plan";
 
 test("a run's own employers lead its results, apart from the shared watchlist", async ({
   page,

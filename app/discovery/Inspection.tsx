@@ -11,11 +11,9 @@ import type { Event, Preview, Run, Version } from "../../lib/store";
 export function Sample({
   preview,
   close,
-  example,
 }: {
   preview: Preview;
   close: () => void;
-  example: boolean;
 }) {
   const [filter, select] = useState("All");
   const rows = preview.flatMap((p) => p.results);
@@ -34,7 +32,6 @@ export function Sample({
           Close sample
         </button>
       </div>
-      {example && <strong>Fictional example · banking and mining</strong>}
       {preview.map((p, i) => (
         <small key={i}>
           {p.params} · {p.results.length} of {p.total} rows
@@ -113,7 +110,7 @@ export function RuleTest({
 }: {
   config: Definition;
   rows: Result[];
-  run?: Run;
+  run: Run;
   versions: Version[];
   apply: (code: string, name: string) => void;
   close: () => void;
@@ -122,15 +119,15 @@ export function RuleTest({
   useEffect(() => {
     ref.current?.showModal();
   }, []);
-  const needsCopy =
-    run &&
-    versions.some((v) => v.name === run.name && v.revision > run.revision);
+  const needsCopy = versions.some(
+    (v) => v.name === run.name && v.revision > run.revision,
+  );
   const [name, rename] = useState("");
   const taken = versions.some((v) => v.name === name.trim());
   const [code, setCode] = useState(config.market.sic[0]);
   const [filter, show] = useState("Left view");
   const [limit, more] = useState(25);
-  const cutoff = run && (run.plan[0].cutoff ?? Date.parse(run.created));
+  const cutoff = run.plan[0].cutoff ?? Date.parse(run.created);
   const result = useMemo(
     () => testIndustry(config, rows, code, cutoff),
     [config, rows, code, cutoff],
@@ -150,8 +147,7 @@ export function RuleTest({
         </button>
       </div>
       <p>
-        {run ? "Frozen CSV · run " + run.id : "Fictional example"} ·{" "}
-        {rows.length} rows · no writes
+        Frozen CSV · run {run.id} · {rows.length} rows · no writes
       </p>
       <label>
         Keep only one industry
@@ -172,13 +168,7 @@ export function RuleTest({
       <h2 aria-live="polite">
         {result.before} → {result.after} matches
       </h2>
-      <p>
-        {run
-          ? "Companies that leave this view stay in " +
-            config.market.destination +
-            "."
-          : "This example does not change your draft or saved lists."}
-      </p>
+      <p>Companies that leave this view stay in {config.market.destination}.</p>
       <div className="line wrap">
         {["Left view", "Joined", "Changed", "Retained", "Review"].map(
           (label) => (
@@ -219,58 +209,28 @@ export function RuleTest({
         {(filter === "Review" ? result.review.length : filtered.length) >
           limit && <button onClick={() => more(limit + 25)}>Show more</button>}
       </div>
-      {run && (
-        <>
-          {needsCopy && (
-            <label>
-              New workflow name
-              <input
-                maxLength={80}
-                value={name}
-                onChange={(e) => rename(e.target.value)}
-              />
-              <small>
-                {taken
-                  ? "That name is in use. Choose another."
-                  : "A newer version exists. Name a copy to test this earlier version."}
-              </small>
-            </label>
-          )}
-          <button
-            className="primary"
-            disabled={needsCopy && (!name.trim() || taken)}
-            onClick={() => apply(code, needsCopy ? name.trim() : config.name)}
-          >
-            Use rule in draft
-          </button>
-        </>
+      {needsCopy && (
+        <label>
+          New workflow name
+          <input
+            maxLength={80}
+            value={name}
+            onChange={(e) => rename(e.target.value)}
+          />
+          <small>
+            {taken
+              ? "That name is in use. Choose another."
+              : "A newer version exists. Name a copy to test this earlier version."}
+          </small>
+        </label>
       )}
+      <button
+        className="primary"
+        disabled={needsCopy && (!name.trim() || taken)}
+        onClick={() => apply(code, needsCopy ? name.trim() : config.name)}
+      >
+        Use rule in draft
+      </button>
     </dialog>
   );
 }
-
-export const exampleCSV = [
-  "company_name,jurisdiction,registration_number,industry_code,status,source_ref,observed_at",
-  ...[
-    ["Alder Bank", "ZZ000001", "64191"],
-    ["Birch Bank", "ZZ000002", "64191"],
-    ["Cedar Bank", "ZZ000003", "64191"],
-    ["Dale Mining", "ZZ000004", "05101"],
-    ["Elm Mining", "ZZ000005", "05101"],
-    ["Firth Mining", "ZZ000006", "05101"],
-    ["Alder Bank", "ZZ000001", "64191"],
-    ["Grove Software", "ZZ000007", "62012"],
-    ["Limehouse Bank", "", "64191"],
-    ["Heath Mining", "ZZ000008", "unknown"],
-  ].map(([name, id, code], i) =>
-    [
-      name,
-      "GB",
-      id,
-      code,
-      "active",
-      "fictional:" + (i + 1),
-      "2025-01-01T00:00:00Z",
-    ].join(","),
-  ),
-].join("\n");

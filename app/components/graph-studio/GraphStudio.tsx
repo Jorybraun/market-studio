@@ -21,7 +21,6 @@ import { agentGraphProblems } from "../../../lib/agents/graph-builder/agent-rout
 import { EveBar, RunReview } from "./EveBar";
 import { graphEdits } from "./GraphChanges";
 import { RevisionHistory, eventSources } from "./RevisionHistory";
-import type { BriefFields } from "./ResearchBrief";
 import { GraphCanvas, Status, type Flow, type Selection } from "./GraphCanvas";
 import {
   changes,
@@ -67,6 +66,23 @@ const noMarks = {
   removed: new Set<string>(),
 };
 const isRun = (part: string) => /^(pass|item):/.test(part);
+
+function blankGraph(): SavedGraph {
+  return {
+    definition: {
+      schemaVersion: 1,
+      id: "graph-" + crypto.randomUUID(),
+      name: "Untitled workflow",
+      inputs: {},
+      outputs: {},
+      nodes: [],
+      edges: [],
+    },
+    layout: {},
+    revision: 0,
+    layoutRevision: 0,
+  };
+}
 
 export function GraphStudio() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
@@ -125,20 +141,7 @@ export function GraphStudio() {
       const initial = await send<Workspace>({ op: "open" });
       // A visit is not a write. Revision zero lives only in this tab and
       // cannot be pinned by another graph or run until explicitly saved.
-      const fresh: SavedGraph = {
-        definition: {
-          schemaVersion: 1,
-          id: "graph-" + crypto.randomUUID(),
-          name: "Untitled workflow",
-          inputs: {},
-          outputs: {},
-          nodes: [],
-          edges: [],
-        },
-        layout: {},
-        revision: 0,
-        layoutRevision: 0,
-      };
+      const fresh = blankGraph();
       initial.graphs.unshift(fresh);
       setRoot(fresh.definition.id);
       setDrawer(false);
@@ -476,7 +479,11 @@ export function GraphStudio() {
     !!rootDraft &&
     digest(rootSaved.definition) !== digest(rootDraft.definition);
   const rootReady =
-    !!rootSaved?.revision && !rootChanged && !(issues[root] ?? []).length;
+    !!rootSaved?.revision &&
+    !rootSaved.retired &&
+    !rootSaved.historyOnly &&
+    !rootChanged &&
+    !(issues[root] ?? []).length;
   const reviewBlocked =
     !run ||
     !rootSaved ||
@@ -492,9 +499,12 @@ export function GraphStudio() {
           : proposal
             ? "Apply or dismiss the outstanding preview before asking Eve about a run."
             : undefined;
-  const rootName = workspace.graphs.find(
-    (g) => g.definition.id === (viewing && run ? run.graph : root),
-  )?.definition.name;
+  const pin = viewing && run ? graphKey(run.graph, run.revision) : undefined;
+  const rootName =
+    (pin && workspace.revisions[pin]?.name) || rootSaved?.definition.name;
+  const historical = viewing && run && run.revision !== rootSaved?.revision;
+  // Keep the latest draft selectable while showing a historical run.
+  const shownKey = historical ? graphKey(run.graph, run.revision) : root;
 
   const edit = (next: GraphDefinition, merge?: string) =>
     commit({ definition: next, layout: place(next, layout) }, merge);
@@ -930,7 +940,6 @@ export function GraphStudio() {
 
   const ask = async (
     goal: string,
-    research?: BriefFields,
     prior?: Proposal,
     agents = false,
     review?: Review,
@@ -941,10 +950,8 @@ export function GraphStudio() {
       const next = await send<Proposal>({
         op: "propose",
         goal: agents ? goal + "\nBuild a connected agent graph." : goal,
-        ...(research && { research }),
         ...(review &&
-          !prior &&
-          !research && { reviewRun: review.id, selected: review.selected }),
+          !prior && { reviewRun: review.id, selected: review.selected }),
         ...(prior && {
           previous: { baseDigest: prior.baseDigest, proposal: prior.proposal },
         }),
@@ -1035,12 +1042,7 @@ export function GraphStudio() {
   };
 
   const runs = workspace.runs.filter((r) => r.graph === root);
-  const mode =
-    viewing && run
-      ? (run.dataMode ?? "unknown")
-      : workspace.testData
-        ? "test"
-        : "live";
+  const mode = viewing && run ? (run.dataMode ?? "unknown") : "live";
   const empty =
     graph === root &&
     !definition.nodes.length &&
@@ -1081,14 +1083,26 @@ export function GraphStudio() {
       <header className="gs-top">
         <select
           aria-label="Graph"
-          value={root}
+          value={shownKey}
           onChange={(e) => go(e.target.value)}
         >
-          {workspace.graphs.map((g) => (
-            <option key={g.definition.id} value={g.definition.id}>
-              {g.definition.name}
+          {(rootSaved?.retired || historical) && (
+            <option value={shownKey} disabled={!!historical}>
+              {rootSaved?.retired ? "History · " : ""}
+              {rootName}
+              {historical ? " · r" + run.revision : ""}
             </option>
-          ))}
+          )}
+          <optgroup label="Your graphs">
+            {workspace.graphs
+              .filter((g) => !g.retired)
+              .map((g) => (
+                <option key={g.definition.id} value={g.definition.id}>
+                  {g.definition.name}
+                  {g.historyOnly ? " · Historical model cards" : ""}
+                </option>
+              ))}
+          </optgroup>
         </select>
         <button onClick={() => createGraph("plan")}>
           <Plus size={14} /> New graph
@@ -1342,10 +1356,7 @@ export function GraphStudio() {
           {!locked && (
             <AddStep
               key={graph}
-              workspace={{
-                ...workspace,
-                graphs: workspace.graphs.filter((g) => g.revision > 0),
-              }}
+              workspace={workspace}
               graph={graph}
               addOperation={addOperation}
               addGraph={addGraph}
@@ -1359,13 +1370,11 @@ export function GraphStudio() {
               revision={run.revision}
               nodes={definition.nodes}
               trace={run.trace}
-              simulated={workspace.simulatedPlanner}
-              testData={workspace.testData}
               reason={reviewBlocked}
               ask={async (question, selected) => {
                 if (reviewBlocked) return;
                 const { number, id, revision } = run;
-                await ask(question, undefined, undefined, false, {
+                await ask(question, undefined, false, {
                   number,
                   id,
                   revision,
@@ -1379,8 +1388,6 @@ export function GraphStudio() {
               key={"eve-" + graph}
               empty={empty}
               addAgent={agent && (() => addOperation(agent))}
-              testData={workspace.testData}
-              simulated={workspace.simulatedPlanner}
               proposal={previewing}
               edits={preview?.edits}
               reviewed={previewing?.review}

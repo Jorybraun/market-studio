@@ -11,6 +11,7 @@ import { defineHarness } from "eve/experimental/harness";
 import { applyPatch } from "./patch";
 import { z } from "zod";
 import { id, operationKey } from "../../workflow/contract";
+import { authorable, historyOnlyGraphs } from "../../workflow/model-authority";
 import { findGraph } from "../../workflow/graph";
 import { digest } from "../../workflow/json";
 import { graphProposal } from "./proposal";
@@ -81,9 +82,26 @@ function bounded<T>(value: T) {
     : { problem: "Too large for one inspection. Narrow the request." };
 }
 
+// Limit discovery without changing the contracts used to inspect old pins.
+export function authoringChoices({
+  library,
+  catalog,
+}: Pick<BuildRequest, "library" | "catalog">) {
+  const historyOnly = historyOnlyGraphs(library, catalog);
+  return {
+    operations: new Map(
+      [...catalog].filter(([, operation]) => authorable(operation)),
+    ),
+    graphs: library.filter(
+      (g) => !g.retired && !historyOnly.has(g.definition.id + "@" + g.revision),
+    ),
+  };
+}
+
 // No storage, provider, network, credentials, approval or execution handles.
 export function studioTools(request: BuildRequest, draft: StudioDraft) {
   const { current, library, catalog, signal } = request;
+  const choices = authoringChoices(request);
   const ref = z.strictObject({ graph: id, revision: z.int().positive() });
   const contract = z.strictObject({
     operation: id,
@@ -148,7 +166,7 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
     }),
     list_capabilities: defineTool({
       description:
-        "List operations, specialist skills, data types and reusable graph revisions. Large catalogues list schema summaries. Pass record with id and revision to inspect its exact fields. Use next as offset on the same query for more.",
+        "List operations, specialist skills, data types and reusable workspace graph revisions. Large catalogues list schema summaries. Pass record with id and revision to inspect its exact fields. Use next as offset on the same query for more.",
       inputSchema: z.strictObject({
         offset: z.int().nonnegative().default(0),
         record: z.strictObject({ id, revision: z.int().positive() }).optional(),
@@ -173,10 +191,11 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
             next: end < fields.length ? end : null,
           });
         }
+        const { graphs, operations } = choices;
         const catalogue = {
           skills: skillCatalogue,
-          models: request.models ?? { specialists: [], facts: [] },
-          operations: [...catalog.values()].map(
+          models: request.models ?? { specialists: [] },
+          operations: [...operations.values()].map(
             ({ id, revision, title, effect }) => ({
               id,
               revision,
@@ -184,7 +203,7 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
               effect,
             }),
           ),
-          graphs: library
+          graphs: graphs
             .slice(offset, offset + 30)
             .map(({ definition, revision }) => ({
               graph: definition.id,
@@ -192,7 +211,7 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
               name: definition.name,
             })),
           next:
-            Math.max(library.length, request.data.length) > offset + 30
+            Math.max(graphs.length, request.data.length) > offset + 30
               ? offset + 30
               : null,
         };
@@ -225,12 +244,12 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
         signal.throwIfAborted();
         return bounded(
           steps.map(({ operation, revision }) => {
-            const o = catalog.get(operationKey(operation, revision));
+            const o = choices.operations.get(operationKey(operation, revision));
             if (!o)
               return {
                 operation,
                 revision,
-                problem: "Unknown operation revision",
+                problem: "Operation revision unavailable for authoring",
               };
             return {
               operation,
@@ -241,15 +260,10 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
                 unrepresentable: "any",
               }),
               // Manual editor examples are not the operator's research scope.
-              ...([
-                "define-market",
-                "define-sources",
-                "plan-sources",
-                "read-facts",
-              ].includes(operation)
+              ...(["define-market", "define-sources"].includes(operation)
                 ? {
                     configuration:
-                      "Choose from the brief, lookup_industries and list_capabilities. No sample scope supplied.",
+                      "Choose from the brief, lookup_industries and list_capabilities.",
                   }
                 : { defaultConfig: o.defaultConfig }),
               ports: o.ports(o.config.parse(o.defaultConfig)),

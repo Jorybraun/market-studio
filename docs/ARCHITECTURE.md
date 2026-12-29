@@ -25,7 +25,9 @@ The research plane contains bounded agents:
 
 Every call pins an `AgentVersion`, bounded input snapshot, output schema, model, tool allowance, context limit, cost limit and refusal condition.
 
-## Execution graph
+## Source capture and graph execution
+
+The [source architecture](adr/0003-source-capture.md) and [source catalogue](SOURCE_CATALOG.md) separate scheduled collection from on-demand reasoning. Many workflows can read the same pinned collection. Eve can propose new sources and agents through Studio. A server-side grant controls what may actually be fetched. The following is a research example. Graphs have no required vertical, fixed roster or mandatory order.
 
 ```text
 market definition
@@ -69,9 +71,15 @@ An Agent has a prompt, one connected model, typed inputs, allowed tools and site
 
 A step asks only for the grants its settings use.
 
+#### Model authority · 29 December 2026 · PLATFORM-04
+
+New model work uses Vercel Eve with Vercel AI Gateway. Studio, MCP and Eve share the approved operation revisions in [model-authority.ts](../lib/workflow/model-authority.ts). Every model revision requires review before it can enter that list. The runner checks the saved graph and all pinned descendants before starting a run, including one triggered by an event. A worker can reuse an existing outcome. It blocks an unfinished historical model card before dispatch, including on retry.
+
+Historical graphs remain available by ID and revision. They retain their saved settings, journal and review history. When an old child is replaced, the parent still references the earlier revision until someone explicitly changes the pin. Offline replay uses its existing read-only host and verifies the original manifest. An unavailable dependency can still prevent replay. No card receives a new grant through a revision change.
+
 ### Event
 
-An Event step starts its graph when a named event happens and passes on the event's data. A graph has at most one, and it cannot sit inside another graph. The run keeps the event's data, so replay uses the same data. Over MCP, `send_event` starts the latest version of every graph that listens. Sending the same event ID again returns the same runs. An event says something happened, not what is now true.
+An Event step starts its graph when a named event happens and passes on the event's data. A graph has at most one, and it cannot sit inside another graph. The run keeps the event's data, so replay uses the same data. Over MCP, `send_event` starts the latest version of each eligible listener. Graphs that pin a retired model operation are excluded from listener discovery and dispatch. Sending the same event ID again returns the same runs. An event says something happened, not what is now true.
 
 ## Data stores
 
@@ -83,7 +91,7 @@ The local acquisition build uses one SQLite database per workspace. It keeps con
 - Historical rows are append-only. A correction supersedes a record by reference.
 - One serialized writer uses short transactions, foreign keys, WAL and bounded busy retry.
 
-The production shape is PostgreSQL plus object storage. PostgreSQL owns transactional records and pgvector passage indexes. Object storage owns raw documents. pgvector selects passages to inspect; similarity never qualifies an account.
+The hosted implementation currently writes bytes to the Postgres `ingest_blobs` table too. The target is private Amazon S3 for permitted source bytes and sealed manifests, with PostgreSQL for crawl progress, object version references, identity, claims, history and indexes. Any future pgvector search selects passages to inspect. Similarity alone cannot qualify an account.
 
 The contracts do not depend on the physical store, so moving from SQLite does not change agent inputs or historical meaning.
 

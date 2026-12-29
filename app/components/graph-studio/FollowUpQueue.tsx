@@ -8,7 +8,6 @@ import type {
 import { send, errorText } from "./client";
 import styles from "./follow-up.module.css";
 
-type Task = { run: string; revision: number; status: string };
 export function FollowUpQueue({
   graph,
   mode,
@@ -19,17 +18,12 @@ export function FollowUpQueue({
   const [choices, setChoices] = useState<FollowUpChoice[]>();
   const [history, setHistory] = useState<FollowUpTask[]>([]);
   const [selected, setSelected] = useState(0);
-  const [goal, setGoal] = useState("");
-  const [budget, setBudget] = useState("50");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [task, setTask] = useState<Task>();
   const choice = choices?.[selected];
-  const budgetCents = Number(budget);
   const check = async () => {
     setBusy(true);
     setError("");
-    setTask(undefined);
     setChoices(undefined);
     setHistory([]);
     try {
@@ -43,38 +37,12 @@ export function FollowUpQueue({
       setBusy(false);
     }
   };
-  const queue = async () => {
-    if (!choice || busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      setTask(
-        await send<Task>({
-          op: "queueFollowUp",
-          mode,
-          graph,
-          request: {
-            before: choice.before,
-            after: choice.after,
-            goal,
-            budgetCents,
-            grant: "model.call",
-          },
-        }),
-      );
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
   return (
     <details className={styles.follow}>
-      <summary>Follow up on changed evidence</summary>
+      <summary>Compare approvals and review past follow-ups</summary>
       <p>
         Compare the two latest approvals for each market in this graph,
-        including lists outside this dashboard’s filters. A repeat with the same
-        coverage leaves Eve idle.
+        including lists outside this dashboard’s filters.
       </p>
       <button disabled={busy} onClick={check}>
         {busy ? "Working…" : "Check for changes"}
@@ -110,7 +78,7 @@ export function FollowUpQueue({
           market and the same companies, with different coverage.
         </p>
       )}
-      {choice && !task && (
+      {choice && (
         <fieldset disabled={busy}>
           {choices && choices.length > 1 && (
             <label>
@@ -137,57 +105,7 @@ export function FollowUpQueue({
               <li key={change}>{change}</li>
             ))}
           </ul>
-          <div>
-            <label>
-              Research goal
-              <input
-                value={goal}
-                maxLength={500}
-                onChange={(e) => setGoal(e.target.value)}
-                placeholder="What could we check next?"
-              />
-            </label>
-            <label>
-              Budget in US cents
-              <input
-                type="number"
-                min={1}
-                max={100}
-                value={budget}
-                onChange={(e) => setBudget(e.target.value)}
-              />
-            </label>
-          </div>
-          <p>
-            {mode === "test" ? "Simulation only. No live calls. " : ""}Queue an
-            editable planning graph with a designer and critic. Approval in the
-            run allows up to two rounds under this model budget. Only the goal
-            and aggregate counts go to the planners. No experiment runs.
-          </p>
-          <button
-            disabled={
-              goal.trim().length < 3 ||
-              !Number.isInteger(budgetCents) ||
-              budgetCents < 1 ||
-              budgetCents > 100
-            }
-            onClick={queue}
-          >
-            Queue for review
-          </button>
         </fieldset>
-      )}
-      {task && (
-        <p role="status">
-          Follow-up r{task.revision} · {task.status} ·{" "}
-          <a
-            href={"?run=" + encodeURIComponent(task.run)}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Open task in Studio
-          </a>
-        </p>
       )}
     </details>
   );

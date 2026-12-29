@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { hosted } from "./hosted";
-import { loadLibrary, pinnedInputProblems } from "./workflow/graph";
+import { isRetired } from "./workflow-templates/origin";
+import { loadLibrary, pinnedAuthorityProblems } from "./workflow/graph";
+import { authorable, historyOnlyGraphs } from "./workflow/model-authority";
 import {
   inspectionContext,
   runHistory,
@@ -10,18 +12,13 @@ import { compareRuns } from "./workflow/run-comparison";
 import { followUpReview } from "./workflow/follow-up";
 import { approvedLists } from "./workflow/reviewed-lists";
 import { agentHandoffs } from "../app/components/graph-studio/agent-handoffs";
-import {
-  followUps,
-  followUpTasks,
-  queueFollowUp,
-} from "./workflow/follow-up-queue";
+import { followUps, followUpTasks } from "./workflow/follow-up-queue";
 import {
   planningModels,
   researchBindingProblems,
 } from "./agents/graph-builder/market-catalogue";
 import { applyPatch } from "./agents/graph-builder/patch";
 import { buildGraph } from "./agents/graph-builder";
-import { researchProposal } from "./agents/graph-builder/research";
 import {
   baseType,
   checkGraph,
@@ -41,7 +38,7 @@ import {
   describeOperations,
   portTypes,
 } from "./workflow-operations";
-import { testData, workflowServer } from "./workflow-server";
+import { workflowServer } from "./workflow-server";
 import { verifiedCompanyOutputs } from "./workflow/company-review";
 import {
   digest,
@@ -69,15 +66,53 @@ export class Refused extends Error {
   }
 }
 
-async function loadAll({ storage }: Server): Promise<Library> {
+async function loadAll({ storage }: Server, history?: Set<string>) {
   const library = [];
-  for (const { graph } of await storage.graphs())
-    for (const { revision } of await storage.revisions(graph))
-      library.push({
-        revision,
-        definition: (await storage.graph({ graph, revision }))!,
-      });
-  return library;
+  const graphs: SavedGraph[] = [];
+  for (const latest of await storage.graphs()) {
+    const { graph } = latest;
+    for (const { revision } of await storage.revisions(graph)) {
+      const ref = { graph, revision };
+      const definition = (await storage.graph(ref))!;
+      const layout =
+        history && revision === latest.revision
+          ? await storage.layout(ref)
+          : undefined;
+      const retired = await isRetired(storage, ref, definition, layout);
+      library.push({ revision, definition, retired });
+      if (layout)
+        graphs.push({
+          definition,
+          revision,
+          retired,
+          layout,
+          layoutRevision: 1,
+        });
+    }
+  }
+  if (!history) return { library, graphs };
+  // Old workspaces may still have untouched auto-installed revisions. Only
+  // send those needed by a stored run or an operator's own saved graph.
+  const visible = new Set(history);
+  for (const g of library) if (!g.retired) visible.add(g.definition.id);
+  const pending = library.filter((g) => visible.has(g.definition.id));
+  const pinned = new Map(
+    library.map((g) => [graphKey(g.definition.id, g.revision), g]),
+  );
+  for (const entry of pending) {
+    for (const node of entry.definition.nodes) {
+      if (node.kind === "operation") continue;
+      const child = pinned.get(graphKey(node.body.graph, node.body.revision));
+      if (child?.retired && !visible.has(child.definition.id)) {
+        visible.add(child.definition.id);
+        pending.push(child);
+      }
+    }
+  }
+  return {
+    library: library.filter((g) => visible.has(g.definition.id)),
+    graphs: graphs.filter((g) => visible.has(g.definition.id)),
+  };
 }
 
 function check(
@@ -236,8 +271,10 @@ async function numberedRuns({ storage }: Server) {
 }
 
 // Recent runs, plus older ones that still wait for a person.
-async function snapshots(server: Server) {
-  const runs = await numberedRuns(server);
+async function snapshots(
+  server: Server,
+  runs: Awaited<ReturnType<typeof numberedRuns>>,
+) {
   return Promise.all(
     runs
       .filter(({ run }, i) => i >= runs.length - 20 || run.status === "held")
@@ -271,6 +308,11 @@ export async function checkSupplied(
   inputs: Record<string, unknown>,
 ) {
   const definition = await storage.graph(ref);
+  if (await isRetired(storage, ref, definition ?? undefined))
+    throw new Refused(
+      "This retired graph is available for historical review only.",
+      422,
+    );
   for (const name of Object.keys(inputs)) {
     let type = definition?.inputs[name]?.type ?? "";
     while (type !== baseType(type)) type = baseType(type);
@@ -288,28 +330,46 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
   };
   switch (c.op) {
     case "open": {
-      const library = await loadAll(server);
-      const graphs: SavedGraph[] = [];
-      for (const ref of await storage.graphs())
-        graphs.push({
-          definition: (await storage.graph(ref))!,
-          revision: ref.revision,
-          layout: await storage.layout(ref),
-          layoutRevision: 1,
-        });
+      const runs = await numberedRuns(server);
+      const { library, graphs } = await loadAll(
+        server,
+        new Set(runs.map(({ run }) => run.graph)),
+      );
+      const historyOnly = historyOnlyGraphs(library, catalog);
+      const contracts = describeOperations(catalog).map(
+        ({ configSchema, ...entry }) => ({
+          ...entry,
+          config: configSchema as Workspace["catalog"][number]["config"],
+        }),
+      );
+      // Keep old settings available for inspecting actual stored cards only.
+      const referenced = new Set(
+        library.flatMap(({ definition }) =>
+          definition.nodes.flatMap((n) =>
+            n.kind === "operation"
+              ? [operationKey(n.operation, n.revision)]
+              : [],
+          ),
+        ),
+      );
+      const connected = planningModels(server.dependencies).specialists;
       return {
-        graphs,
+        graphs: graphs.map((g) =>
+          historyOnly.has(graphKey(g.definition.id, g.revision))
+            ? { ...g, historyOnly: true }
+            : g,
+        ),
         revisions: Object.fromEntries(
           library.map(({ definition, revision }) => [
             graphKey(definition.id, revision),
             definition,
           ]),
         ),
-        catalog: describeOperations(catalog).map(
-          ({ configSchema, ...entry }) => ({
-            ...entry,
-            config: configSchema as Workspace["catalog"][number]["config"],
-          }),
+        catalog: contracts.filter(authorable),
+        historyCatalog: contracts.filter(
+          (step) =>
+            !authorable(step) &&
+            referenced.has(operationKey(step.id, step.revision)),
         ),
         ports: Object.assign(
           {},
@@ -319,24 +379,20 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
           id,
           title,
           ready:
-            testData() ||
-            (id === "model.call"
-              ? !!models.decisionModels
+            id === "model.call"
+              ? connected.length > 0
               : id !== "companies-house.read" ||
-                !!process.env.COMPANIES_HOUSE_KEY),
+                !!process.env.COMPANIES_HOUSE_KEY,
         })),
-        runs: await snapshots(server),
+        runs: await snapshots(server, runs),
         data: await storage.allData(),
         types: Object.keys(portTypes),
-        models: [...(server.dependencies.agentModels?.keys() ?? [])],
-        testData: testData(),
+        models: connected,
         localFollowUps: !hosted(),
-        simulatedPlanner: testData() && !!models.graphBuilderModel,
       } satisfies Workspace;
     }
     case "accounts":
-    case "followUps":
-    case "queueFollowUp": {
+    case "followUps": {
       if (c.op !== "accounts" && hosted())
         throw new Refused(
           "Follow-ups are available in local Studio only.",
@@ -345,26 +401,13 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
       const runs = (await numberedRuns(server)).reverse();
       const lists = await approvedLists(storage, runs);
       if (c.op === "accounts") return lists.map(({ entry }) => entry);
-      const mode = testData() ? "test" : "live";
-      if (c.mode !== mode)
-        throw new Refused(
-          "The dashboard and workspace data modes differ. Reopen Studio.",
-        );
-      if (c.op === "followUps")
-        return {
-          choices: followUps(lists, c.graph, mode).map(({ choice }) => choice),
-          tasks: followUpTasks(
-            runs.map(({ run }) => run),
-            c.graph,
-            mode,
-          ),
-        };
-      const run = await queueFollowUp(server, lists, c.graph, mode, c.request);
       return {
-        run: run.id,
-        graph: run.graph,
-        revision: run.revision,
-        status: run.status,
+        choices: followUps(lists, c.graph, c.mode).map(({ choice }) => choice),
+        tasks: followUpTasks(
+          runs.map(({ run }) => run),
+          c.graph,
+          c.mode,
+        ),
       };
     }
     case "check": {
@@ -372,7 +415,7 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
         storage.graph(ref),
       );
       const result = check(server, c.definition, children);
-      for (const message of pinnedInputProblems(children))
+      for (const message of pinnedAuthorityProblems(children, catalog))
         result.issues.push({ message });
       return result;
     }
@@ -380,6 +423,7 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
       const ref = await workflow.save(c.definition, c.baseRevision, c.layout);
       return {
         definition: c.definition,
+        retired: await isRetired(storage, ref, c.definition, c.layout),
         revision: ref.revision,
         layout: c.layout,
         layoutRevision: 1,
@@ -391,9 +435,9 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
         revision: await storage.saveData(c.definition, c.baseRevision),
       } satisfies SavedData;
     case "propose": {
-      if (c.reviewRun && (c.previous || c.research))
+      if (c.reviewRun && c.previous)
         throw new Refused(
-          "Review a run separately from a sample or a prior proposal.",
+          "Review a run separately from a prior proposal.",
           422,
         );
       if (
@@ -425,8 +469,6 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
         );
       let visible = c.definition;
       if (c.previous) {
-        if (c.research)
-          throw new Refused("Choose a sample or a revision.", 422);
         if (c.previous.baseDigest !== digest(c.definition))
           throw new Refused("This graph changed. Request a fresh preview.");
         if (Buffer.byteLength(JSON.stringify(c.previous.proposal)) > 64_000)
@@ -445,44 +487,6 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
       }
       if (c.selected && !visible.nodes.some((node) => node.id === c.selected))
         throw new Refused("Choose a step in the draft", 422);
-      if (c.research) {
-        const existing = (await storage.graphs()).map((g) => g.graph);
-        try {
-          const { proposal, preview } = researchProposal(
-            c.definition,
-            {
-              ...c.research,
-              question: c.goal,
-              prefix: c.definition.id.slice(0, 48),
-            },
-            catalog,
-            existing,
-          );
-          const library = [...proposal.subgraphs, preview].map(
-            (definition) => ({ definition, revision: 1 }),
-          );
-          const checks = library.map(({ definition }) =>
-            check(server, definition, library),
-          );
-          for (const result of checks)
-            if (result.issues.length) throw Error(result.issues[0].message);
-          return {
-            source: "sample",
-            graph: c.definition.id,
-            baseDigest: digest(c.definition),
-            proposal,
-            preview,
-            ports: Object.assign({}, ...checks.map((result) => result.ports)),
-          } satisfies Proposal;
-        } catch (error) {
-          throw new Refused(
-            error instanceof Error
-              ? error.message
-              : "Check the research brief.",
-            422,
-          );
-        }
-      }
       if (!models.graphBuilderModel)
         throw new Refused(
           "Eve is not connected. " + models.missing.join(". "),
@@ -490,7 +494,7 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
         );
       // A review may inspect only the exact tree pinned when this run began.
       // It cannot propose schemas, so no workspace data catalogue is needed.
-      const library = review ? review.library : await loadAll(server);
+      const library = review ? review.library : (await loadAll(server)).library;
       const data = review ? [] : await storage.allData();
       const prior = c.previous?.proposal;
       if (
@@ -546,7 +550,7 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
       ];
       const drafts = { catalog: withData(proposal.data) };
       return {
-        source: testData() ? "simulation" : "eve",
+        source: "eve",
         ...(result.marketReview && { marketReview: result.marketReview }),
         graph: c.definition.id,
         baseDigest: digest(c.definition),

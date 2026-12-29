@@ -1,6 +1,7 @@
+import { initialPlan } from "../tests/ingest/plans";
 import { expect, test } from "@playwright/test";
 import { open } from "../lib/ingest/collect";
-import { initialPlan, type IngestRun } from "../lib/ingest/plan";
+import { type IngestRun } from "../lib/ingest/plan";
 
 test("empty saved run keeps coverage gaps and an unknown ICP, never a TAM of zero", async ({
   page,

@@ -25,20 +25,11 @@ import {
   StepForward,
   Trash2,
 } from "lucide-react";
-import { GatewayModel, Goal, savedCompany } from "../components/research/Goal";
+import { GatewayModel } from "../components/research/Goal";
 import { MarketThesis } from "../components/research/MarketThesis";
 import { TemplateLearning } from "../components/research/TemplateLearning";
 import { SiteRuleComparison } from "../components/research/SiteRuleComparison";
-import {
-  applyCanvasActions,
-  cardSummary,
-  firstQuestion,
-  localAnswers,
-  canvasContext,
-  type ChatMessage,
-  type Turn,
-} from "../../lib/ingest/conversation";
-import type { IndustryIdea } from "../../lib/agents/source-planner/workflow";
+import { cardSummary } from "../../lib/ingest/conversation";
 import { WorkflowGraph } from "../components/research/WorkflowGraph";
 import { SignalWatch } from "../components/research/SignalWatch";
 import EmployerBoards, {
@@ -59,7 +50,6 @@ import {
   addSourceStep,
   draftOrigin,
   dryRunFlow,
-  plannerLabel,
   nodeContract,
   removeGtmStage,
   removeSourceStep,
@@ -90,7 +80,6 @@ import {
 type Index = {
   versions: IngestVersion[];
   runs: IngestRun[];
-  fixture: boolean;
   planner?: PlannerRuntime;
 };
 type Evidence = {
@@ -160,20 +149,9 @@ function validated(draft: Plan) {
 }
 
 export default function DataIngestion() {
-  const [watch, setWatch] = useState<"research" | "sandbox">();
+  const [watch, setWatch] = useState<"research">();
   const [dark, setDark] = useState(false);
-  const [mode, setMode] = useState<"goal" | "graph" | "manual">("goal");
-  const [goal, setGoal] = useState<{ text: string; model?: string }>({
-    text: "",
-  });
-  const [proposal, setProposal] = useState<Plan>();
-  const [guided, setGuided] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [undo, setUndo] = useState<{
-    plan: Plan;
-    node: string;
-    model?: string;
-  }>();
+  const [mode, setMode] = useState<"graph" | "manual">("manual");
   const [node, setNode] = useState("");
   const [trace, showTrace] = useState(false);
   const [employers, showEmployers] = useState(false);
@@ -187,17 +165,13 @@ export default function DataIngestion() {
     showTrace(false);
   }
   const [testing, setTesting] = useState(false);
-  const [sampleText, setSampleText] = useState(
-    "Our operations team reviews documents and reconciles spreadsheets each week. Larger teams use automated software for routine checks.",
-  );
+  const [sampleText, setSampleText] = useState("");
   const [offsets, setOffsets] = useState<
     Record<string, { x: number; y: number }>
   >({});
-  const [drafting, setDrafting] = useState(false);
   const [index, setIndex] = useState<Index>({
       versions: [],
       runs: [],
-      fixture: false,
     }),
     [config, setConfig] = useState<Plan>(marketSearch),
     [version, setVersion] = useState(0),
@@ -275,8 +249,6 @@ export default function DataIngestion() {
     return next;
   }
   function edit(next: Plan) {
-    setProposal(undefined);
-    setUndo(undefined);
     setConfig(next);
     setAllowed([]);
     setPreview(undefined);
@@ -285,215 +257,29 @@ export default function DataIngestion() {
   function load(next?: IngestVersion, id = 0) {
     edit(next?.config ?? marketSearch());
     setMode(
-      !next
-        ? "goal"
-        : next.config.brief.planner || next.config.stages
-          ? "graph"
-          : "manual",
+      next?.config.brief.planner || next?.config.stages ? "graph" : "manual",
     );
     select("");
-    setGoal({ text: "" });
-    setMessages([]);
-    setGuided(false);
     setTesting(false);
     setVersion(next?.id ?? 0);
     setRunId(id);
   }
-  const plannerCard = activeStages(config).find(
-    (s) => s.id === "source-planner",
-  );
-  const plannerModel = plannerCard ? plannerCard.model : goal.model;
   const gatewayModel =
     index.planner?.kind === "vercel-ai-gateway"
       ? index.planner.model
       : undefined;
   const fresh = JSON.stringify(config) === JSON.stringify(marketSearch());
-  const interview = fresh && guided && (!node || messages.length > 0);
-  const canPrompt = !!index.planner && index.planner.kind !== "unavailable";
   const plannerStatus = config.brief.planner
     ? "Drafted by " + draftOrigin(config.brief)
     : fresh
-      ? "Blank template · " +
-        (gatewayModel || index.planner?.kind === "managed-agent-v1"
-          ? "Configured: "
-          : "") +
-        plannerLabel(index.planner, plannerModel)
-      : "Edited template";
-
-  function focusPlanner() {
-    if (mode === "goal") {
-      document.getElementById("goal")?.focus();
-      return;
-    }
-    setTesting(false);
-    setAllowed([]);
-    setMode("goal");
-  }
-
-  function openCard(id: string) {
-    setTesting(id === "test");
-    select(id === "review" || id === "test" ? "" : id);
-    if (id === "review" || id === "test") setMode("graph");
-  }
-
-  function send(
-    text: string,
-    idea?: IndustryIdea,
-    preset?: "pipey" | "advisory",
-  ) {
-    if (busy) return;
-    const user: ChatMessage = { role: "user", text };
-    const history: ChatMessage[] =
-      interview && !idea && !messages.length
-        ? [
-            {
-              role: "assistant",
-              text: firstQuestion(savedCompany()?.description),
-            },
-          ]
-        : messages;
-    const confirmed =
-      interview &&
-      proposal &&
-      /^(yes|confirm|use this signal|looks good|go ahead)[.!]?$/i.test(text);
-    setDrafting(true);
-    setMessages([...history, user]);
-    action(async () => {
-      try {
-        const common = {
-          company: preset ? undefined : savedCompany()?.description,
-          model: plannerModel,
-        };
-        if (idea && !fresh)
-          throw Error(
-            "Start a new workflow to use an industry instead of replacing this draft.",
-          );
-        const turn: Turn = confirmed
-          ? {
-              draft: proposal,
-              actions: [],
-              reply: "Signal added to the editable workflow.",
-            }
-          : idea
-            ? {
-                draft: await call<Plan>("propose", {
-                  ...common,
-                  idea,
-                  goal: text,
-                }),
-                actions: [],
-                reply:
-                  "Local rules drafted searches for " +
-                  idea.industry +
-                  ". Check the supporting and contrary searches.",
-              }
-            : await call<Turn>("converse", {
-                ...common,
-                preset,
-                message: text,
-                history:
-                  interview && index.planner?.kind === "local-rules-v1"
-                    ? localAnswers(history, common.company).slice(0, 12)
-                    : history.slice(-12),
-                interview,
-                canvas: JSON.stringify(
-                  canvasContext(config, node, index.planner),
-                ),
-                fresh,
-              });
-        if (turn.draft && !fresh)
-          throw Error("That would replace your current workflow.");
-        const pending =
-          interview && !idea && !confirmed && turn.draft
-            ? plan.parse(turn.draft)
-            : undefined;
-        const draft =
-          !pending && turn.draft ? plan.parse(turn.draft) : undefined;
-        setProposal(pending);
-        if (draft) {
-          const name = draft.name;
-          let n = 2;
-          while (index.versions.some((v) => v.name === draft.name))
-            draft.name = name.slice(0, 70) + " (" + n++ + ")";
-        }
-        const result = applyCanvasActions(
-          draft ?? config,
-          turn.actions,
-          draft
-            ? interview
-              ? "criteria"
-              : draft.brief.thesis
-                ? "market"
-                : "source-planner"
-            : node,
-          plannerModel,
-        );
-        const changed = result.plan !== config;
-        if (changed) {
-          edit(result.plan);
-          setUndo({ plan: config, node, model: goal.model });
-          select(result.focus);
-        }
-        const receipt = [
-          ...(draft ? ["Drafted " + draft.name + " · No sources run"] : []),
-          ...(draft && interview
-            ? [
-                "Use Test flow to check sample text. Review dates and timing separately.",
-              ]
-            : []),
-          ...result.changes,
-        ].join(" · ");
-        if (changed || !interview) setGuided(false);
-        setMessages([
-          ...history,
-          user,
-          {
-            role: "assistant",
-            text: [
-              pending
-                ? [
-                    "Hypothesis · " + draftOrigin(pending.brief),
-                    turn.reply.slice(0, 400),
-                    "Buyer: " + pending.name,
-                    "Look for: " + pending.brief.clues.join(" · "),
-                    "Would weaken it: " + pending.brief.against.join(" · "),
-                    "No evidence collected. Use this signal?",
-                  ].join("\n\n")
-                : turn.reply,
-              receipt,
-            ]
-              .filter(Boolean)
-              .join("\n\n")
-              .slice(0, 1200),
-          },
-        ]);
-        setGoal({
-          text: "",
-          model: activeStages(result.plan).some(
-            (s) => s.id === "source-planner",
-          )
-            ? undefined
-            : plannerModel,
-        });
-        if (idea) openCard("review");
-        else if (turn.actions.at(-1)?.action === "open") openCard(result.focus);
-      } catch (e) {
-        setMessages(messages);
-        if (fresh && e instanceof Error)
-          throw Error("No draft created. " + e.message);
-        throw e;
-      } finally {
-        setDrafting(false);
-      }
-    });
-  }
+      ? "Blank source plan"
+      : "Edited source plan";
   const initialize = useEffectEvent((next: Index) => {
     setDark(localStorage.getItem("studio-theme") === "dark");
     setIndex(next);
     const query = new URLSearchParams(window.location.search);
     if (query.has("boards")) showEmployers(true);
-    if (query.has("watch"))
-      setWatch(query.get("watch") === "sandbox" ? "sandbox" : "research");
+    if (query.get("watch") === "") setWatch("research");
     if (query.has("new")) {
       setBusy(false);
       return;
@@ -659,11 +445,9 @@ export default function DataIngestion() {
         >
           CSV discovery <ArrowUpRight size={13} />
         </Link>
-        {index.fixture && (
-          <Link href="/research" prefetch={false}>
-            Demo · fictional data
-          </Link>
-        )}
+        <Link href="/graph-studio" prefetch={false}>
+          Agent graphs
+        </Link>
         <select
           className="push"
           aria-label="Plans and run history"
@@ -755,12 +539,7 @@ export default function DataIngestion() {
           )}
         </div>
       </header>
-      {watch && (
-        <SignalWatch
-          sandbox={watch === "sandbox"}
-          close={() => setWatch(undefined)}
-        />
-      )}
+      {watch && <SignalWatch close={() => setWatch(undefined)} />}
       {error && (
         <div role="alert">
           {error}
@@ -825,7 +604,7 @@ export default function DataIngestion() {
                 </button>
               )}
             </>
-          ) : mode === "graph" || mode === "goal" ? (
+          ) : mode === "graph" ? (
             <>
               <small className="planner-status" title={plannerStatus}>
                 {plannerStatus}
@@ -868,22 +647,9 @@ export default function DataIngestion() {
                 >
                   <FlaskConical size={14} /> Test flow
                 </button>
-                <button
-                  className={mode === "goal" ? "primary" : "quiet"}
-                  disabled={busy}
-                  onClick={() => {
-                    setTesting(false);
-                    if (mode === "goal") select("");
-                    setAllowed([]);
-                    setMode(mode === "goal" ? "graph" : "goal");
-                  }}
-                >
-                  {mode === "goal"
-                    ? "Review workflow"
-                    : canPrompt
-                      ? "Plan sources"
-                      : "Draft details"}
-                </button>
+                <Link href="/graph-studio" prefetch={false}>
+                  Build with Eve
+                </Link>
               </div>
             </>
           ) : (
@@ -937,7 +703,7 @@ export default function DataIngestion() {
             setOffsets={setOffsets}
             retryable={retryable.map((b) => b.source)}
           />
-        ) : mode === "graph" || mode === "goal" ? (
+        ) : mode === "graph" ? (
           <div className="work">
             <WorkflowGraph
               config={config}
@@ -950,7 +716,6 @@ export default function DataIngestion() {
                 select(id);
               }}
               template={fresh}
-              onGenerate={canPrompt ? focusPlanner : undefined}
               onAddSource={(kind) => {
                 try {
                   const next = addSourceStep(config, kind);
@@ -965,85 +730,13 @@ export default function DataIngestion() {
               }}
               onAddStage={(id) => {
                 const next = addGtmStage(config, id);
-                if (id === "source-planner" && !plannerCard && goal.model) {
-                  edit(updateGtmStage(next.plan, id, { model: goal.model }));
-                  setGoal({ text: goal.text });
-                } else edit(next.plan);
+                edit(next.plan);
                 setTesting(false);
                 select(next.nodeId);
               }}
               offsets={offsets}
               setOffsets={setOffsets}
             />
-            {mode === "goal" && (
-              <aside
-                className="study-review source-planner-panel"
-                aria-label="Source planning"
-              >
-                <Goal
-                  proposed={interview && !!proposal}
-                  interview={interview}
-                  setInterview={setGuided}
-                  runtime={index.planner}
-                  canPrompt={canPrompt}
-                  hasThesis={!!config.brief.thesis}
-                  fresh={fresh}
-                  gateway={
-                    gatewayModel
-                      ? {
-                          model: plannerModel,
-                          workspace: gatewayModel,
-                          choose: (model) =>
-                            plannerCard
-                              ? edit(
-                                  updateGtmStage(config, plannerCard.id, {
-                                    model,
-                                  }),
-                                )
-                              : setGoal({ ...goal, model }),
-                        }
-                      : undefined
-                  }
-                  value={goal.text}
-                  change={(text) => setGoal({ ...goal, text })}
-                  busy={busy}
-                  drafting={drafting}
-                  submit={send}
-                  messages={messages}
-                  clear={() => {
-                    setProposal(undefined);
-                    setGuided(false);
-                    setError("");
-                    setMessages([]);
-                    setGoal({ ...goal, text: "" });
-                    setUndo(undefined);
-                  }}
-                  focus={node}
-                  focusLabel={focus?.title}
-                  focusDetail={focus?.detail}
-                  open={openCard}
-                  review={
-                    config.brief.question ? () => openCard("review") : undefined
-                  }
-                  undo={
-                    undo
-                      ? () => {
-                          edit(undo.plan);
-                          select(undo.node);
-                          setGoal({ text: goal.text, model: undo.model });
-                          setMessages([
-                            ...messages,
-                            {
-                              role: "assistant",
-                              text: "Undid the last planner edit.",
-                            },
-                          ]);
-                        }
-                      : undefined
-                  }
-                />
-              </aside>
-            )}
             {employers && <EmployerBoards close={closeEmployers} />}
             {!employers && (mode === "graph" || node) && (
               <aside
@@ -1208,28 +901,23 @@ export default function DataIngestion() {
                             <>
                               {stage ? (
                                 <fieldset disabled={busy} className="form">
-                                  {stage.kind === "agent" &&
-                                    !(
-                                      stage.id === "source-planner" &&
-                                      mode === "goal" &&
-                                      gatewayModel
-                                    ) && (
-                                      <GatewayModel
-                                        model={stage.model}
-                                        workspace={gatewayModel}
-                                        disabled={
-                                          stage.id === "source-planner" &&
-                                          !gatewayModel
-                                        }
-                                        choose={(model) =>
-                                          edit(
-                                            updateGtmStage(config, stage.id, {
-                                              model,
-                                            }),
-                                          )
-                                        }
-                                      />
-                                    )}
+                                  {stage.kind === "agent" && (
+                                    <GatewayModel
+                                      model={stage.model}
+                                      workspace={gatewayModel}
+                                      disabled={
+                                        stage.id === "source-planner" &&
+                                        !gatewayModel
+                                      }
+                                      choose={(model) =>
+                                        edit(
+                                          updateGtmStage(config, stage.id, {
+                                            model,
+                                          }),
+                                        )
+                                      }
+                                    />
+                                  )}
                                   <label>
                                     Card objective
                                     <textarea

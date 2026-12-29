@@ -14,6 +14,8 @@ it("rejects bypass, cycles, unsupported revisions, missing permissions and dangl
   ];
   for (const edit of edits) {
     const d = initial();
+    d.market.sic = ["05101"];
+    expect(definition.safeParse(d).success).toBe(true);
     edit(d.card);
     expect(definition.safeParse(d).success).toBe(false);
   }
@@ -23,11 +25,15 @@ it("rejects bypass, cycles, unsupported revisions, missing permissions and dangl
 });
 it("maps an unambiguous alias, rejects ambiguity and preserves the original", () => {
   const d = initial();
+  d.market.sic = ["05101"];
   const data = readCSV(
     file.replace("registration_number", "company_number"),
     d.market,
   );
-  expect(classify(data.rows[0], d, () => ({})).key).toBe("GB:SC123456");
+  expect(classify(data.rows[0], d, () => ({}))).toMatchObject({
+    key: "GB:SC123456",
+    decision: "new",
+  });
   expect(data.original[0].company_number).toBe("SC123456");
   expect(() =>
     readCSV(

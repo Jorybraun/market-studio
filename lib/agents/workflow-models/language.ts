@@ -1,5 +1,4 @@
 import { createGateway, generateText, jsonSchema, Output } from "ai";
-import { z } from "zod";
 import type { PlannerModel } from "../source-planner";
 import type { provider } from "../source-planner/workflow";
 import {
@@ -9,7 +8,10 @@ import {
   type Price,
 } from "./limits";
 
-export type Endpoint = NonNullable<ReturnType<typeof provider>>;
+export type Endpoint = Extract<
+  ReturnType<typeof provider>,
+  { kind: "vercel-ai-gateway" }
+>;
 export type Connection = {
   endpoint: Endpoint;
   price: Price;
@@ -41,18 +43,6 @@ type Call = {
   timeoutMs: number;
 };
 
-const completion = z.object({
-  id: z.string().min(1).max(120).optional(),
-  choices: z
-    .array(
-      z.object({
-        finish_reason: z.string().nullish(),
-        message: z.object({ content: z.string() }),
-      }),
-    )
-    .min(1),
-});
-
 // Send one request. The caller decides whether to make another.
 export async function send(
   { endpoint, price, fetch: request = fetch }: Connection,
@@ -66,78 +56,48 @@ export async function send(
     call.signal,
     AbortSignal.timeout(call.timeoutMs),
   ]);
-  if (endpoint.kind === "vercel-ai-gateway") {
-    const { reserveSpend, settleSpend } = await import("../../spend");
-    const reservation = await reserveSpend(call.maxCostMicros);
-    const gateway = createGateway({
-      ...(endpoint.apiKey ? { apiKey: endpoint.apiKey } : {}),
-      fetch: request,
-    });
-    try {
-      const result = await generateText({
-        model: gateway(model),
-        instructions: call.strict ? call.system : described,
-        prompt: call.input,
-        ...(!call.raw && {
-          output: call.strict
-            ? Output.object({ schema: jsonSchema(call.schema) })
-            : Output.json(),
-        }),
-        maxOutputTokens: call.maxOutputTokens,
-        maxRetries: 0,
-        abortSignal: signal,
-        // Do not send a failed call on to another provider.
-        providerOptions: { gateway: { only: [model.split("/")[0]] } },
-      });
-      if (result.finishReason === "length" && !call.raw)
-        throw Error("The model reached its output limit");
-      const receipt = gatewayReceipt(result.providerMetadata);
-      await settleSpend(
-        reservation,
-        receipt.costMicros ?? call.maxCostMicros,
-        model,
-        receipt.receipt,
-      );
-      return {
-        model,
-        text: result.text,
-        ...receipt,
-      };
-    } catch (error) {
-      await settleSpend(reservation, call.maxCostMicros, model, "unknown");
-      throw error;
-    }
-  }
-  const response = await request(endpoint.baseUrl + "/chat/completions", {
-    method: "POST",
-    headers: {
-      authorization: "Bearer " + endpoint.apiKey,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: "system", content: described },
-        { role: "user", content: call.input },
-      ],
-      response_format: { type: "json_object" },
-      reasoning_effort: endpoint.reasoning,
-      max_completion_tokens: call.maxOutputTokens,
-    }),
-    redirect: "error",
-    signal,
+  if (endpoint.kind !== "vercel-ai-gateway")
+    throw Error("Studio requires Vercel AI Gateway.");
+  const { reserveSpend, settleSpend } = await import("../../spend");
+  const reservation = await reserveSpend(call.maxCostMicros);
+  const gateway = createGateway({
+    ...(endpoint.apiKey ? { apiKey: endpoint.apiKey } : {}),
+    fetch: request,
   });
-  if (!response.ok)
-    throw Error("Agent provider rejected the request: " + response.status);
-  const { id, choices } = completion.parse(await response.json());
-  if (choices[0].finish_reason === "length")
-    throw Error("The model reached its output limit");
-  return {
-    model,
-    text: choices[0].message.content,
-    costMicros: null,
-    receipt: id ?? "not reported",
-  };
+  try {
+    const result = await generateText({
+      model: gateway(model),
+      instructions: call.strict ? call.system : described,
+      prompt: call.input,
+      ...(!call.raw && {
+        output: call.strict
+          ? Output.object({ schema: jsonSchema(call.schema) })
+          : Output.json(),
+      }),
+      maxOutputTokens: call.maxOutputTokens,
+      maxRetries: 0,
+      abortSignal: signal,
+      // Do not send a failed call on to another provider.
+      providerOptions: { gateway: { only: [model.split("/")[0]] } },
+    });
+    if (result.finishReason === "length" && !call.raw)
+      throw Error("The model reached its output limit");
+    const receipt = gatewayReceipt(result.providerMetadata);
+    await settleSpend(
+      reservation,
+      receipt.costMicros ?? call.maxCostMicros,
+      model,
+      receipt.receipt,
+    );
+    return {
+      model,
+      text: result.text,
+      ...receipt,
+    };
+  } catch (error) {
+    await settleSpend(reservation, call.maxCostMicros, model, "unknown");
+    throw error;
+  }
 }
 
 export function createPlannerModel(connection: Connection): PlannerModel {

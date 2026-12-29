@@ -1,25 +1,10 @@
-import { mockModel } from "eve/evals";
 import { expect, test, vi } from "vitest";
 import { cardActivity } from "../../lib/workflow/run-activity";
 import {
   inspectionContext,
   runHistory,
 } from "../../lib/workflow/run-inspection";
-import { dataDefinition } from "../../lib/workflow/data";
-import {
-  createOperationCatalog,
-  type AgentModel,
-} from "../../lib/workflow-operations";
-import {
-  body,
-  catalogOf,
-  emit,
-  graph,
-  number,
-  op,
-  operation,
-  port,
-} from "./fixture";
+import { body, catalogOf, emit, graph, number, op, operation } from "./fixture";
 import { connect, save, start, workspace } from "./workspace";
 
 const secret = "private-activity-sentinel";
@@ -42,13 +27,9 @@ test("activity retains unresolved attempts and retries but never counts a resume
         },
         call,
       );
-      await context.effect(
-        { key: "model", grant: "model.call", input: secret, maxCostMicros: 50 },
-        async () => ({ value: 1, costMicros: null, receipt: secret }),
-      );
       return emit(1);
     },
-    { effect: "model", grants: ["source.read", "model.call"] },
+    { effect: "read", grants: ["source.read"] },
   );
   const s = connect(workspace(), catalogOf(record), {
     dependencies: { data: "test" },
@@ -65,7 +46,6 @@ test("activity retains unresolved attempts and retries but never counts a resume
   );
   const run = await start(s, ref, {}, [
     { id: "source.read", budgetMicros: 3000 },
-    { id: "model.call", budgetMicros: 5000 },
   ]);
   const held = await runHistory(s.storage, run);
   expect(held).toMatchObject({
@@ -98,10 +78,10 @@ test("activity retains unresolved attempts and retries but never counts a resume
   expect(result.status).toBe("complete");
   expect(result.effects).toMatchObject({
     sourceReads: 2,
-    modelCalls: 1,
+    modelCalls: 0,
     unknown: 1,
-    done: 2,
-    unpriced: 2,
+    done: 1,
+    unpriced: 1,
     reportedCostMicros: 21,
   });
   expect(result.activity.cards).toMatchObject([
@@ -111,10 +91,10 @@ test("activity retains unresolved attempts and retries but never counts a resume
       retries: 1,
       effects: {
         sourceReads: 2,
-        modelCalls: 1,
+        modelCalls: 0,
         unknown: 1,
-        done: 2,
-        unpriced: 2,
+        done: 1,
+        unpriced: 1,
         reportedCostMicros: 21,
       },
     },
@@ -219,85 +199,6 @@ test("a blocked reservation has no recorded attempt and no unknown outcome", asy
     },
   });
   expect(call).not.toHaveBeenCalled();
-});
-
-test("an Eve spending limit before dispatch records an unanswered exit with zero attempts", async () => {
-  const data = dataDefinition.parse({
-    id: "note",
-    name: "Note",
-    fields: [{ name: "rule", kind: "text" }],
-  });
-  const model = "synthetic/expensive";
-  const called = vi.fn();
-  const adapter: AgentModel = {
-    version: {
-      model,
-      revision: 1,
-      maxInputBytes: 120000,
-      maxOutputTokens: 1000,
-      timeoutMs: 10000,
-      price: { input: 0, output: 20 },
-    },
-    worstCost: () => 0,
-    complete: async () => {
-      throw Error("Legacy call");
-    },
-    languageModel: () =>
-      mockModel(() => {
-        called();
-        return "unexpected";
-      }),
-  };
-  const catalog = createOperationCatalog({
-    findData: () => data,
-    agentModels: new Map([[model, adapter]]),
-  });
-  const s = connect(workspace(), catalog, { dependencies: { data: "test" } });
-  const type = "data:note@1";
-  const node = op("reader", "agent", {
-    ...catalog.get("agent@3")!.defaultConfig,
-    model,
-    inputs: [{ name: "note", type, required: true }],
-    outputs: [{ name: "finding", type }],
-    spendingLimitCents: 1,
-  });
-  if (node.kind !== "operation") throw Error();
-  const ref = await save(
-    s,
-    graph(
-      "limit",
-      { note: port(type) },
-      { finding: port(type, false), stop: port("unanswered", false) },
-      [{ ...node, revision: 3 }],
-      [
-        "input.note > reader.note",
-        "reader.finding > output.finding",
-        "reader.unanswered > output.stop",
-      ],
-    ),
-  );
-  const run = await start(
-    s,
-    ref,
-    { note: { rule: { value: "Check badge", evidence: [] } } },
-    [{ id: "model.call", budgetMicros: 100000 }],
-  );
-  const result = (await inspectionContext(s.storage, run))!.report;
-  expect(result.routes).toMatchObject([
-    { status: "complete", port: "unanswered" },
-  ]);
-  expect(result.activity.cards).toMatchObject([
-    {
-      invocations: 1,
-      skipped: 0,
-      effects: { modelCalls: 0, unknown: 0, unpriced: 0 },
-    },
-  ]);
-  expect(result.effects.modelCalls).toBe(0);
-  expect((await s.storage.outcome(run, ["reader"]))?.value).toMatchObject({
-    reason: expect.stringContaining("spending limit"),
-  });
-  expect(called).not.toHaveBeenCalled();
 });
 
 test("activity uses the exact invocation before grouping repeated item keys and passes under reused bodies", () => {

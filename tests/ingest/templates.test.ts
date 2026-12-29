@@ -1,9 +1,7 @@
+import { marketPreset, initialPlan } from "./plans";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { marketPreset } from "../../lib/agents/source-planner/markets";
 import { Store } from "../../lib/store";
-import { initialPlan } from "../../lib/ingest/plan";
 import { Ingest } from "../../lib/ingest/store";
-import { sandboxCommand } from "../../lib/ingest/watch";
 import { templateCommand, templateLearning } from "../../lib/ingest/templates";
 import type { Outcome } from "../../lib/ingest/template-outcomes";
 
@@ -111,12 +109,6 @@ it("does not ingest sandbox results, unverifiable labels, contact fields or send
     { ...baseline, subject: "user@example.test" },
   ])
     expect(() => run(cmd)).toThrow();
-  expect(
-    sandboxCommand.safeParse({
-      op: "sandbox",
-      command: { op: "templates", version, command: row },
-    }).success,
-  ).toBe(false);
   expect(run().evidence).toEqual([]);
 });
 

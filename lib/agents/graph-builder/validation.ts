@@ -12,6 +12,7 @@ import { findGraph, graphKey, type Library } from "../../workflow/graph";
 import { applyPatch } from "./patch";
 import type { GraphProposal } from "./proposal";
 import { digest } from "../../workflow/json";
+import { modelProblems } from "../../workflow/model-authority";
 
 // Review is a narrow edit of a recorded card. New tools, authority,
 // executable code or structural changes require a separate authoring turn.
@@ -46,7 +47,11 @@ function reviewEdit(request: BuildRequest, proposal: GraphProposal) {
   );
 }
 
-export type SavedGraph = { revision: number; definition: GraphDefinition };
+export type SavedGraph = {
+  revision: number;
+  definition: GraphDefinition;
+  retired?: boolean;
+};
 
 export type BuildRequest = {
   runInspection?: import("../../workflow/run-inspection").RunInspection;
@@ -140,12 +145,16 @@ export function validateProposal(
   for (const [key, graph] of graphs) {
     if (graph === preview) continue;
     for (const problem of [
+      ...modelProblems(graph, request.catalog),
       ...request.validate(graph, library, proposal.data),
       ...agentHandoffProblems(graph),
     ])
       problems.push(key + ": " + problem);
   }
-  problems.push(...request.validate(preview, library, proposal.data));
+  problems.push(
+    ...modelProblems(preview, request.catalog),
+    ...request.validate(preview, library, proposal.data),
+  );
   const blank =
     !request.current.definition.nodes.length &&
     !Object.keys(request.current.definition.inputs).length &&

@@ -15,13 +15,14 @@ import {
 } from "./contract";
 import { Failure, Held, pause, Program, type Host } from "./compile";
 import { agentInputProblems } from "./agent-handoffs";
+import { authorable, historyReason, modelProblems } from "./model-authority";
 import { checkInputEvidence } from "./data";
 import {
   checkGraph,
   graphKey,
   loadLibrary,
   nodePorts,
-  pinnedInputProblems,
+  pinnedAuthorityProblems,
   type GraphRef,
   type Library,
 } from "./graph";
@@ -156,7 +157,7 @@ export class Workflow {
     const children = await this.children(parsed.data);
     return [
       ...checkGraph(parsed.data, children, this.catalog),
-      ...pinnedInputProblems(children),
+      ...pinnedAuthorityProblems(children, this.catalog),
     ];
   }
 
@@ -168,7 +169,11 @@ export class Workflow {
     // silently turn an evidence-gated reviewer into an unconditional call.
     const issues = [
       ...agentInputProblems(parsed.data),
-      ...pinnedInputProblems(await this.children(parsed.data)),
+      ...modelProblems(parsed.data, this.catalog),
+      ...pinnedAuthorityProblems(
+        await this.children(parsed.data),
+        this.catalog,
+      ),
     ];
     if (issues.length) throw new InvalidGraph(issues);
     const ref = await this.storage.saveGraph(parsed.data, expectedRevision);
@@ -539,6 +544,14 @@ class LiveHost implements Host {
       this.library,
       node,
     );
+    // A job or retry may predate the authoring gate. Reuse completed
+    // outcomes above, but never begin a retired operation on a live worker.
+    // ReplayHost has its own read-only, receipt-only execution path.
+    if (!authorable(operation)) {
+      const summary = historyReason(operation);
+      await this.note({ path, status: "blocked", summary });
+      throw new Failure(path, summary, true);
+    }
     await this.note({ path, status: "running", summary: node.title });
     const effects = new Effects(
       this.storage,

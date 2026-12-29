@@ -1,9 +1,10 @@
+import { initialPlan } from "./plans";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createServer, type Server } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { initialPlan, newSource, type Plan } from "../../lib/ingest/plan";
+import { newSource, type Plan } from "../../lib/ingest/plan";
 import { collect, open } from "../../lib/ingest/collect";
 import { readCompanyPage } from "../../lib/ingest/company";
 import { isPublic, read, Skip } from "../../lib/ingest/net";

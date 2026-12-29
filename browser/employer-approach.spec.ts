@@ -1,7 +1,6 @@
+import { marketPreset, initialPlan } from "../tests/ingest/plans";
 import { createServer } from "node:http";
 import { test, expect } from "@playwright/test";
-import { marketPreset } from "../lib/agents/source-planner/markets";
-import { initialPlan } from "../lib/ingest/plan";
 
 test("review, approve and log a manual approach against a saved fixture receipt", async ({
   page,

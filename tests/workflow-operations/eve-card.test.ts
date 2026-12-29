@@ -1,162 +1,15 @@
-import { toJson } from "../../lib/workflow/json";
+import { buildPacket } from "../../lib/workflow-operations/packet";
+import { digest } from "../../lib/workflow/json";
+import { agentHandoffs } from "../../app/components/graph-studio/agent-handoffs";
+import { expect, it } from "vitest";
+import {
+  eveInput,
+  permittedEveInput,
+} from "../../lib/workflow-operations/eve-input";
 import type { OperationContext } from "../../lib/workflow/contract";
 import { portTypes } from "../../lib/workflow-operations/values";
-import { mockModel } from "eve/evals";
-import { expect, it, vi } from "vitest";
-import { dataDefinition, grantsOf } from "../../lib/workflow";
-import {
-  createOperationCatalog,
-  type AgentModel,
-} from "../../lib/workflow-operations";
-import { harness } from "./harness";
-
 const url = "https://archive.example/intake";
 const page = "We rekey each condition report on receipt.";
-const finding = dataDefinition.parse({
-  id: "finding",
-  name: "Finding",
-  fields: [{ name: "process", kind: "text" }],
-});
-const config = {
-  goal: "Determine how a loan is received.",
-  assumptions: ["The sender is a lending institution."],
-  stopConditions: ["Stop if a signed condition report is missing."],
-  prompt: "Check condition reports at intake.",
-  model: "synthetic/reader",
-  tools: ["read-page"],
-  allowedPages: [url],
-  sites: ["archive.example"],
-  inputs: [],
-  outputs: [{ name: "finding", type: "data:finding@1" }],
-};
-const call = (name: string, input: Record<string, unknown>) => ({
-  toolCalls: [{ name, input }],
-});
-function setup(model: ReturnType<typeof mockModel>) {
-  const complete = vi.fn(async () => {
-    throw Error("Old model action invoked");
-  });
-  const adapter: AgentModel = {
-    version: {
-      model: config.model,
-      revision: 1,
-      maxInputBytes: 120000,
-      maxOutputTokens: 1000,
-      timeoutMs: 10000,
-      price: { input: 0.1, output: 0.1 },
-    },
-    languageModel: () => model,
-    worstCost: () => 0,
-    complete,
-  };
-  const readPage = vi.fn(async (url: string) => ({ url, text: page }));
-  const catalog = createOperationCatalog({
-    readPage,
-    agentModels: new Map([[config.model, adapter]]),
-    findData: (id, rev) =>
-      id === finding.id && rev === 1 ? finding : undefined,
-  });
-  const studio = harness(catalog);
-  return {
-    readPage,
-    complete,
-    catalog,
-    studio,
-    execute: () => studio.emit("agent", {}, config, { revision: 3 }),
-  };
-}
-
-it("a native Eve card corrects a fabricated citation, emits a typed finding and replays without repeating a read", async () => {
-  let calls = 0;
-  const run = setup(
-    mockModel(({ toolResults, lastUserMessage }) => {
-      calls++;
-      expect(JSON.parse(lastUserMessage!)).toMatchObject({
-        goal: config.goal,
-        assumptions: config.assumptions,
-        stopConditions: config.stopConditions,
-      });
-      if (!toolResults.length) return call("read-page", { url });
-      const {
-        documents: [{ source, observedAt }],
-      } = toolResults[0].output as {
-        documents: { source: string; observedAt: string }[];
-      };
-      if (toolResults.length === 2)
-        expect(toolResults[1].output).toMatchObject({ accepted: false });
-      return call("answer", {
-        output: "finding",
-        value: {
-          process: {
-            value: "Rekey",
-            evidence: [
-              {
-                source,
-                url,
-                observedAt,
-                quote: toolResults.length === 1 ? "An invented phrase" : page,
-              },
-            ],
-          },
-        },
-      });
-    }),
-  );
-  expect(grantsOf(run.catalog.get("agent@3")!, config)).toEqual([
-    "model.call",
-    "source.read",
-  ]);
-  const emitted = await run.execute();
-  expect(emitted).toMatchObject({
-    port: "finding",
-    value: { process: { value: "Rekey", evidence: [{ quote: page, url }] } },
-  });
-  expect(await run.execute()).toEqual(emitted);
-  expect(calls).toBe(3);
-  expect(run.readPage).toHaveBeenCalledTimes(1);
-  expect(run.complete).not.toHaveBeenCalled();
-  expect(run.studio.calls.map((c) => c.key)).toEqual([
-    "eve:model:1",
-    "eve:read:1",
-    "eve:model:2",
-    "eve:model:3",
-  ]);
-});
-
-it("Eve refuses a page outside the exact allowlist before making any connector request", async () => {
-  const run = setup(
-    mockModel(({ toolResults }) =>
-      toolResults.length
-        ? call("unanswered", { reason: "The required site is outside scope." })
-        : call("read-page", { url: "https://archive.example/staff" }),
-    ),
-  );
-  expect(await run.execute()).toMatchObject({
-    port: "unanswered",
-    value: { reason: "The required site is outside scope." },
-  });
-  expect(run.readPage).not.toHaveBeenCalled();
-  expect(run.complete).not.toHaveBeenCalled();
-});
-
-it("resuming an unscoped historical card cannot dispatch a fresh page read", async () => {
-  const run = setup(
-    mockModel(({ toolResults }) =>
-      toolResults.length
-        ? call("unanswered", { reason: "No approved page." })
-        : call("read-page", { url }),
-    ),
-  );
-  const historical = { ...config, sites: [] };
-  Reflect.deleteProperty(historical, "allowedPages");
-  const result = await run.studio.emit("agent", {}, historical, {
-    revision: 3,
-  });
-  expect(result.port).toBe("unanswered");
-  expect(run.studio.calls.map((c) => c.key)).toContain("eve:read:1");
-  expect(run.readPage).not.toHaveBeenCalled();
-});
-
 const privateText = "SYNTHETIC_REVIEW_ONLY";
 const against = "The signed report is now imported.";
 const observedAt = "2026-02-02T00:00:00.000Z";
@@ -243,8 +96,8 @@ function syntheticContext(verified: boolean): OperationContext {
     event: { type: "test", payload: null },
     signal,
     hasModelEvidence: async () => verified,
-    async effect(_request, call) {
-      return (await call(signal)).value;
+    async effect() {
+      throw Error("Evidence projection must never dispatch an effect");
     },
   };
 }
@@ -256,7 +109,7 @@ it.each([
   "ItemResult<company>[]",
   "ItemResult<cohort>[]",
 ])(
-  "Eve grounds %s only in the verified counterexample and withholds raw notes, rejected quotes and failed item details",
+  "the %s evidence view contains the verified counterexample and withholds raw notes, rejected quotes and failed item details",
   async (type) => {
     const value = type.includes("cohort") ? cohort : company;
     const item = type.startsWith("ItemResult")
@@ -271,80 +124,30 @@ it.each([
       : type.startsWith("Item")
         ? [{ key: "target", value }]
         : value;
-    const prompts: string[] = [];
-    const run = setup(
-      mockModel(({ lastUserMessage, toolResults }) => {
-        prompts.push(lastUserMessage!);
-        return call("answer", {
-          output: "finding",
-          value: {
-            process: {
-              value: "Imported",
-              evidence: [
-                {
-                  source: "archive.example",
-                  url,
-                  observedAt,
-                  quote: toolResults.length ? against : page,
-                },
-              ],
-            },
-          },
-        });
-      }),
+    const view = JSON.stringify(
+      await eveInput(syntheticContext(true), type, item),
     );
-    const emitted = await run.catalog
-      .get("agent@3")!
-      .run(syntheticContext(true), {
-        inputs: { scope: toJson(item) },
-        config: { ...config, inputs: [{ name: "scope", type }] },
-      });
-    expect(prompts).toHaveLength(2);
-    for (const prompt of prompts) {
-      expect(prompt).toContain(against);
-      expect(prompt).not.toContain(page);
-      expect(prompt).not.toContain(privateText);
-    }
-    expect(emitted).toMatchObject({
-      port: "finding",
-      value: { process: { evidence: [{ quote: against }] } },
-    });
+    expect(view).toContain(against);
+    expect(view).not.toContain(page);
+    expect(view).not.toContain(privateText);
   },
 );
-
-it("unattested input-shaped verification and connector error metadata stay out of the model prompt", async () => {
-  const prompts: string[] = [];
-  const run = setup(
-    mockModel(({ lastUserMessage }) => {
-      prompts.push(lastUserMessage!);
-      return call("unanswered", { reason: "No checked claim." });
+it("unattested claims and connector errors stay out of the card evidence view", async () => {
+  const context = syntheticContext(false);
+  const view = JSON.stringify([
+    await eveInput(context, "company", company),
+    await eveInput(context, "documents", {
+      tool: "read-page",
+      request: { note: privateText },
+      documents: [],
+      total: null,
+      problem: privateText,
     }),
-  );
-  await run.catalog.get("agent@3")!.run(syntheticContext(false), {
-    inputs: {
-      company,
-      documents: {
-        tool: "read-page",
-        request: { note: privateText },
-        documents: [],
-        total: null,
-        problem: privateText,
-      },
-    },
-    config: {
-      ...config,
-      inputs: [
-        { name: "company", type: "company" },
-        { name: "documents", type: "documents" },
-      ],
-    },
-  });
-  expect(prompts).toHaveLength(1);
-  expect(prompts[0]).not.toContain(privateText);
-  expect(prompts[0]).not.toContain(against);
-  expect(prompts[0]).not.toContain(page);
+  ]);
+  expect(view).not.toContain(privateText);
+  expect(view).not.toContain(against);
+  expect(view).not.toContain(page);
 });
-
 it.each([
   "packet",
   "outreach",
@@ -353,16 +156,53 @@ it.each([
   "Item<packet>[]",
   "ItemResult<outreach>[]",
 ])("an Eve card rejects private %s ports before a model call", async (type) => {
-  const dispatch = vi.fn(() => "unexpected");
-  const run = setup(mockModel(dispatch));
+  expect(permittedEveInput(type)).toBe(false);
   await expect(
-    run.studio.emit(
-      "agent",
-      { source: { note: privateText, draft: privateText, reply: privateText } },
-      { ...config, inputs: [{ name: "source", type }] },
-      { revision: 3 },
-    ),
-  ).rejects.toThrow("Use your own typed records");
-  expect(dispatch).not.toHaveBeenCalled();
-  expect(run.studio.calls).toEqual([]);
+    eveInput(syntheticContext(false), type, { note: privateText }),
+  ).rejects.toThrow("cannot be sent to Eve");
+});
+
+it("a reread under the same claim ID cannot relabel an earlier specialist handoff", () => {
+  const [claim] = company.claims;
+  const decision = {
+    agent: "eve:review@" + "b".repeat(64),
+    choice: "research",
+    reason: "See the checked quote.",
+    unknown: "Volume is uncertain.",
+    nextCheck: "Confirm with the operator.",
+    evidence: [claim.id],
+    evidenceDigests: { [claim.id]: digest(claim) },
+  };
+  const packet = (claims: typeof company.claims) =>
+    buildPacket(
+      {
+        ...cohort,
+        members: [{ ...company, claims, decisions: { analyst: decision } }],
+      },
+      "",
+    );
+  const first = packet([claim]);
+  expect(first.companies[0].facts).toEqual([]);
+  expect(first.companies[0].counterevidence).toEqual([claim]);
+  expect(agentHandoffs(first)).toMatchObject([{ route: "research" }]);
+  const replacement = structuredClone(claim);
+  (replacement.check as { passage: { excerpt: string } }).passage.excerpt =
+    "A different finding on the same page.";
+  for (const claims of [[replacement], [claim, replacement], []]) {
+    const stale = structuredClone(first);
+    stale.companies[0].counterevidence = claims;
+    expect(agentHandoffs(stale)).toEqual([]);
+    const changed = packet(claims);
+    expect(changed.id).not.toBe(first.id);
+    expect(changed.companies[0].decisions.analyst).toMatchObject({
+      choice: null,
+      evidence: [],
+    });
+    expect(changed.companies[0].unknowns).toContainEqual(
+      expect.stringMatching(/analyst: .*evidence/i),
+    );
+    expect(agentHandoffs(changed)).toMatchObject([
+      { specialist: "analyst", route: null, citations: [] },
+    ]);
+  }
 });

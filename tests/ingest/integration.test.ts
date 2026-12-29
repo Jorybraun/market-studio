@@ -1,3 +1,4 @@
+import { marketPreset, initialPlan } from "./plans";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
@@ -6,8 +7,7 @@ import { join } from "node:path";
 import { beforeEach, expect, it } from "vitest";
 import type { Collected } from "../../lib/ingest/collect";
 import { employerResults } from "../../lib/ingest/employers";
-import { marketPreset } from "../../lib/agents/source-planner/markets";
-import { initialPlan, type Plan, type Source } from "../../lib/ingest/plan";
+import { type Plan, type Source } from "../../lib/ingest/plan";
 import { Ingest } from "../../lib/ingest/store";
 import { Store } from "../../lib/store";
 

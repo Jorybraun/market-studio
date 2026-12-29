@@ -18,6 +18,8 @@ test("market to saved evidence, nested rule, replay and frozen input comparison"
   await btn("Add card").press("Enter");
   await page.getByRole("button", { name: /Discover companies/ }).press("Enter");
   await page.getByLabel("Workflow name").fill("Banking and mining");
+  await page.getByLabel("Industries · SIC").selectOption("64191");
+  await page.getByLabel("Industries · SIC").selectOption("05101");
   await page.getByLabel("Company source").selectOption("registry");
   await expect(btn("Run")).toBeDisabled();
   await page.getByLabel("Company source").selectOption("csv");
@@ -137,6 +139,7 @@ test("a hold keeps the current source page and clamps an emptied review page", a
   await btn("Add card").click();
   await page.getByRole("button", { name: /Discover companies/ }).click();
   await page.getByLabel("Workflow name").fill("Hold queue");
+  await page.getByLabel("Industries · SIC").selectOption("64191");
   const rows = Array.from(
     { length: 52 },
     (_, i) =>
@@ -177,6 +180,7 @@ test("bulk import, checkpoint, stop and reprocess", async ({ page }, info) => {
   await btn("Add card").click();
   await page.getByRole("button", { name: /Discover companies/ }).click();
   await page.getByLabel("Workflow name").fill("Load test");
+  await page.getByLabel("Industries · SIC").selectOption("64191");
   await page.getByLabel("Output list").fill("Scale");
   const data = [
     header,
@@ -265,8 +269,12 @@ for (const width of [1360, 390])
       ).setFiles({
         name: "sample.csv",
         mimeType: "text/csv",
-        buffer: Buffer.from(csv),
+        buffer: Buffer.from(csv.replace("05101", "01110")),
       });
+      await tab(page.getByLabel("Industries · SIC"));
+      // Type the first digit to select the first SIC on macOS and Linux.
+      await page.keyboard.press("0");
+      await expect(page.locator("button.industry")).toContainText("01110");
       await press("Preview");
       await press("Close sample");
       await press("Run");
@@ -274,7 +282,7 @@ for (const width of [1360, 390])
       await press("View results");
       await press("Fictional Slate");
       await press("Why this row?");
-      await expect(page.locator(".bar")).toContainText("05101");
+      await expect(page.locator(".bar")).toContainText("01110");
       await press("Close");
       await press("Replay");
       await press("Exit replay");

@@ -32,15 +32,12 @@ import {
 import type { Run, Version, Preview, Event } from "../../lib/store";
 import { api, download } from "../client";
 import { Flow, Editor } from "../flow";
-import type { PlannerRuntime } from "../../lib/ingest/plan";
-
-import { Sample, RuleTest, Receipt, exampleCSV } from "./Inspection";
+import { Sample, RuleTest, Receipt } from "./Inspection";
 import { Sheet } from "../results";
 type Index = {
   versions: Version[];
   runs: Run[];
   connected: boolean;
-  planner?: PlannerRuntime;
 };
 const blank: Index = { versions: [], runs: [], connected: false };
 const live = (r?: Run) => r && ["running", "stepping"].includes(r.status);
@@ -67,7 +64,6 @@ export default function Studio() {
     [reuse, setReuse] = useState(0),
     [grant, allow] = useState(false),
     [preview, sample] = useState<Preview>(),
-    [example, setExample] = useState<Preview>(),
     [comparison, compare] = useState<Result[]>(),
     [error, fail] = useState(""),
     [sheet, showSheet] = useState(false);
@@ -95,7 +91,6 @@ export default function Studio() {
     showTrace(false);
     select("parent");
     sample(undefined);
-    setExample(undefined);
     allow(false);
     upload("");
     setFile("");
@@ -108,7 +103,6 @@ export default function Studio() {
     allow(false);
     setD(next);
     sample(undefined);
-    setExample(undefined);
     fail("");
   }
   function patch(changes: Partial<Market>) {
@@ -246,12 +240,13 @@ export default function Studio() {
       showTrace(true);
       showDrawer(true);
       sample(undefined);
-      setExample(undefined);
       await refresh();
     });
   }
+  const needsIndustry = m.sic.length === 0;
   const needsInput =
-    m.source === "csv" ? !csv && !reuse : !index.connected || !grant;
+    needsIndustry ||
+    (m.source === "csv" ? !csv && !reuse : !index.connected || !grant);
   const runDisabled =
     busy ||
     live(r) ||
@@ -292,23 +287,6 @@ export default function Studio() {
       </label>
       {m.source === "csv" ? (
         <>
-          {!csv && !reuse && !r && !example && (
-            <button
-              onClick={() =>
-                action(async () => {
-                  setExample(
-                    await api<Preview>("preview", {
-                      config: initial(),
-                      text: exampleCSV,
-                      grant: false,
-                    }),
-                  );
-                })
-              }
-            >
-              Preview fictional example
-            </button>
-          )}
           <label className="file">
             <FileUp size={15} />
             {file || "Choose CSV"}
@@ -327,7 +305,6 @@ export default function Studio() {
                     setFile(f.name);
                     setReuse(0);
                     sample(undefined);
-                    setExample(undefined);
                   });
               }}
             />
@@ -348,7 +325,6 @@ export default function Studio() {
                   upload("");
                   setFile("");
                   sample(undefined);
-                  setExample(undefined);
                 }}
               >
                 <option value={0}>New upload</option>
@@ -409,6 +385,11 @@ export default function Studio() {
             ))}
         </select>
       </label>
+      {needsIndustry && (
+        <small>
+          Choose at least one industry to save or preview your workflow.
+        </small>
+      )}
       {m.sic.map((k) => (
         <button
           key={k}
@@ -464,6 +445,7 @@ export default function Studio() {
         Open workflow
       </button>
       <button
+        disabled={needsIndustry}
         onClick={() =>
           action(async () => download("discovery.json", definition.parse(d)))
         }
@@ -573,7 +555,6 @@ export default function Studio() {
                 disabled={locked || needsInput}
                 onClick={() =>
                   action(async () => {
-                    setExample(undefined);
                     sample(
                       await api<Preview>("preview", {
                         config: d,
@@ -760,7 +741,7 @@ export default function Studio() {
               <strong>{child ? "Child workflow" : "Discover companies"}</strong>
               <button
                 className="push"
-                disabled={!dirty || locked}
+                disabled={!dirty || locked || needsIndustry}
                 onClick={() =>
                   action(async () => {
                     await save();
@@ -833,29 +814,8 @@ export default function Studio() {
                 </div>
               ) : (
                 <>
-                  {example && (
-                    <>
-                      <button
-                        disabled={locked}
-                        onClick={() =>
-                          compare(example.flatMap((p) => p.results))
-                        }
-                      >
-                        Test a change
-                      </button>
-                      <Sample
-                        preview={example}
-                        example
-                        close={() => setExample(undefined)}
-                      />
-                    </>
-                  )}
                   {preview && (
-                    <Sample
-                      preview={preview}
-                      example={false}
-                      close={() => sample(undefined)}
-                    />
+                    <Sample preview={preview} close={() => sample(undefined)} />
                   )}
                   <fieldset disabled={locked}>
                     {child ? (
@@ -928,11 +888,11 @@ export default function Studio() {
           )}
         </footer>
       )}
-      {comparison && (
+      {comparison && r && (
         <RuleTest
           rows={comparison}
-          config={example ? initial() : d}
-          run={example ? undefined : r}
+          config={d}
+          run={r}
           versions={index.versions}
           close={() => compare(undefined)}
           apply={(code, name) => {

@@ -2,7 +2,6 @@ import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../lib/workflow-server", () => ({
   workflowServer: async () => ({ storage: {} }),
-  testData: () => true,
 }));
 import { POST } from "../app/api/mcp/route";
 

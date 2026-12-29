@@ -4,8 +4,7 @@ import { expect, test } from "vitest";
 import { createMcpServer } from "../../lib/mcp/server";
 import { runHistory } from "../../lib/workflow/run-inspection";
 import { createOperationCatalog } from "../../lib/workflow-operations";
-import { starterGraphs } from "../../lib/workflow-templates";
-import { withTestContacts } from "../../lib/workflow-test-data";
+import { graph, op, port, body } from "./fixture";
 import type { GraphDefinition, Json } from "../../lib/workflow/contract";
 import { connect, save, start, summary, workspace } from "./workspace";
 
@@ -40,11 +39,10 @@ const packet = {
   id: "b".repeat(64),
   cohort: "c".repeat(64),
   market: {
-    ...(
-      starterGraphs
-        .find((g) => g.id === "market-plan")!
-        .nodes.find((n) => n.id === "market") as { config: object }
-    ).config,
+    name: "Review",
+    question: "Which firms fit?",
+    jurisdiction: "GB",
+    industries: ["91020"],
   },
   companies: [
     company("00000001", "Alder", "qualified"),
@@ -82,7 +80,97 @@ async function outbound(
     .get("define-market@1")!
     .run({} as never, { config: packet.market, inputs: {} })
     .catch(() => null);
-  await save(session, ...starterGraphs.map((g) => change(withTestContacts(g))));
+  // Exercise approval, suppression and reply handling without relying on a preinstalled workflow.
+  const state = port("outreach"),
+    exit = port("outreach", false);
+  const once = graph(
+    "send-and-wait",
+    { state },
+    { continue: exit, complete: exit },
+    [
+      op("draft", "draft-message", {
+        messages: [
+          {
+            subject: "Question for {{company}}",
+            body: "Hi {{name}}, {{evidence}}",
+          },
+          {
+            subject: "Following up with {{company}}",
+            body: "Hi {{name}}, following up.",
+          },
+        ],
+      }),
+      op("approve", "approve-message"),
+      op("handoff", "hand-off-draft", { doNotContact: [] }),
+      op("wait", "wait-for-reply", { days: 4 }),
+    ],
+    [
+      "input.state > draft.outreach",
+      "draft.drafted > approve.outreach",
+      "draft.finished > output.complete",
+      "draft.unknown > output.complete",
+      "approve.approved > handoff.outreach",
+      "approve.rejected > output.complete",
+      "handoff.sent > wait.outreach",
+      "handoff.blocked > output.complete",
+      "handoff.failed > output.complete",
+      "wait.replied > output.complete",
+      "wait.noReply > output.continue",
+    ],
+  );
+  const company = graph(
+    "contact-company",
+    { item: state },
+    { result: state },
+    [
+      op("contact", "choose-contact", {
+        contacts: [
+          {
+            accountId: "GB:00000001",
+            name: "Sam Alder",
+            role: "Founder",
+            email: "sam@company-00000001.example",
+          },
+        ],
+        roles: ["Founder"],
+      }),
+      op("check", "check-do-not-contact", { list: [] }),
+      body("messages", "loop", once.id, { maxIterations: 5 }),
+    ],
+    [
+      "input.item > contact.outreach",
+      "contact.found > check.outreach",
+      "contact.missing > output.result",
+      "check.clear > messages.state",
+      "check.blocked > output.result",
+      "messages.complete > output.result",
+      "messages.exhausted > output.result",
+    ],
+  );
+  const batch = graph(
+    "outbound",
+    { packet: port("packet") },
+    { report: port("outreach-report") },
+    [
+      op("prepare", "prepare-outreach", {
+        decision: "qualification",
+        route: "qualified",
+      }),
+      body("contact", "foreach", company.id, {
+        maxItems: 1000,
+        concurrency: 4,
+        onItemFailure: "collect",
+      }),
+      op("report", "report-outreach"),
+    ],
+    [
+      "input.packet > prepare.packet",
+      "prepare.items > contact.items",
+      "contact.results > report.results",
+      "report.report > output.report",
+    ],
+  );
+  await save(session, ...[once, company, batch].map(change));
   const value = {
     ...packet,
     market: market?.type === "emit" ? market.value : packet.market,
@@ -396,7 +484,7 @@ test("an agent cannot give itself live permissions", async () => {
   const run = await outbound();
   await expect(
     run.call("start_run", {
-      graph: "market-plan",
+      graph: "outbound",
       revision: 1,
       requestId: "7b0c0a52-6a3c-4c39-9d0c-3c6d5b7c1a11",
       grants: ["model.call"],

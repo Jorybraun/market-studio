@@ -7,6 +7,19 @@ import { initial, definition } from "../lib/contracts";
 import { header } from "../lib/source";
 import { wake } from "../lib/worker";
 import { Store, answer } from "../lib/store";
+function selectedMarket() {
+  const config = initial();
+  config.market.sic = ["64191", "05101"];
+  return config;
+}
+it("starts without an industry and requires an explicit choice before saving", () => {
+  const draft = initial();
+  expect(draft.market.sic).toEqual([]);
+  expect(definition.safeParse(draft).success).toBe(false);
+  draft.market.sic = ["62012"];
+  expect(definition.parse(draft)).toEqual(draft);
+  expect(initial().market.sic).toEqual([]);
+});
 function line(id: string, i: number, code = "64191") {
   return [
     "Fictional " + (i < 2 ? "Twin" : i),
@@ -39,7 +52,7 @@ it("round trips a market, recovers an interrupted page and independently checks 
     path = join(dir, "workspace.sqlite");
   let s = new Store(path);
   try {
-    const config = initial();
+    const config = selectedMarket();
     config.card.limits.pageRows = 5;
     const v = s.save(config, 0);
     const restored = definition.parse(JSON.parse(JSON.stringify(s.version(v))));
@@ -120,7 +133,7 @@ it("reconciles all ten rows, preserves lineage, restores after two restarts and 
     path = join(dir, "test.sqlite");
   let s = new Store(path);
   try {
-    const d = initial();
+    const d = selectedMarket();
     d.card.limits.pageRows = 4;
     const v = s.save(d, 0);
     expect(() => s.save(d, 0)).toThrow(/conflict/);
@@ -185,7 +198,7 @@ it("reconciles all ten rows, preserves lineage, restores after two restarts and 
 });
 it("reusing older CSV evidence cannot replace newer list or account facts", async () => {
   const s = new Store(":memory:"),
-    v = s.save(initial(), 0);
+    v = s.save(selectedMarket(), 0);
   const old = [header, line(ids[0], 1)].join("\n");
   const recent = old
     .replace("Twin", "Recent")
@@ -205,7 +218,7 @@ it("reusing older CSV evidence cannot replace newer list or account facts", asyn
 });
 it("stops at a checkpoint and retains only committed work", async () => {
   const s = new Store(":memory:"),
-    d = initial();
+    d = selectedMarket();
   d.card.limits.pageRows = 2;
   const id = s.start(s.save(d, 0), file, false, false, "start");
   await s.advance(id);
@@ -217,7 +230,13 @@ it("stops at a checkpoint and retains only committed work", async () => {
 });
 it("a failed recovery write stops the worker without rejecting the timer", async () => {
   const s = new Store(":memory:");
-  const run = s.start(s.save(initial(), 0), file, false, false, "failure");
+  const run = s.start(
+    s.save(selectedMarket(), 0),
+    file,
+    false,
+    false,
+    "failure",
+  );
   vi.useFakeTimers();
   vi.stubGlobal("discovery", s);
   vi.stubGlobal("busyDiscovery", false);
@@ -252,7 +271,7 @@ it("measures ten thousand rows in an isolated file", async () => {
       ),
     ].join("\n");
     const start = performance.now(),
-      id = s.start(s.save(initial(), 0), file, false, false, "bulk");
+      id = s.start(s.save(selectedMarket(), 0), file, false, false, "bulk");
     while (s.job(id).status === "running") await s.advance(id);
     console.log("10k stage + commit ms", Math.round(performance.now() - start));
     expect(s.history()[0]).toMatchObject({
@@ -267,7 +286,7 @@ it("measures ten thousand rows in an isolated file", async () => {
 }, 30000);
 it("pins one corrected row to the original version and never edits the source", async () => {
   const s = new Store(":memory:"),
-    v = s.save(initial(), 0),
+    v = s.save(selectedMarket(), 0),
     id = s.start(v, file, false, false, "bad");
   await s.advance(id);
   const row = s.records(id)[9];
@@ -303,7 +322,7 @@ it("withdrawal pauses the registry run and invalidates outstanding reads", async
   vi.stubGlobal("fetch", fetch);
   const s = new Store(":memory:");
   try {
-    const d = initial();
+    const d = selectedMarket();
     d.market.source = "registry";
     const run = s.start(s.save(d, 0), "", true, false, "withdraw");
     const inFlight = s.advance(run);
@@ -339,7 +358,7 @@ it("isolates a failed registry sector, holds the run, and retries only that sect
   vi.stubGlobal("fetch", fetch);
   const s = new Store(":memory:");
   try {
-    const d = initial();
+    const d = selectedMarket();
     d.market.source = "registry";
     const v = s.save(d, 0);
     expect(() => s.start(v, "", false, false, "deny")).toThrow();
@@ -364,7 +383,7 @@ it("isolates a failed registry sector, holds the run, and retries only that sect
 it("keeps the evidence cutoff and identity changes fixed through preview and repeated CSV reuse", async () => {
   const s = new Store(":memory:");
   try {
-    const d = initial();
+    const d = selectedMarket();
     const run = s.start(
       s.save(d, 0),
       [

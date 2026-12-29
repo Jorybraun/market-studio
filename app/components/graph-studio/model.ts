@@ -5,7 +5,6 @@ import {
 } from "../../../lib/agents/graph-builder/proposal";
 import { activityPath } from "../../../lib/workflow/run-activity";
 import { routeEvaluationInput } from "../../../lib/workflow/run-evaluation";
-import { followUpRequest } from "../../../lib/workflow/follow-up";
 import {
   graphDefinition,
   graphLayout,
@@ -31,6 +30,8 @@ import {
 } from "../../../lib/workflow/data";
 
 export type SavedGraph = {
+  retired?: boolean;
+  historyOnly?: boolean;
   definition: GraphDefinition;
   revision: number;
   layout: GraphLayout;
@@ -116,19 +117,18 @@ export type Workspace = {
   graphs: SavedGraph[];
   revisions: Record<string, GraphDefinition>;
   catalog: CatalogEntry[];
+  historyCatalog?: CatalogEntry[];
   // Resolved by the server, keyed by nodeKey().
   ports: Record<string, Ports>;
   grants: { id: string; title: string; ready: boolean }[];
   runs: RunSnapshot[];
-  testData: boolean;
   localFollowUps?: boolean;
-  simulatedPlanner?: boolean;
 };
 
 export type GraphChange = GraphProposal["changes"][number];
 export type Proposal = {
   marketReview?: import("../../../lib/agents/graph-builder/market-review").MarketReview;
-  source: "sample" | "eve" | "simulation";
+  source: "eve";
   graph: string;
   baseDigest: string;
   proposal: GraphProposal;
@@ -145,13 +145,6 @@ export const command = z.discriminatedUnion("op", [
     workspace,
     graph: id,
     mode: z.enum(["test", "live"]),
-  }),
-  z.strictObject({
-    op: z.literal("queueFollowUp"),
-    mode: z.enum(["test", "live"]),
-    workspace,
-    graph: id,
-    request: followUpRequest,
   }),
   z.strictObject({ op: z.literal("open"), workspace }),
   z.strictObject({
@@ -177,7 +170,6 @@ export const command = z.discriminatedUnion("op", [
     workspace,
     reviewRun: z.string().min(1).max(80).optional(),
     goal: z.string().trim().min(3).max(500),
-    research: z.record(z.string(), z.json()).optional(),
     previous: previousPreview.optional(),
     selected: id.optional(),
     ...draft,
@@ -240,7 +232,13 @@ export type Ports = {
 };
 export type Context = Pick<
   Workspace,
-  "catalog" | "revisions" | "ports" | "data" | "types" | "models"
+  | "catalog"
+  | "historyCatalog"
+  | "revisions"
+  | "ports"
+  | "data"
+  | "types"
+  | "models"
 >;
 
 export function typeLabel(type: string, { data }: Pick<Workspace, "data">) {
@@ -312,9 +310,12 @@ export function contains(
 
 export const operationOf = (node: GraphNode | undefined, context: Context) =>
   node?.kind === "operation"
-    ? context.catalog.find(
+    ? (context.catalog.find(
         (o) => o.id === node.operation && o.revision === node.revision,
-      )
+      ) ??
+      context.historyCatalog?.find(
+        (o) => o.id === node.operation && o.revision === node.revision,
+      ))
     : undefined;
 
 export const grantsFor = (node: GraphNode | undefined, context: Context) =>

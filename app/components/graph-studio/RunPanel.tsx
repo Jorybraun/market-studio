@@ -92,13 +92,7 @@ export function RunPanel({
   const [values, setValues] = useState(new Map<string, Row[]>());
   const rowsOf = (name: string) => values.get(name) ?? [newRow()];
   const [event, setEvent] = useState(
-    config
-      ? String(config.event)
-      : saved.definition.nodes.some(
-            (n) => n.kind === "operation" && n.operation === "review-packet",
-          )
-        ? "Research requested"
-        : "Campaign requested",
+    config ? String(config.event) : "Run requested",
   );
   const [allowed, setAllowed] = useState(
     () => new Set(needed.filter((g) => g.ready).map((g) => g.id)),
@@ -113,7 +107,7 @@ export function RunPanel({
   const canSubmit =
     !busy && !reading && !pending && (importing ? !!loaded : !blocked);
   const clearAccess = () => {
-    if (!workspace.testData && allowed.size) setAllowed(new Set());
+    if (allowed.size) setAllowed(new Set());
   };
   const replaceRows = (name: string, rows: Row[]) => {
     clearAccess();
@@ -159,7 +153,7 @@ export function RunPanel({
     setFileError("");
     if (!file) return;
     setReading(true);
-    if (!workspace.testData) setAllowed(new Set());
+    setAllowed(new Set());
     try {
       if (file.size > 1_000_000)
         throw Error("Choose a JSON file of at most 1 MB.");
@@ -211,7 +205,7 @@ export function RunPanel({
             Only cited values can support an agent answer. Studio saves your
             inputs with this run. It does not open or verify source links.
           </p>
-          {!workspace.testData && needed.length > 0 && (
+          {needed.length > 0 && (
             <p>
               Enabled models may receive these records. Choose access after
               editing.
@@ -372,9 +366,7 @@ export function RunPanel({
         </fieldset>
       )}
       <small>
-        {workspace.testData
-          ? "Test data. No live model or provider is called."
-          : "This run can read live sources and call models you allow above."}
+        This run can read live sources and call models you allow above.
       </small>
       <div className="gs-line">
         <button className="primary" disabled={!canSubmit}>

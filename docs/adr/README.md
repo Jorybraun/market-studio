@@ -4,5 +4,6 @@ Each ADR records one decision: the context, the choice, the options rejected, an
 
 | ADR | Title | Status |
 | --- | ----- | ------ |
-| [0001](0001-production-hosting-and-sandbox.md) | Production hosting and sandbox architecture | Runtime sections superseded by 0002 |
+| [0001](0001-production-hosting-and-sandbox.md) | Production hosting and sandbox architecture | Runtime amended by 0002, object storage by 0003 |
 | [0002](0002-eve-and-saved-work.md) | Vercel Eve and saved Studio workflows | Accepted for local implementation |
+| [0003](0003-source-capture.md) | Scheduled sources and Amazon S3 evidence | Target architecture, no rollout |

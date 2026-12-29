@@ -1,9 +1,10 @@
+import { initialPlan } from "../ingest/plans";
 import { afterEach, vi } from "vitest";
 import { Store } from "../../lib/store";
 import { Registry } from "../../lib/registry";
 import { Ingest } from "../../lib/ingest/store";
 import { open } from "../../lib/ingest/collect";
-import { initialPlan, type Company, type Plan } from "../../lib/ingest/plan";
+import { type Company, type Plan } from "../../lib/ingest/plan";
 
 export const start = "2026-01-01T00:00:00.000Z";
 export const later = "2026-01-01T00:00:00.001Z";

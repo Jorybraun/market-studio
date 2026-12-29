@@ -1,3 +1,4 @@
+import { initialPlan } from "./plans";
 import { expect, test } from "vitest";
 import {
   activeStages,
@@ -11,7 +12,6 @@ import {
   stepHandoff,
   updateGtmStage,
 } from "../../lib/ingest/ops";
-import { initialPlan } from "../../lib/ingest/plan";
 
 test("site comparison counts keyword sets once and preserves unknowns and contrary evidence", () => {
   const finding = {

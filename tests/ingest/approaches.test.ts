@@ -1,8 +1,7 @@
+import { marketPreset, initialPlan } from "./plans";
 import { afterEach, expect, it, vi } from "vitest";
-import { marketPreset } from "../../lib/agents/source-planner/markets";
 import { approachCommand, employerApproach } from "../../lib/ingest/approaches";
 import { employerResults } from "../../lib/ingest/employers";
-import { initialPlan } from "../../lib/ingest/plan";
 import { Ingest } from "../../lib/ingest/store";
 import { templateLearning } from "../../lib/ingest/templates";
 import { Store } from "../../lib/store";
