@@ -13,7 +13,27 @@ export function permittedEveInput(type: string) {
   return !!dataRef(base) || ["company", "cohort", "documents"].includes(base);
 }
 
-export function documentView(value: Documents) {
+export function documentView(value: Documents): Documents {
+  // A bridge may disclose counts, never its raw request, source IDs or
+  // connector errors. Rebuild the note from bounded numeric fields.
+  if (value.tool === "documents-from-sources") {
+    const { saved, shortened, withheld, capped, excluded, gaps } =
+      value.request;
+    if (
+      [saved, shortened, withheld, capped, excluded, gaps].every((n) =>
+        /^\d{1,6}$/.test(n),
+      )
+    )
+      return {
+        tool: value.tool,
+        request: { saved, shortened, withheld, capped, excluded, gaps },
+        documents: value.documents,
+        total: null,
+        problem: value.problem
+          ? "Partial coverage. The saved count includes omitted items. Withheld pages, limits and acquisition gaps cannot support negative conclusions."
+          : null,
+      };
+  }
   return {
     tool: value.tool,
     request: {},

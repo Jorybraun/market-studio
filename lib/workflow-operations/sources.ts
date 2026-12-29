@@ -8,23 +8,17 @@ import {
   type PlannerSnapshot,
 } from "../agents/source-planner";
 import { modelResponse } from "../agents/source-planner/contracts";
-import {
-  plan as planSchema,
-  requestLimit,
-  type Plan,
-  type Source,
-} from "../ingest/plan";
+import { plan as planSchema, type Plan, type Source } from "../ingest/plan";
 import { ApprovalConflict } from "../ingest/approval";
-import { summarizeCoverage } from "../ingest/market";
+import {
+  sourceDocuments,
+  collectionSnapshot,
+  collectionInput,
+  collectionCoverage,
+} from "./source-documents";
 import { defineOperation, toJson } from "./define";
 import { need, type OperationDependencies } from "./dependencies";
-import {
-  digest,
-  type Coverage,
-  type Listing,
-  type Market,
-  type PortValue,
-} from "./values";
+import { digest, type Listing, type Market, type PortValue } from "./values";
 
 const collectionResult = z.union([
   z.strictObject({ run: z.int(), version: z.int(), status: z.string() }),
@@ -339,10 +333,7 @@ export function sourceOperations(dependencies: OperationDependencies) {
             key: "collect",
             grant: "source.read",
             maxCostMicros: 0,
-            input: toJson({
-              plan,
-              requests: plan.sources.map((s) => requestLimit(plan, s)),
-            }),
+            input: collectionInput(plan),
           },
           async (signal) => {
             const drive = need(dependencies.driveSources, "source worker");
@@ -377,26 +368,30 @@ export function sourceOperations(dependencies: OperationDependencies) {
             const { status } = await ingest.run(run);
             if (["running", "stepping", "paused"].includes(status))
               throw Error("Source collection is " + status);
-            return collectionReceipt({ run, version, status });
+            const result = collectionReceipt({ run, version, status });
+            const [current] = await ingest.runs(run);
+            if (
+              !current ||
+              current.version !== version ||
+              current.status !== status
+            )
+              throw Error(
+                "The collection changed before its result was recorded",
+              );
+            const { seal } = await collectionSnapshot(
+              ingest,
+              current,
+              plan,
+              market,
+            );
+            return { ...result, receipt: { ...result.receipt, seal } };
           },
         ),
       );
       if ("refused" in result) throw new ApprovalConflict();
       const [run] = await ingest.runs(result.run);
       if (!run) throw Error("The collected run is missing");
-      const coverage: Coverage[] = summarizeCoverage(run).sources.map((s) => ({
-        source: s.source,
-        query: plan.sources.find((p) => p.id === s.source)!.kind,
-        status:
-          s.coverage === "complete"
-            ? "complete"
-            : s.coverage === "partial"
-              ? "limited"
-              : "failed",
-        returned: s.fetched,
-        total: s.total,
-        issue: s.coverage === "complete" ? null : (s.reason ?? "Incomplete"),
-      }));
+      const coverage = collectionCoverage(run, plan);
       return {
         port:
           result.status === "complete"
@@ -505,5 +500,12 @@ export function sourceOperations(dependencies: OperationDependencies) {
       };
     },
   });
-  return [define, propose, approve, collect, companies];
+  return [
+    define,
+    propose,
+    approve,
+    collect,
+    sourceDocuments(dependencies),
+    companies,
+  ];
 }

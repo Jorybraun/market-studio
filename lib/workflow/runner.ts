@@ -476,6 +476,56 @@ function checkResult(
 const effectInput = (request: { grant: string; input: Json }) =>
   digest([request.grant, request.input]);
 
+function collectionProof(
+  run: Run,
+  [node, path, inputs, incoming]: Call,
+  lookup: (path: readonly string[]) => Promise<Effect | undefined>,
+): OperationContext["collectionProof"] {
+  if (
+    node.operation !== "documents-from-sources" ||
+    node.revision !== 1 ||
+    !run.grants.some((g) => g.id === "source.read")
+  )
+    return;
+  return async (input) => {
+    const from = incoming(input);
+    if (from?.node.operation !== "collect-sources" || from.node.revision !== 1)
+      return;
+    const value = inputs[input];
+    if (!value || typeof value !== "object" || Array.isArray(value)) return;
+    const { run: id, version, status } = value;
+    const port =
+      status === "complete"
+        ? "collected"
+        : status === "partial"
+          ? "partial"
+          : "unknown";
+    if (port !== from.port) return;
+    const producer = [...path.slice(0, -1), from.node.id];
+    const effect = await lookup(producer);
+    if (
+      effect?.state !== "done" ||
+      effect.grant !== "source.read" ||
+      effect.key !== "collect" ||
+      pathKey(effect.path) !== pathKey(producer) ||
+      digest(effect.value) !== digest({ run: id, version, status })
+    )
+      return;
+    const receipt = effect.receipt;
+    if (
+      !receipt ||
+      typeof receipt !== "object" ||
+      Array.isArray(receipt) ||
+      receipt.run !== id ||
+      receipt.version !== version ||
+      receipt.status !== status ||
+      typeof receipt.seal !== "string"
+    )
+      return;
+    return { path: producer, inputHash: effect.inputHash, seal: receipt.seal };
+  };
+}
+
 const waitHold = (run: string, path: readonly string[], index: number) =>
   digest([run, path, "wait", index]);
 const effectHold = (
@@ -539,7 +589,8 @@ class LiveHost implements Host {
     return this.failures.get(pathKey(path))?.message;
   }
 
-  async operation(...[node, path, inputs]: Call) {
+  async operation(...call: Call) {
+    const [node, path, inputs] = call;
     // On decision or lease recovery only unfinished work can run again.
     const saved = await this.storage.outcome(this.run.id, path);
     if (saved) {
@@ -580,6 +631,9 @@ class LiveHost implements Host {
       cardLimitMicros(config),
     );
     effects.context.hasModelEvidence = this.evidence.has;
+    effects.context.collectionProof = collectionProof(this.run, call, (from) =>
+      this.storage.effect(this.run.id, from, "collect"),
+    );
     let result: OperationResult;
     try {
       result = await operation.run(effects.context, {
@@ -801,7 +855,8 @@ class ReplayHost implements Host {
     pause();
   }
 
-  async operation(...[node, path, inputs]: Call) {
+  async operation(...call: Call) {
+    const [node, path, inputs] = call;
     const failure = this.failed.get(pathKey(path));
     if (failure) throw failure;
     const { operation, config, outputs } = prepare(
@@ -820,6 +875,9 @@ class ReplayHost implements Host {
         modelBudgetMicros: this.run.grants.find((g) => g.id === "model.call")
           ?.budgetMicros,
         hasModelEvidence: this.evidence.has,
+        collectionProof: collectionProof(this.run, call, async (from) =>
+          this.effects.get(pathKey([...from, "collect"])),
+        ),
         path,
         signal: this.signal,
         effect: async <T extends Json>(

@@ -40,6 +40,8 @@ For general automation, use events, typed records, agents, functions, approval s
 
 ## Graph rules
 
+- Use documents-from-sources for saved public website excerpts. Connect a collect-sources exit directly to run within the same graph body. No graph input, relay, prior run or separate acquisition is accepted. Set maxPages and charactersPerPage. Send complete or partial to one or more required documents inputs on Eve cards. Counts describe saved items only. Partial means gaps, exclusions or shortened text. Route unavailable to review. Never infer absence from a gap. Search projections, records, paid providers and unverified pages are excluded. Collection needs source.read and every model card still needs model.call.
+
 - An edge joins an output port to an input port of the same type. Node "input" is the graph's inputs and "output" its outputs.
 - Each step emits on one port. Connect every route, including unknown and failure.
 - Reuse a graph with a subgraph, loop or foreach node that pins its ID and revision. Save the child first. A parent keeps the old revision until you change its pin.
