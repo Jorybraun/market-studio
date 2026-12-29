@@ -75,7 +75,7 @@ A step asks only for the grants its settings use.
 
 New model work uses Vercel Eve with Vercel AI Gateway. Studio, MCP and Eve share the approved operation revisions in [model-authority.ts](../lib/workflow/model-authority.ts). Every model revision requires review before it can enter that list. The runner checks the saved graph and all pinned descendants before starting a run, including one triggered by an event. A worker can reuse an existing outcome. It blocks an unfinished historical model card before dispatch, including on retry.
 
-Historical graphs remain available by ID and revision. They retain their saved settings, journal and review history. When an old child is replaced, the parent still references the earlier revision until someone explicitly changes the pin. Offline replay uses its existing read-only host and verifies the original manifest. An unavailable dependency can still prevent replay. No card receives a new grant through a revision change.
+Historical graphs remain available by ID and revision. They retain their saved settings, journal and review history. When an old child is replaced, the parent still references the earlier revision until someone explicitly changes the pin. Offline replay uses its existing read-only host and verifies the original manifest. A disconnected reader can also rebuild the shipped Gateway model versions and prices in a separate offline catalogue. It must match the full manifest before reading the journal. The fallback cannot start or resume work, supply a missing receipt or reconstruct a custom price. An unavailable dependency can still prevent replay. No card receives a new grant through a revision change.
 
 ### Event
 
