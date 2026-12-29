@@ -82,6 +82,9 @@ test("Studio opens a general unsaved workflow before samples and saves it only o
   ]) {
     await page.setViewportSize({ width, height });
     await expect(samples).toBeInViewport({ ratio: 1 });
+    await expect(
+      eve.getByRole("button", { name: "Add agent", exact: true }),
+    ).toBeInViewport({ ratio: 1 });
     await expect(eve.getByRole("button", { name: "Ask Eve" })).toBeInViewport({
       ratio: 1,
     });
@@ -2082,6 +2085,19 @@ test("Versions compares listeners and child pins and loads a prior graph only as
   await save(root("Shift requested", 1, "allocated"), 0);
   const first = await get(id);
   await open(page, id);
+  const trigger = page.getByRole("article", {
+    name: "Receive shift",
+    exact: true,
+  });
+  await expect(trigger).toContainText("Event trigger");
+  await expect(trigger).toContainText("Shift requested");
+  await expect(trigger).not.toContainText("Function");
+  await expect(trigger.getByRole("button", { name: /Add agent/ })).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole("article", { name: "Graph inputs" })).toHaveCount(
+    0,
+  );
   await page.getByRole("button", { name: "Run", exact: true }).click();
   const form = page.getByRole("form", { name: "Start a run" });
   await form.getByLabel("shift", { exact: true }).fill("Morning");
@@ -2451,6 +2467,233 @@ test("Eve reviews only the selected pinned run, leaving the draft and recorded e
   expect(JSON.parse(await call("replay_run", { run: runId }))).toMatchObject({
     status: "same",
   });
+});
+
+test("manual agent cards connect supplied records, edit a typed handoff and keep alternate routes without dispatch", async ({
+  page,
+  baseURL,
+}) => {
+  const call = await agent(baseURL);
+  const actions: string[] = [];
+  page.on("request", (request) => {
+    if (
+      new URL(request.url()).pathname !== "/api/workflow" ||
+      request.method() !== "POST"
+    )
+      return;
+    const { op } = request.postDataJSON();
+    if (!["open", "check"].includes(op)) actions.push(op);
+  });
+  await page.goto("/");
+  const add = page.getByRole("button", { name: "Add agent", exact: true });
+  await add.press("Enter");
+  const id = await page.getByLabel("Graph", { exact: true }).inputValue();
+  const details = page.getByLabel("Step details");
+  const cards = page.locator('.gs-card[data-agent="true"]');
+  const title = details.getByLabel("Title", { exact: true });
+  const goal = details.getByRole("textbox", { name: "goal", exact: true });
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  const wire = page.locator(".react-flow__edge");
+  const type = "data:intake-note@1";
+  const list = "Item<" + type + ">[]";
+  const port = async (
+    side: "inputs" | "outputs",
+    name: string,
+    kind: string,
+  ) => {
+    const group = details.getByRole("group", { name: side, exact: true });
+    await group.getByRole("button", { name: "Add", exact: true }).click();
+    await group.getByLabel("name").last().fill(name);
+    if (side === "inputs")
+      await group.getByRole("checkbox", { name: "required" }).uncheck();
+    await group.getByLabel("type").last().selectOption(kind);
+  };
+  const returnPort = (name: string) =>
+    details
+      .getByRole("button", { name: "Add " + name + " as graph output" })
+      .click();
+  await expect(cards).toHaveCount(1);
+  await expect(goal).toBeInViewport();
+  await title.fill("Triage");
+  await goal.fill("Choose a cited entry or flag the exception.");
+  const data = details.getByRole("region", { name: "Your data" });
+  await data.getByRole("button", { name: "New data" }).click();
+  await data.getByLabel("Data name").fill("Intake note");
+  await data.getByLabel("Field name").fill("entry");
+  expect(actions).toEqual([]);
+  await data.getByRole("button", { name: "Save data r1" }).click();
+  await port("inputs", "notes", list);
+  await expect(cards.first()).toContainText("optional");
+  // Delay the check for a newly required input. Supply must use the
+  // current card setting even while the canvas still has the old handles.
+  const release = Promise.withResolvers<void>();
+  let delayed = false;
+  let supplied: boolean | undefined;
+  await page.route("**/api/workflow", async (route) => {
+    const { op, definition } = route.request().postDataJSON();
+    if (op === "check" && definition.inputs.notes)
+      supplied = definition.inputs.notes.required;
+    if (
+      op === "check" &&
+      !definition.inputs.notes &&
+      definition.nodes[0]?.config.inputs[0]?.required === true
+    ) {
+      delayed = true;
+      await release.promise;
+    }
+    await route.continue();
+  });
+  try {
+    await details
+      .getByRole("group", { name: "inputs", exact: true })
+      .getByRole("checkbox", { name: "required" })
+      .check();
+    await expect.poll(() => delayed).toBe(true);
+    await details
+      .getByRole("button", { name: "Supply notes at run time" })
+      .click();
+    await expect.poll(() => supplied).toBeDefined();
+  } finally {
+    release.resolve();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+  expect(supplied).toBe(true);
+  await expect(wire).toHaveCount(1);
+  await expect(
+    details.getByRole("button", { name: "Supply notes at run time" }),
+  ).toHaveCount(0);
+  const tools = details.getByRole("group", { name: "Tools and sources" });
+  await tools.getByRole("button", { name: "Add lookup" }).click();
+  await tools.getByLabel("Tool name").fill("find_notes");
+  await tools.getByLabel("Tool description").fill("Find cited entries");
+  await port("outputs", "matched", type);
+  await port("outputs", "exception", type);
+  await returnPort("exception");
+  await returnPort("unanswered");
+  await expect(
+    details.getByRole("button", { name: /Hand off unanswered/ }),
+  ).toHaveCount(0);
+  const handoff = details.getByRole("button", {
+    name: "Hand off matched to a new agent",
+  });
+  const cardAction = cards
+    .first()
+    .getByRole("button", { name: "Add agent after Triage via matched" });
+  await expect(
+    cards.first().getByRole("button", { name: /via unanswered/ }),
+  ).toHaveCount(0);
+  // A long list type on the input must leave room for the route names.
+  for (const label of [
+    cardAction,
+    cards.first().getByText("unanswered", { exact: true }),
+  ]) {
+    await expect(label).toBeVisible();
+    const lines = await label.evaluate((element) => {
+      const text = Array.from(element.childNodes).find(
+        (n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim(),
+      )!;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      return Array.from(range.getClientRects()).filter((r) => r.width).length;
+    });
+    expect(lines).toBe(1);
+  }
+  if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1")
+    await page.screenshot({
+      path: test.info().outputPath("manual-agent-source.png"),
+      animations: "disabled",
+    });
+  await cardAction.press("Enter");
+  await expect(cards).toHaveCount(2);
+  await expect(wire).toHaveCount(4);
+  await expect(cardAction).toHaveCount(0);
+  await undo.click();
+  await expect(cards).toHaveCount(1);
+  await expect(wire).toHaveCount(3);
+  await cards.first().getByRole("heading").click();
+  await handoff.click();
+  await expect(goal).toBeInViewport();
+  await title.fill("Review");
+  await goal.fill("Check the quoted text before returning an entry.");
+  await expect(tools.getByLabel("Tool name")).toHaveCount(0);
+  await expect(tools.getByLabel("read-page")).not.toBeChecked();
+  await port("outputs", "checked", type);
+  await returnPort("checked");
+  await returnPort("unanswered");
+  await expect(wire).toHaveCount(6);
+
+  // A branch sharing a port needs separate review. Undo removes only the extra exit.
+  const source = cards.first().getByRole("heading");
+  const edit = details.getByRole("button", { name: "Edit handoff to Review" });
+  await source.click();
+  await returnPort("matched");
+  await edit.click();
+  await expect(details).toContainText("Other connections use this port");
+  const select = details.getByLabel("Handoff type");
+  await expect(select).toHaveCount(0);
+  await undo.click();
+  await source.click();
+  await edit.click();
+  await expect(select).toHaveValue(type);
+  await select.selectOption(list);
+  await expect(cards.last()).toContainText("list of Intake note r1");
+  await expect(wire).toHaveCount(6);
+  await expect(details.getByLabel("Needs setup")).toHaveCount(0);
+  expect(actions).toEqual(["saveData"]);
+  await page.getByRole("button", { name: "Save r1", exact: true }).click();
+  await expect(page.getByLabel("Save state")).toHaveText("Saved r1");
+  expect(actions).toEqual(["saveData", "save"]);
+  const saved = JSON.parse(await call("get_graph", { graph: id })).definition;
+  expect(saved.inputs).toEqual({ notes: { type: list, required: true } });
+  expect(saved.nodes).toMatchObject([
+    {
+      title: "Triage",
+      operation: "agent",
+      revision: 4,
+      config: {
+        inputs: [{ name: "notes", type: list, required: true }],
+        outputs: [
+          { name: "matched", type: list },
+          { name: "exception", type },
+        ],
+        tools: [],
+        lookups: [{ input: "notes", name: "find_notes" }],
+      },
+    },
+    {
+      title: "Review",
+      operation: "agent",
+      revision: 4,
+      config: {
+        inputs: [{ name: "matched", type: list, required: true }],
+        outputs: [{ name: "checked", type }],
+        tools: [],
+        lookups: [],
+      },
+    },
+  ]);
+  expect(saved.outputs).toEqual({
+    exception: { type, required: false },
+    checked: { type, required: false },
+    unanswered: { type: "unanswered", required: false },
+    unanswered2: { type: "unanswered", required: false },
+  });
+  await open(page, id);
+  await expect(wire).toHaveCount(6);
+  await source.click();
+  await edit.click();
+  await expect(select).toHaveValue(list);
+  await expect(cards.first()).toContainText("find_notes");
+  await expect(cards.last()).toContainText("Inputs only");
+  await expect(
+    page.locator(".react-flow__edge-text").filter({ hasText: "notes" }),
+  ).toHaveCount(0);
+  if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1")
+    await page.screenshot({
+      path: test.info().outputPath("manual-agent-handoff.png"),
+      animations: "disabled",
+    });
+  expect(actions).toEqual(["saveData", "save"]);
 });
 
 test("a card can search supplied records without public access and keeps that choice when reopened", async ({

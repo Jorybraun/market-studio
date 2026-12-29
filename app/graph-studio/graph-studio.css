@@ -339,6 +339,9 @@
 .gs-ports > div {
   min-width: 0;
 }
+.gs-card[data-agent] .gs-ports > div:not(:empty) {
+  flex: 1 1 0;
+}
 .gs-ports span small {
   display: block;
   font-size: 10px;
@@ -431,6 +434,21 @@
 }
 .gs-ports > div:last-child {
   text-align: right;
+}
+.gs-ports button.gs-port-agent {
+  min-height: 22px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 0 4px;
+  font-size: inherit;
+  gap: 2px;
+  background: var(--tint);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+.gs-ports button.gs-port-agent:is(:focus-visible, :hover) {
+  border-color: var(--ink);
 }
 .gs-ports em {
   color: var(--muted);
@@ -738,6 +756,19 @@
   padding: 20px;
   max-height: calc(100% - 24px);
   overflow: auto;
+}
+.gs-manual {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-top: 12px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.gs-manual button {
+  color: var(--ink);
+  flex: none;
 }
 .gs-eve[data-stage="start"] > p:last-child {
   color: var(--muted);
@@ -1253,8 +1284,17 @@
 }
 .gs-config section,
 .gs-takes {
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 6px;
+}
+.gs-takes button:not(.gs-icon) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.gs-config summary {
+  cursor: pointer;
+  font-weight: 550;
 }
 .gs-hold {
   display: grid;

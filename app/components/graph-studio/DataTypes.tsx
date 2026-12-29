@@ -19,7 +19,9 @@ const slug = (name: string) =>
 export function DataTypes({
   data,
   save,
+  compact = false,
 }: {
+  compact?: boolean;
   data: SavedData[];
   save: (definition: DataDefinition, baseRevision: number) => Promise<boolean>;
 }) {
@@ -30,19 +32,29 @@ export function DataTypes({
     setDraft(next);
     setProblem("");
   };
-  if (!draft)
+  if (!draft) {
+    const types = latest.map((d) => (
+      <button
+        key={d.definition.id}
+        className="gs-quiet"
+        onClick={() => show(d)}
+      >
+        {d.definition.name} r{d.revision}
+      </button>
+    ));
     return (
       <section aria-label="Your data">
-        <h4>Your data</h4>
-        {latest.map((d) => (
-          <button
-            key={d.definition.id}
-            className="gs-quiet"
-            onClick={() => show(d)}
-          >
-            {d.definition.name} r{d.revision}
-          </button>
-        ))}
+        {compact && types.length ? (
+          <details>
+            <summary>Record types ({types.length})</summary>
+            {types}
+          </details>
+        ) : (
+          <h4>
+            {compact ? "Define a record for inputs and outputs" : "Your data"}
+          </h4>
+        )}
+        {!compact && types}
         <button
           className="gs-quiet"
           onClick={() =>
@@ -61,6 +73,7 @@ export function DataTypes({
         </button>
       </section>
     );
+  }
 
   const { definition, revision } = draft;
   const edit = (next: Partial<DataDefinition>) =>

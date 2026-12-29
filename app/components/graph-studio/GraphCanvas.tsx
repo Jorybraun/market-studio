@@ -20,6 +20,8 @@ import {
   ArrowRight,
   Bot,
   Database,
+  Plus,
+  Radio,
   Repeat,
   Sigma,
   Workflow,
@@ -27,6 +29,7 @@ import {
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { nestedAgents } from "./nested-agents";
 import { toolNames } from "./AgentTools";
+import { currentRecord } from "./agent-connections";
 import { stepLayout } from "./step-layout";
 import type {
   GraphDefinition,
@@ -38,6 +41,7 @@ import type {
 } from "../../../lib/workflow/contract";
 import {
   bodyOf,
+  eventTrigger,
   operationOf,
   nativeCard,
   teamCanvas,
@@ -55,13 +59,14 @@ export type Selection = { type: "node" | "edge"; id: string } | null;
 type CardData = {
   title: string;
   kind: string;
-  icon: "function" | "source" | "agent" | "graph" | "loop" | "port";
+  icon: keyof typeof icons;
   line: string;
   ports: Ports;
   status?: NodeStatus;
   issue?: string;
   mark?: Mark;
   open?: () => void;
+  handoffs?: Record<string, () => void>;
   boundary: boolean;
   overview?: boolean;
   agents?: ReturnType<typeof nestedAgents>;
@@ -77,6 +82,7 @@ type CardData = {
 type Card = Node<CardData, "card">;
 
 const icons = {
+  event: Radio,
   function: Sigma,
   source: Database,
   agent: Bot,
@@ -288,7 +294,22 @@ function CardView({ id, data, selected, width, height }: NodeProps<Card>) {
         <div>
           {Object.entries(outputs).map(([name, port]) => (
             <span key={name} title={`${name}: ${port.type}`}>
-              {words(name)}
+              {data.handoffs && Object.hasOwn(data.handoffs, name) ? (
+                <button
+                  className="gs-port-agent gs-quiet nodrag nopan"
+                  title={`Send ${words(name)} to a new agent`}
+                  aria-label={`Add agent after ${data.title} via ${words(name)}`}
+                  onKeyDown={(event) => event.stopPropagation()}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    data.handoffs?.[name]();
+                  }}
+                >
+                  <Plus size={12} aria-hidden /> {words(name)}
+                </button>
+              ) : (
+                words(name)
+              )}
               {data.types && data.types[port.type] !== words(name) && (
                 <small>{data.types[port.type]}</small>
               )}
@@ -406,6 +427,12 @@ function describe(node: GraphNode, context: Context) {
         },
       };
     }
+    if (eventTrigger(node))
+      return {
+        kind: "Event trigger",
+        icon: "event" as const,
+        line: String(node.config.event || "Choose an event"),
+      };
     const kinds = {
       pure: ["Function", "function"],
       read: ["Source", "source"],
@@ -458,6 +485,7 @@ type Props = {
   canConnect: (from: GraphEdge["from"], to: GraphEdge["to"]) => boolean;
   onDelete: (nodes: string[], edges: string[]) => void;
   onOpen: (node: string) => void;
+  onHandoff?: (from: GraphEdge["from"]) => void;
 };
 export type Flow = ReactFlowInstance<Card, Edge>;
 
@@ -475,7 +503,7 @@ const subscribe = (update: () => void) => {
 export function GraphCanvas(props: Props) {
   const { definition, layout, context, events, marks, selected, locked } =
     props;
-  const { issues, onOpen, previewing } = props;
+  const { issues, onOpen, onHandoff, previewing } = props;
   const [measured, setMeasured] = useState<
     Record<string, { width: number; height: number }>
   >({});
@@ -528,7 +556,7 @@ export function GraphCanvas(props: Props) {
           };
       const ports = portsOf(id, definition, context.ports);
       const types =
-        team || (node && nativeCard(node))
+        team || (node && (nativeCard(node) || eventTrigger(node)))
           ? Object.fromEntries(
               [
                 ...Object.values(ports.inputs),
@@ -551,6 +579,27 @@ export function GraphCanvas(props: Props) {
         deletable: !!node && !locked,
         data: {
           ...about,
+          handoffs:
+            !locked &&
+            onHandoff &&
+            node &&
+            (nativeCard(node) || eventTrigger(node))
+              ? Object.fromEntries(
+                  Object.entries(ports.outputs).flatMap(([port, { type }]) =>
+                    currentRecord(
+                      definition,
+                      { node: id, port },
+                      "outputs",
+                      type,
+                    ) &&
+                    !definition.edges.some(
+                      ({ from }) => from.node === id && from.port === port,
+                    )
+                      ? [[port, () => onHandoff({ node: id, port })]]
+                      : [],
+                  ),
+                )
+              : undefined,
           agents: node && nestedAgents(node, context),
           title: titleOf(id, definition),
           ports,
@@ -591,6 +640,7 @@ export function GraphCanvas(props: Props) {
     marks,
     measured,
     onOpen,
+    onHandoff,
     previewing,
     selected,
     taken,
@@ -634,7 +684,11 @@ export function GraphCanvas(props: Props) {
             e.from.port === "unanswered" &&
             !taken.has(e.id) && { style: { strokeDasharray: "5 4" } }),
           ...(team &&
-            e.to.node !== "output" && {
+            e.from.node !== "input" &&
+            e.to.node !== "output" &&
+            start &&
+            end &&
+            end.x - start.x > 266 + words(e.from.port).length * 7 + 14 && {
               label: words(e.from.port),
               labelStyle: { fontSize: 12, fontWeight: 550 },
               labelBgStyle: { fill: "var(--card)", stroke: "var(--line)" },

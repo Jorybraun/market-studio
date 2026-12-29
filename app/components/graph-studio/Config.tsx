@@ -13,10 +13,12 @@ import type {
 import type { DataDefinition } from "../../../lib/workflow/data";
 import { DataTypes } from "./DataTypes";
 import { AgentTools } from "./AgentTools";
+import { currentRecord, handoff, suppliedInput } from "./agent-connections";
 import type { Selection } from "./GraphCanvas";
 import {
   bodyOf,
   connect,
+  eventTrigger,
   grantsFor,
   reusable,
   operationOf,
@@ -385,7 +387,9 @@ function Connections({
   definition,
   context,
   edit,
+  supply,
 }: {
+  supply?: boolean;
   id: string;
   definition: GraphDefinition;
   context: Context;
@@ -401,6 +405,12 @@ function Connections({
       <h4>Takes from</h4>
       {Object.entries(inputs).map(([name, port]) => {
         const to = { node: id, port: name };
+        const source = supply
+          ? suppliedInput(definition, to, port.type)
+          : undefined;
+        const connected = definition.edges.filter(
+          (e) => e.to.node === id && e.to.port === name,
+        );
         const choices = others.flatMap((n) =>
           Object.keys(portsOf(n, definition, context.ports).outputs).flatMap(
             (p) => {
@@ -425,29 +435,49 @@ function Connections({
           <div className="gs-takes" key={name}>
             <small>
               {words(name)} · {typeLabel(port.type, context)}
-              {port.required ? "" : " · optional"}
+              {(source ?? port).required ? "" : " · optional"}
             </small>
-            {definition.edges
-              .filter((e) => e.to.node === id && e.to.port === name)
-              .map((e) => (
-                <div key={e.id} className="gs-line">
-                  <span>
-                    {titleOf(e.from.node, definition)}, {words(e.from.port)}
-                  </span>
-                  <button
-                    className="gs-icon"
-                    aria-label={`Disconnect ${titleOf(e.from.node, definition)} from ${name}`}
-                    onClick={() =>
-                      edit({
-                        ...definition,
-                        edges: definition.edges.filter((x) => x.id !== e.id),
-                      })
-                    }
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
-              ))}
+            {source &&
+              !connected.length &&
+              !Object.hasOwn(definition.inputs, name) && (
+                <button
+                  onClick={() => {
+                    const next = {
+                      ...definition,
+                      inputs: { ...definition.inputs, [name]: source },
+                    };
+                    const made = connect(
+                      next,
+                      { node: "input", port: name },
+                      to,
+                      context.ports,
+                    );
+                    if ("edge" in made)
+                      edit({ ...next, edges: [...next.edges, made.edge] });
+                  }}
+                >
+                  <Plus size={13} /> Supply {words(name)} at run time
+                </button>
+              )}
+            {connected.map((e) => (
+              <div key={e.id} className="gs-line">
+                <span>
+                  {titleOf(e.from.node, definition)}, {words(e.from.port)}
+                </span>
+                <button
+                  className="gs-icon"
+                  aria-label={`Disconnect ${titleOf(e.from.node, definition)} from ${name}`}
+                  onClick={() =>
+                    edit({
+                      ...definition,
+                      edges: definition.edges.filter((x) => x.id !== e.id),
+                    })
+                  }
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            ))}
             {choices.length > 0 && (
               <select
                 aria-label={`Connect ${name}`}
@@ -485,7 +515,11 @@ function Sends({
   definition,
   context,
   edit,
+  onHandoff,
+  onSelect,
 }: {
+  onHandoff?: (from: GraphEdge["from"]) => void;
+  onSelect: (selection: Selection) => void;
   id: string;
   definition: GraphDefinition;
   context: Context;
@@ -568,9 +602,18 @@ function Sends({
             </small>
             {linked.map((e) => (
               <div key={e.id} className="gs-line">
-                <span>
-                  {titleOf(e.to.node, definition)}, {words(e.to.port)}
-                </span>
+                {handoff(definition, e) ? (
+                  <button
+                    className="gs-quiet"
+                    onClick={() => onSelect({ type: "edge", id: e.id })}
+                  >
+                    Edit handoff to {titleOf(e.to.node, definition)}
+                  </button>
+                ) : (
+                  <span>
+                    {titleOf(e.to.node, definition)}, {words(e.to.port)}
+                  </span>
+                )}
                 <button
                   className="gs-icon"
                   aria-label={`Disconnect ${name} from ${titleOf(e.to.node, definition)}`}
@@ -604,6 +647,14 @@ function Sends({
                 ))}
               </select>
             )}
+            {onHandoff &&
+              currentRecord(definition, from, "outputs", port.type) && (
+                <button onClick={() => onHandoff(from)}>
+                  <ArrowRight size={14} />{" "}
+                  {linked.length ? "Also send" : "Hand off"} {words(name)} to a
+                  new agent
+                </button>
+              )}
             {!alreadyReturned && (
               <button
                 className="gs-quiet"
@@ -629,6 +680,7 @@ export function Config({
   edit,
   onOpen,
   onSelect,
+  onHandoff,
   onExtractFunction,
   onSaveData,
 }: {
@@ -641,6 +693,7 @@ export function Config({
   edit: Edit;
   onOpen: (node: string) => void;
   onSelect: (selection: Selection) => void;
+  onHandoff?: (from: GraphEdge["from"]) => void;
   onExtractFunction: (node: GraphNode & { kind: "operation" }) => Promise<void>;
   onSaveData: (
     definition: DataDefinition,
@@ -655,6 +708,7 @@ export function Config({
     selected?.type === "edge"
       ? definition.edges.find((e) => e.id === selected.id)
       : undefined;
+  const transfer = edge && handoff(definition, edge);
   const replace = (next: GraphNode, field: string) =>
     edit(
       {
@@ -684,6 +738,42 @@ export function Config({
   );
   const operation = operationOf(node, context);
   const agentTools = operation?.id === "agent" && operation.revision >= 3;
+  const properties = operation?.config.properties ?? {};
+  const field = (name: string) => {
+    const schema = properties[name] as Schema;
+    if (node?.kind !== "operation" || !schema) return null;
+    return (
+      <Field
+        key={name}
+        name={name}
+        context={context}
+        schema={schema}
+        value={node.config[name] ?? (schema.default as Json | undefined)}
+        onChange={(value) =>
+          replace({ ...node, config: { ...node.config, [name]: value } }, name)
+        }
+      />
+    );
+  };
+  const connections = (node || selected?.id === "output") && selected && (
+    <Connections
+      id={selected.id}
+      definition={definition}
+      context={context}
+      edit={edit}
+      supply={agentTools && !definition.nodes.some(eventTrigger)}
+    />
+  );
+  const sends = selected?.type === "node" && selected.id !== "output" && (
+    <Sends
+      id={selected.id}
+      definition={definition}
+      context={context}
+      edit={edit}
+      onHandoff={onHandoff}
+      onSelect={onSelect}
+    />
+  );
   const grants = [...grantsFor(node, context)];
   const body = bodyOf(node, context);
   const inside = node ? operationsIn(node, context) : [];
@@ -736,7 +826,11 @@ export function Config({
         </ul>
       )}
       <fieldset className="gs-form" disabled={!!locked}>
-        <DataTypes data={context.data} save={onSaveData} />
+        <DataTypes
+          data={context.data}
+          save={onSaveData}
+          compact={agentTools || !!transfer}
+        />
         {node && (
           <>
             <label>
@@ -750,6 +844,43 @@ export function Config({
             </label>
             {node.kind === "operation" && operation && resolved && (
               <>
+                {agentTools && (
+                  <>
+                    {field("goal")}
+                    <AgentTools
+                      operation={operation}
+                      config={node.config}
+                      update={(config, field) =>
+                        replace({ ...node, config }, field)
+                      }
+                    >
+                      <div className="gs-reader">
+                        <h4>Connect records</h4>
+                        <p>
+                          Add an input and choose its type.{" "}
+                          {definition.nodes.some(eventTrigger)
+                            ? "Connect the event or a matching output."
+                            : "Supply it when you run, or connect a matching output."}
+                        </p>
+                        {field("inputs")}
+                        {connections}
+                      </div>
+                    </AgentTools>
+                    <section
+                      className="gs-explain"
+                      aria-label="Agent outputs and routes"
+                    >
+                      <h4>Handoffs</h4>
+                      <p className="gs-note">
+                        Add one output per possible answer. Send each to another
+                        step or return it from the graph. Route unanswered
+                        separately.
+                      </p>
+                      {field("outputs")}
+                      {sends}
+                    </section>
+                  </>
+                )}
                 <section
                   className="gs-explain"
                   aria-label="How this step works"
@@ -764,13 +895,15 @@ export function Config({
                     <dd>{names(resolved.outputs)}</dd>
                     <dt>Runs as</dt>
                     <dd>
-                      {operation.effect === "model"
-                        ? "AI agent"
-                        : operation.effect === "read"
-                          ? "Built-in source connector"
-                          : operation.effect === "write"
-                            ? "External action"
-                            : "Built-in code"}
+                      {eventTrigger(node)
+                        ? "Event trigger"
+                        : operation.effect === "model"
+                          ? "AI agent"
+                          : operation.effect === "read"
+                            ? "Built-in source connector"
+                            : operation.effect === "write"
+                              ? "External action"
+                              : "Built-in code"}
                     </dd>
                   </dl>
                 </section>
@@ -787,45 +920,22 @@ export function Config({
                     <dd>{list(grants)}</dd>
                   </dl>
                 </section>
-                {agentTools && (
-                  <AgentTools
-                    operation={operation}
-                    config={node.config}
-                    update={(config, field) =>
-                      replace({ ...node, config }, field)
-                    }
-                  />
-                )}
                 <h4>Settings</h4>
-                {Object.entries(operation.config.properties ?? {})
+                {Object.keys(properties)
                   .filter(
-                    ([name]) =>
+                    (name) =>
                       !agentTools ||
-                      !["tools", "sites", "allowedPages", "lookups"].includes(
-                        name,
-                      ),
+                      ![
+                        "tools",
+                        "sites",
+                        "allowedPages",
+                        "lookups",
+                        "goal",
+                        "inputs",
+                        "outputs",
+                      ].includes(name),
                   )
-                  .map(([name, schema]) => (
-                    <Field
-                      key={name}
-                      name={name}
-                      context={context}
-                      schema={schema as Schema}
-                      value={
-                        node.config[name] ??
-                        ((schema as Schema).default as Json | undefined)
-                      }
-                      onChange={(value) =>
-                        replace(
-                          {
-                            ...node,
-                            config: { ...node.config, [name]: value },
-                          },
-                          name,
-                        )
-                      }
-                    />
-                  ))}
+                  .map(field)}
               </>
             )}
             {node.kind !== "operation" && (
@@ -983,13 +1093,34 @@ export function Config({
               <ArrowRight size={12} aria-label="to" />{" "}
               {titleOf(edge.to.node, definition)}, {words(edge.to.port)}
             </p>
-            <p className="gs-note">
-              {
-                portsOf(edge.from.node, definition, context.ports).outputs[
-                  edge.from.port
-                ]?.type
-              }
-            </p>
+            {transfer && !transfer.shared ? (
+              <>
+                <label>
+                  Handoff type
+                  <TypeSelect
+                    value={transfer.from === transfer.to ? transfer.from : ""}
+                    options={typeOptions("outputs", context)}
+                    context={context}
+                    onChange={(type) => edit(transfer.change(type))}
+                  />
+                </label>
+                <p className="gs-note">
+                  {transfer.from !== transfer.to && "The types differ. "}
+                  Changes the sending output and the receiving input together.
+                </p>
+              </>
+            ) : (
+              <p className="gs-note">
+                {typeLabel(
+                  portsOf(edge.from.node, definition, context.ports).outputs[
+                    edge.from.port
+                  ]?.type ?? "Unknown",
+                  context,
+                )}
+                {transfer?.shared &&
+                  " · Other connections use this port. Edit each card to change its type."}
+              </p>
+            )}
             <button onClick={() => remove(edge)}>Remove connection</button>
           </section>
         )}
@@ -1020,22 +1151,8 @@ export function Config({
             />
           </>
         )}
-        {(node || selected?.id === "output") && selected && (
-          <Connections
-            id={selected.id}
-            definition={definition}
-            context={context}
-            edit={edit}
-          />
-        )}
-        {selected && selected.id !== "output" && (
-          <Sends
-            id={selected.id}
-            definition={definition}
-            context={context}
-            edit={edit}
-          />
-        )}
+        {!agentTools && connections}
+        {!agentTools && sends}
         {operation && grants.length > 0 && (
           <p className="gs-note">Needs access: {grants.join(", ")}</p>
         )}

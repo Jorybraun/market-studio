@@ -8,7 +8,8 @@ import type {
   GraphNode,
 } from "../../../lib/workflow/contract";
 import type { DataDefinition, SavedData } from "../../../lib/workflow/data";
-import { AddStep, type Container } from "./AddStep";
+import { AddStep, authoringAgent, type Container } from "./AddStep";
+import { currentRecord } from "./agent-connections";
 import { AccountHistory } from "./AccountHistory";
 import { AgentRoster } from "./AgentRoster";
 import type { AccountEntry } from "./account-history";
@@ -29,9 +30,11 @@ import {
   graphKey,
   nodeKey,
   place,
+  portsOf,
   reusable,
   runsUnder,
   statusAt,
+  type CatalogEntry,
   type Checked,
   type Draft,
   type Issue,
@@ -78,6 +81,10 @@ export function GraphStudio() {
     "config",
   );
   const [drawer, setDrawer] = useState(true);
+  const details = useRef<HTMLElement>(null);
+  useEffect(() => {
+    details.current?.scrollTo({ top: 0 });
+  }, [selected?.id, selected?.type]);
   const [runId, setRunId] = useState<string | null>(null);
   const [viewing, setViewing] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -425,6 +432,27 @@ export function GraphStudio() {
     };
   }, [previewing, scope]);
 
+  // Keep new handoffs in view, but preserve pan and zoom while typing or moving cards.
+  const agentGraph = scope?.definition.nodes.some(
+    (n) => n.kind === "operation" && n.operation === "agent",
+  );
+  const inputsVisible = !!Object.keys(scope?.definition.inputs ?? {}).length;
+  const outputsVisible = !!Object.keys(scope?.definition.outputs ?? {}).length;
+  useEffect(() => {
+    if (!agentGraph || previewing || viewing) return;
+    const frame = requestAnimationFrame(() => {
+      void flow.current?.fitView({ padding: 0.12, maxZoom: 1 });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [
+    agentGraph,
+    scope?.definition.nodes.length,
+    inputsVisible,
+    outputsVisible,
+    previewing,
+    viewing,
+  ]);
+
   if (!workspace || !scope)
     return (
       <main className="gs">
@@ -676,6 +704,64 @@ export function GraphStudio() {
     setTab("config");
     setDrawer(true);
   };
+  const agent = authoringAgent(workspace.catalog);
+  const addOperation = (entry: CatalogEntry, from?: GraphEdge["from"]) => {
+    const id = freeId(entry.id);
+    const next: GraphNode = {
+      id,
+      title: entry.title,
+      brief: "",
+      kind: "operation",
+      operation: entry.id,
+      revision: entry.revision,
+      config:
+        entry.id === "agent"
+          ? { ...entry.defaultConfig, inputs: [] }
+          : entry.defaultConfig,
+    };
+    if (!from) return add(next);
+    const output = portsOf(from.node, definition, workspace.ports).outputs[
+      from.port
+    ];
+    if (
+      entry !== agent ||
+      !output ||
+      !currentRecord(definition, from, "outputs", output.type)
+    )
+      return;
+    const port = { type: output.type, required: true };
+    next.config.inputs = [{ name: from.port, ...port }];
+    for (let i = 2; definition.nodes.some((n) => n.title === next.title); i++)
+      next.title = entry.title + " " + i;
+    const graph = { ...definition, nodes: [...definition.nodes, next] };
+    // The new agent and its wire are a single undoable edit. The catalog
+    // resolves the full card, including grants, on the normal draft check.
+    const made = connect(
+      graph,
+      from,
+      { node: id, port: from.port },
+      {
+        ...workspace.ports,
+        [nodeKey(next)]: { inputs: { [from.port]: port }, outputs: {} },
+      },
+    );
+    if ("error" in made) return setNotice({ text: made.error });
+    const connected = { ...graph, edges: [...graph.edges, made.edge] };
+    const positions = { ...layout };
+    // Move the automatic end column along with the graph. Respect dragged positions.
+    if (positions.output) {
+      delete positions.output;
+      const previous = place(definition, positions).output;
+      if (previous?.x !== layout.output.x || previous.y !== layout.output.y)
+        positions.output = layout.output;
+    }
+    commit({ definition: connected, layout: place(connected, positions) });
+    setSelected({ type: "node", id });
+    setTab("config");
+    setDrawer(true);
+  };
+  const onHandoff =
+    agent && ((from: GraphEdge["from"]) => addOperation(agent, from));
   const addGraph = (
     { definition: body, revision }: Pick<SavedGraph, "definition" | "revision">,
     kind: Container,
@@ -1184,6 +1270,7 @@ export function GraphStudio() {
                 first ? undefined : "move",
               )
             }
+            onHandoff={onHandoff}
             onConnect={link}
             canConnect={(from, to) =>
               "edge" in connect(definition, from, to, workspace.ports)
@@ -1260,20 +1347,7 @@ export function GraphStudio() {
                 graphs: workspace.graphs.filter((g) => g.revision > 0),
               }}
               graph={graph}
-              addOperation={(o) =>
-                add({
-                  id: freeId(o.id),
-                  title: o.title,
-                  brief: "",
-                  kind: "operation",
-                  operation: o.id,
-                  revision: o.revision,
-                  config:
-                    o.id === "agent"
-                      ? { ...o.defaultConfig, inputs: [] }
-                      : o.defaultConfig,
-                })
-              }
+              addOperation={addOperation}
               addGraph={addGraph}
               createGraph={createGraph}
             />
@@ -1304,6 +1378,7 @@ export function GraphStudio() {
             <EveBar
               key={"eve-" + graph}
               empty={empty}
+              addAgent={agent && (() => addOperation(agent))}
               testData={workspace.testData}
               simulated={workspace.simulatedPlanner}
               proposal={previewing}
@@ -1351,7 +1426,7 @@ export function GraphStudio() {
           )}
         </div>
         {drawer && !previewing && (
-          <aside className="gs-drawer" aria-label="Step details">
+          <aside ref={details} className="gs-drawer" aria-label="Step details">
             <div className="gs-line gs-heading">
               <h2>{heading}</h2>
               <button
@@ -1452,6 +1527,7 @@ export function GraphStudio() {
                 edit={edit}
                 onOpen={openNode}
                 onSelect={setSelected}
+                onHandoff={onHandoff}
                 onExtractFunction={extractFunction}
                 onSaveData={saveData}
               />

@@ -1,8 +1,9 @@
 "use client";
 import { Plus, X } from "lucide-react";
+import type { ReactNode } from "react";
 import type { z } from "zod";
 import type { Json } from "../../../lib/workflow/contract";
-import { dataRef, listOf, baseType } from "../../../lib/workflow/data";
+import { recordPort } from "./agent-connections";
 import type { CatalogEntry } from "./model";
 
 type Config = Record<string, Json>;
@@ -29,7 +30,9 @@ export function AgentTools({
   operation,
   config,
   update,
+  children,
 }: {
+  children?: ReactNode;
   operation: CatalogEntry;
   config: Config;
   update: (config: Config, field: string) => void;
@@ -121,8 +124,7 @@ export function AgentTools({
     typeof name === "string" &&
     name &&
     typeof type === "string" &&
-    dataRef(baseType(type)) &&
-    (type === baseType(type) || type === listOf(baseType(type)))
+    recordPort(type)
       ? [name]
       : [],
   );
@@ -169,6 +171,7 @@ export function AgentTools({
           {scope("sites")}
         </div>
       )}
+      {children}
       {schema.lookups && (
         <div className="gs-reader">
           <h4>Input lookups</h4>
