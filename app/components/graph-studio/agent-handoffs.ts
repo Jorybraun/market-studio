@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { leadOnlyClaim } from "../../../lib/research/lead-source";
 import { checkedPassage } from "../../../lib/agents/specialist-evidence";
 import { digest } from "../../../lib/workflow/json";
 import { portTypes } from "../../../lib/workflow-operations/values";
@@ -31,7 +32,7 @@ export function agentHandoffs(input: unknown) {
     }
     const checked = new Map(
       items.flatMap((item) => {
-        if (duplicates.has(item.id)) return [];
+        if (duplicates.has(item.id) || leadOnlyClaim(item)) return [];
         const binding = checkedPassage(row.accountId, item);
         if (!binding) return [];
         const { verdict, passage } = binding;

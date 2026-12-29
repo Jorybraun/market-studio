@@ -216,6 +216,13 @@ test("a reviewed site counts only its own completed branch and replays offline",
   expect(markup).toContain("Fictional test data");
   expect(markup).toContain("1 with evidence");
   expect(markup).toContain("2 unresolved");
+  const historical = JSON.parse(
+    JSON.stringify(snapshot).replaceAll(url, "https://x.com/example/status/1"),
+  );
+  const summary = companySummary(historical, plan);
+  expect(summary[0].match).toBeNull();
+  expect(summary[0].reason).toContain("independent source");
+  expect(companySummary(snapshot, plan)[0].match).not.toBeNull();
   expect(markup).toContain("Check company and site attribution");
   expect(markup).toContain(
     "The dispatch team scans each clean linen cage at the depot.",

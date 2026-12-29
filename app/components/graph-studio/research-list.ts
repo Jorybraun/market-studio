@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { leadOnlyClaim, leadGap } from "../../../lib/research/lead-source";
 import { factValues, type FactKind } from "../../../lib/research/facts";
 import { isFixtureSource, words, type RunDataMode } from "./model";
 
@@ -85,6 +86,7 @@ function checked(
   verdict: Verdict,
   accountId: string,
 ): ResearchClaim | string {
+  if (leadOnlyClaim(input)) return leadGap;
   const parsed = claim.safeParse(input);
   if (!parsed.success) return "Reader claim or verifier passage unavailable.";
   const { id, kind, status, value, fact, check } = parsed.data;

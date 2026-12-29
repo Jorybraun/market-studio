@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { leadGap, leadOnlyURL } from "../../../lib/research/lead-source";
 import type { GraphDefinition } from "../../../lib/workflow/contract";
 import { isFixtureSource, words, type RunSnapshot } from "./model";
 
@@ -24,7 +25,9 @@ export function companySummary(run: RunSnapshot, graph: GraphDefinition) {
     const fields = record.safeParse(observation?.value).data;
     const raw = fields?.scopeUrl?.value;
     const page = raw && URL.canParse(raw) ? new URL(raw) : null;
+    const lead = leadOnlyURL(raw);
     const valid =
+      !lead &&
       page?.protocol === "https:" &&
       !page.username &&
       !page.password &&
@@ -70,8 +73,9 @@ export function companySummary(run: RunSnapshot, graph: GraphDefinition) {
         key,
         question: fields?.scopeQuestion?.value,
         match,
-        reason:
-          fields?.outcome?.value === "matched"
+        reason: lead
+          ? leadGap
+          : fields?.outcome?.value === "matched"
             ? "Unverified. The run does not establish an independent review of this passage."
             : fields?.outcome?.value === "scopeMismatch"
               ? "Check company and site attribution."

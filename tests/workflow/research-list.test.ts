@@ -87,6 +87,35 @@ function exportRows(csv: string) {
   return parse(csv, { bom: true, columns: true }) as Record<string, string>[];
 }
 
+test("post and bot leads survive as gaps while only independent company evidence reaches the CSV", () => {
+  const lead = (url: string) => ({
+    ...supported,
+    check: {
+      verdict: "supported",
+      passage: { ...passage, url, excerpt: "Unverified reply" },
+    },
+  });
+  const leads = [
+    lead("https://mobile.twitter.com./example/status/12"),
+    lead("https://grok.com/share/sample"),
+  ];
+  const input = { companies: [{ ...company, facts: leads }], held: [] };
+  const first = researchRows(input);
+  expect(first[0]).toMatchObject({ status: "unknown", claims: [] });
+  expect(first[0].gaps.join(" ")).toContain("independent source");
+  const rows = researchRows({
+    ...input,
+    companies: [{ ...input.companies[0], counterevidence: [contradicted] }],
+  });
+  expect(rows[0].status).toBe("contradicted");
+  expect(rows[0].claims).toHaveLength(1);
+  const csv = researchCSV(rows, context);
+  expect(csv).toContain(contradicted.check.passage.excerpt);
+  expect(csv).not.toContain("Unverified reply");
+  expect(csv).not.toContain("example/status");
+  expect(researchRows(input)).toEqual(first);
+});
+
 test("the research list keeps both verdicts, reader polarity, verifier passages and unresolved rows", () => {
   const rows = researchRows(packet);
   expect(rows.map((r) => r.status)).toEqual([

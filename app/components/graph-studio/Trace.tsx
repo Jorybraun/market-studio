@@ -1,6 +1,11 @@
 "use client";
 import { useState } from "react";
 import { z } from "zod";
+import {
+  leadOnlyClaim,
+  leadOnlyURL,
+  leadGap,
+} from "../../../lib/research/lead-source";
 import { factValues, type FactKind } from "../../../lib/research/facts";
 import type { GraphDefinition } from "../../../lib/workflow/contract";
 import { followUpReview } from "../../../lib/workflow/follow-up";
@@ -93,7 +98,11 @@ const packet = z.object({
       unknowns: z.array(z.string()),
       decisions: z.record(
         z.string(),
-        z.object({ choice: z.string().nullable(), reason: z.string() }),
+        z.object({
+          choice: z.string().nullable(),
+          reason: z.string(),
+          evidence: z.array(z.string()).optional(),
+        }),
       ),
     }),
   ),
@@ -231,6 +240,12 @@ function Quotes({
 }) {
   return list.map((claim) => {
     const { id, kind, status, check } = claim;
+    if (leadOnlyClaim(claim))
+      return (
+        <p key={id}>
+          {kind.replaceAll("_", " ")} · {leadGap}
+        </p>
+      );
     // The verifier can cite a different passage to contradict the reader.
     const parsed = checked.safeParse(check);
     const label =
@@ -304,29 +319,44 @@ function Packet({
         className="gs-items gs-takes"
         aria-label={reviewed ? "Reviewed companies" : "Companies to review"}
       >
-        {companies.map((c) => (
-          <li key={c.accountId}>
-            <div>
-              <p>
-                <strong>{c.name}</strong> · <small>{c.accountId}</small>
-              </p>
-              {Object.entries(c.decisions).map(([name, d]) => (
-                <p key={name}>
-                  {words(name)} ·{" "}
-                  {d.choice ? words(d.choice) : "Needs evidence"}. {d.reason}
+        {companies.map((c) => {
+          const leads = new Set(
+            [...c.facts, ...c.counterevidence]
+              .filter(leadOnlyClaim)
+              .map((claim) => claim.id),
+          );
+          return (
+            <li key={c.accountId}>
+              <div>
+                <p>
+                  <strong>{c.name}</strong> · <small>{c.accountId}</small>
                 </p>
-              ))}
-              <Quotes claims={c.facts} verdict="supported" />
-              <Quotes claims={c.counterevidence} verdict="contradicted" />
-              {!c.facts.length && !c.counterevidence.length && (
-                <p>No checked evidence for this company.</p>
-              )}
-              {c.unknowns.map((gap, i) => (
-                <p key={i}>Unknown · {gap}</p>
-              ))}
-            </div>
-          </li>
-        ))}
+                {Object.entries(c.decisions)
+                  .filter(
+                    ([, d]) =>
+                      !leads.size ||
+                      (d.evidence?.length &&
+                        d.evidence.every((id) => !leads.has(id))),
+                  )
+                  .map(([name, d]) => (
+                    <p key={name}>
+                      {words(name)} ·{" "}
+                      {d.choice ? words(d.choice) : "Needs evidence"}.{" "}
+                      {d.reason}
+                    </p>
+                  ))}
+                <Quotes claims={c.facts} verdict="supported" />
+                <Quotes claims={c.counterevidence} verdict="contradicted" />
+                {!c.facts.length && !c.counterevidence.length && (
+                  <p>No checked evidence for this company.</p>
+                )}
+                {c.unknowns.map((gap, i) => (
+                  <p key={i}>Unknown · {gap}</p>
+                ))}
+              </div>
+            </li>
+          );
+        })}
       </ul>
       <Coverage held={held} coverage={coverage} />
     </>
@@ -523,34 +553,43 @@ function Data({ value }: { value: unknown }) {
     v === null ? "Unknown" : Array.isArray(v) ? v.join(", ") : String(v);
   return (
     <ul className="gs-items">
-      {list.slice(0, 50).map((row) => (
-        <li key={row.key}>
-          <div>
-            {row.key && <strong>{row.key}</strong>}
-            {Object.entries(row.value).map(([name, field]) => (
-              <div key={name}>
-                {words(name)}: {text(field.value)}
-                {field.value !== null && !field.evidence.length && (
-                  <small> (no source)</small>
-                )}
-                {field.evidence.map((e, i) => (
-                  <p key={i}>
-                    <q>{e.quote}</q>{" "}
-                    {e.url && /^https?:/.test(e.url) ? (
-                      <a href={e.url} target="_blank" rel="noreferrer">
-                        {e.source}
-                      </a>
-                    ) : (
-                      e.source
-                    )}
-                    , {e.observedAt.slice(0, 10)}
-                  </p>
-                ))}
-              </div>
-            ))}
-          </div>
-        </li>
-      ))}
+      {list.slice(0, 50).map((row) => {
+        if (
+          leadOnlyURL(row.value.scopeUrl?.value) ||
+          Object.values(row.value).some((field) =>
+            field.evidence.some((e) => leadOnlyURL(e.url)),
+          )
+        )
+          return <li key={row.key}>{leadGap}</li>;
+        return (
+          <li key={row.key}>
+            <div>
+              {row.key && <strong>{row.key}</strong>}
+              {Object.entries(row.value).map(([name, field]) => (
+                <div key={name}>
+                  {words(name)}: {text(field.value)}
+                  {field.value !== null && !field.evidence.length && (
+                    <small> (no source)</small>
+                  )}
+                  {field.evidence.map((e, i) => (
+                    <p key={i}>
+                      <q>{e.quote}</q>{" "}
+                      {e.url && /^https?:/.test(e.url) ? (
+                        <a href={e.url} target="_blank" rel="noreferrer">
+                          {e.source}
+                        </a>
+                      ) : (
+                        e.source
+                      )}
+                      , {e.observedAt.slice(0, 10)}
+                    </p>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </li>
+        );
+      })}
       {list.length > 50 && <li>First 50 of {list.length}</li>}
     </ul>
   );

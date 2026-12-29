@@ -23,6 +23,34 @@ const brief = {
   investigations: [intake, repairs],
 };
 
+test("a post or bot reply cannot serve as its own company cross-check", () => {
+  for (const page of [
+    "https://x.com/example/status/1",
+    "https://uk.linkedin.com/posts/example",
+    "https://grok.com/share/example",
+    "https://chatgpt.com/share/example",
+  ]) {
+    expect(() =>
+      companyInvestigation(
+        {
+          ...brief,
+          investigations: [{ ...intake, pages: [page] }],
+        },
+        review,
+      ),
+    ).toThrow("independent source");
+  }
+  expect(() =>
+    companyInvestigation(
+      {
+        ...brief,
+        investigations: [{ ...intake, pages: ["https://box.com/dispatch"] }],
+      },
+      review,
+    ),
+  ).not.toThrow();
+});
+
 test("each question has its own exact page list, pinned review and named success and gap routes", () => {
   const graph = companyInvestigation(brief, review);
   expect(graph.id).toBe(brief.graph);

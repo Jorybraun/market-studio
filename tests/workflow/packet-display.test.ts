@@ -57,7 +57,8 @@ function renderTrace(
   result: Pick<
     RunSnapshot,
     "state" | "holds" | "reviewedPackets" | "incomplete"
-  >,
+  > &
+    Partial<Pick<RunSnapshot, "data">>,
 ) {
   const run: RunSnapshot = {
     id: "run",
@@ -81,17 +82,93 @@ function renderTrace(
   );
 }
 
-function render(hold: Hold, reviewed = false) {
+test("unreviewed and approved packets both flag a bot citation for an independent check", () => {
+  const post = claim("supported");
+  post.check = {
+    verdict: "supported",
+    passage: {
+      ...source,
+      url: "https://chatgpt.com/share/example",
+      excerpt: "Unverified reply",
+    },
+  };
+  for (const reviewed of [false, "approved"] as const) {
+    const other = claim("contradicted");
+    const markup = display([post, other], reviewed, {
+      bot: {
+        choice: "act",
+        reason: "Recommendation quoting the post",
+        agent: "test",
+        evidence: [post.id],
+      },
+      site: {
+        choice: "check",
+        reason: "Check the official page",
+        agent: "test",
+        evidence: [other.id],
+      },
+    });
+    expect(markup).not.toContain("Recommendation quoting the post");
+    expect(markup).toContain("Check the official page");
+    expect(markup).toContain("independent source");
+    expect(markup).not.toContain("Unverified reply");
+    expect(markup).toContain("The online portal is closed.");
+  }
+});
+
+test("the trace hides records sourced from a social post but retains unrelated site observations", () => {
+  const url = "https://x.com/example/status/123";
+  const value = (text: string, href: string) => ({
+    clue: {
+      value: text,
+      evidence: [{ url: href, observedAt, source: "page", quote: text }],
+    },
+  });
+  const html = renderTrace({
+    state: "complete",
+    holds: [],
+    data: [
+      { path: ["lead"], port: "record", value: value("Raw bot text", url) },
+      {
+        path: ["scope"],
+        port: "record",
+        value: {
+          scopeUrl: { value: url, evidence: [] },
+          other: { value: "Do not render", evidence: [] },
+        },
+      },
+      {
+        path: ["site"],
+        port: "record",
+        value: value("Site passage", source.url),
+      },
+    ],
+  });
+  expect(html).toContain("independent source");
+  expect(html).toContain("Site passage");
+  expect(html).not.toMatch(/Raw bot text|Do not render|x\.com\/example/);
+});
+
+function render(hold: Hold, reviewed: boolean | "approved" = false) {
   return renderTrace({
     state: reviewed ? "complete" : "held",
     holds: reviewed ? [] : [hold],
     reviewedPackets: reviewed
-      ? [{ choice: "needsResearch", payload: hold.payload }]
+      ? [
+          {
+            choice: reviewed === "approved" ? "approved" : "needsResearch",
+            payload: hold.payload,
+          },
+        ]
       : [],
   });
 }
 
-function display(claims: Claim[], reviewed = false) {
+function display(
+  claims: Claim[],
+  reviewed: boolean | "approved" = false,
+  decisions: import("../../lib/workflow-operations/values").Company["decisions"] = {},
+) {
   const cohort = sealCohort({
     input: digest("input"),
     market: market.parse({
@@ -111,7 +188,7 @@ function display(claims: Claim[], reviewed = false) {
         observations: [],
         sources: [],
         claims,
-        decisions: {},
+        decisions,
       },
     ],
     held: [

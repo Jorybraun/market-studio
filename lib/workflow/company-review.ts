@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { leadOnlyURL } from "../research/lead-source";
 import type { GraphDefinition, Json } from "./contract";
 import { graphKey } from "./graph";
 import { digest } from "./json";
@@ -94,7 +95,7 @@ function recordedReview(
   const scope = emitted("scope", "result");
   const page = emitted("page", "found");
   const fields = matched.safeParse(scope?.value).data;
-  if (!scope || !fields || !page) return;
+  if (!scope || !fields || !page || leadOnlyURL(fields.scopeUrl.value)) return;
   const read = effects.find(
     (e) =>
       here(e.path, "page") &&
