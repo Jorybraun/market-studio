@@ -7,7 +7,6 @@ import {
   type Json,
   type NodeStatus,
 } from "./contract";
-import { PostgresCheckpoints } from "./pg-checkpoints";
 import { dataDefinition, type DataDefinition, type SavedData } from "./data";
 import type { GraphRef } from "./graph";
 import { digest } from "./json";
@@ -568,12 +567,6 @@ export class PostgresWorkflowStorage implements WorkflowStorage {
           lease.run,
         );
     });
-  }
-
-  checkpoints(lease: Lease) {
-    return new PostgresCheckpoints(this.db, lease.run, () =>
-      this.assertLease(lease),
-    );
   }
 
   private async append(run: string, note: Note) {

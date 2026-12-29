@@ -26,7 +26,7 @@ const brief = {
 
 afterEach(() => vi.unstubAllEnvs());
 
-test("a planning-only LangGraph study revises a weak identity check, stops at the cap and replays without calls", async () => {
+test("a planning-only enrichment study revises a weak identity check, stops at the cap and replays without calls", async () => {
   const { call, workflow, storage, drain, dependencies, server } =
     await setup();
   const designer = vi.spyOn(
