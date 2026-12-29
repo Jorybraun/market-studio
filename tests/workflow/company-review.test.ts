@@ -244,6 +244,22 @@ test("a reviewed site counts only its own completed branch and replays offline",
   expect(await checked([earlier, { ...terminal, receipt: null }])).toEqual(
     new Set(),
   );
+  for (const role of ["reader", "verifier"]) {
+    for (const id of [" ", "not reported", " not reported ", "unknown"]) {
+      const unreported = {
+        graph: storage.graph.bind(storage),
+        effects: async () =>
+          effects.map((e) =>
+            e.path.at(-1) === role
+              ? { ...e, receipt: { ...(e.receipt as object), id } }
+              : e,
+          ),
+      };
+      expect(
+        await verifiedCompanyOutputs(unreported, completed, outcomes),
+      ).toEqual(new Set());
+    }
+  }
   expect(
     await checked([
       earlier,
