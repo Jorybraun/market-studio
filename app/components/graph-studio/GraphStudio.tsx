@@ -17,7 +17,7 @@ import { errorText, send } from "./client";
 import { Config } from "./Config";
 import { ReviewDashboard } from "./ReviewDashboard";
 import { BusinessBrief } from "./BusinessBrief";
-import { agentGraphProblems } from "../../../lib/agents/graph-builder/agent-routes";
+import { blankDefinition } from "../../../lib/agents/graph-builder/proposal";
 import { EveBar, RunReview } from "./EveBar";
 import { graphEdits } from "./GraphChanges";
 import { RevisionHistory, eventSources } from "./RevisionHistory";
@@ -69,15 +69,7 @@ const isRun = (part: string) => /^(pass|item):/.test(part);
 
 function blankGraph(): SavedGraph {
   return {
-    definition: {
-      schemaVersion: 1,
-      id: "graph-" + crypto.randomUUID(),
-      name: "Untitled workflow",
-      inputs: {},
-      outputs: {},
-      nodes: [],
-      edges: [],
-    },
+    definition: blankDefinition(),
     layout: {},
     revision: 0,
     layoutRevision: 0,
@@ -484,6 +476,10 @@ export function GraphStudio() {
     !rootSaved.historyOnly &&
     !rootChanged &&
     !(issues[root] ?? []).length;
+  const planningUnavailable =
+    workspace.planningUnavailable === undefined
+      ? "This version of Studio cannot report Eve’s connection. Update Studio before planning."
+      : (workspace.planningUnavailable ?? undefined);
   const reviewBlocked =
     !run ||
     !rootSaved ||
@@ -938,18 +934,13 @@ export function GraphStudio() {
     edit({ ...definition, edges: [...definition.edges, made.edge] });
   };
 
-  const ask = async (
-    goal: string,
-    prior?: Proposal,
-    agents = false,
-    review?: Review,
-  ) => {
+  const ask = async (goal: string, prior?: Proposal, review?: Review) => {
     const turn = ++planningTurn.current;
     setReply("");
     try {
       const next = await send<Proposal>({
         op: "propose",
-        goal: agents ? goal + "\nBuild a connected agent graph." : goal,
+        goal,
         ...(review &&
           !prior && { reviewRun: review.id, selected: review.selected }),
         ...(prior && {
@@ -962,10 +953,6 @@ export function GraphStudio() {
           : {}),
       });
       if (planningTurn.current !== turn) return;
-      if (agents) {
-        const [problem] = agentGraphProblems(next.preview);
-        if (problem) throw Error(problem);
-      }
       setWorkspace((w) => w && { ...w, ports: { ...w.ports, ...next.ports } });
       setProposal({ ...next, review });
       if (review && viewing) {
@@ -1370,11 +1357,11 @@ export function GraphStudio() {
               revision={run.revision}
               nodes={definition.nodes}
               trace={run.trace}
-              reason={reviewBlocked}
+              reason={reviewBlocked ?? planningUnavailable}
               ask={async (question, selected) => {
-                if (reviewBlocked) return;
+                if (reviewBlocked || planningUnavailable) return;
                 const { number, id, revision } = run;
-                await ask(question, undefined, false, {
+                await ask(question, undefined, {
                   number,
                   id,
                   revision,
@@ -1386,6 +1373,7 @@ export function GraphStudio() {
           {!viewing && (
             <EveBar
               key={"eve-" + graph}
+              unavailable={planningUnavailable}
               empty={empty}
               addAgent={agent && (() => addOperation(agent))}
               proposal={previewing}

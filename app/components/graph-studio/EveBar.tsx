@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { ArrowUp, Bot } from "lucide-react";
 import { errorText } from "./client";
 import { useMemo, useRef, useState } from "react";
@@ -51,7 +52,7 @@ function ResearchPreview({
 }: {
   review: NonNullable<Proposal["marketReview"]>;
 }) {
-  const { roles, sectors, omissions } = review;
+  const { roles, sectors, sources = [], omissions } = review;
   const cards = useRef(new Map<string, HTMLDetailsElement>());
   const keys = new Set(roles.map((role) => role.graph + "/" + role.step));
   function inspect(key: string) {
@@ -62,126 +63,171 @@ function ResearchPreview({
     card.scrollIntoView({ block: "nearest" });
   }
   return (
-    <details className="gs-changes" open={roles.length > 0}>
-      <summary>
-        {roles.length} {roles.length === 1 ? "specialist" : "specialists"}
-        {omissions.length > 0 &&
-          " · " + omissions.length + " missing research steps"}
-      </summary>
-      {sectors.length > 0 && (
-        <>
-          <h3>GB registry scope</h3>
-          {sectors.map(({ code, label, uses }) => (
-            <p key={code}>
-              {code} {label}
-              <br />
-              <small>{uses.join(" · ")}</small>
-            </p>
+    <>
+      {sources.length > 0 && (
+        <details className="gs-changes" open>
+          <summary>Proposed sources</summary>
+          <p>
+            Review the scope before running. Access, coverage and results are
+            unverified.
+          </p>
+          {sources.map(({ graph, step, title, why, against, selections }) => (
+            <section className="gs-assignment" key={graph + "/" + step}>
+              <h3>{title}</h3>
+              <small>
+                {graph} / {step}
+              </small>
+              {why && <p>{why}</p>}
+              {selections.map(({ name, scope, issue }, index) => (
+                <div key={index}>
+                  <strong>{name}</strong>
+                  {issue && <p>{issue}</p>}
+                  <ul>
+                    {scope.map((item, i) => (
+                      <li key={i}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+              {against.length > 0 && (
+                <p>Contrary terms · {against.join(", ")}</p>
+              )}
+            </section>
           ))}
-        </>
+        </details>
       )}
-      {roles.map((role) => (
-        <details
-          className="gs-assignment"
-          key={role.graph + "/" + role.step}
-          ref={(card) => {
-            const key = role.graph + "/" + role.step;
-            if (card) cards.current.set(key, card);
-            else cards.current.delete(key);
-          }}
-        >
-          <summary>{role.title}</summary>
-          <small>
-            {role.graph} / {role.step}
-          </small>
-          <p>{role.goal}</p>
-          {role.site && <p>Site · {role.site}</p>}
-          {role.tools.includes("read-page") && (
-            <p>
-              Sites ·{" "}
-              {role.sites.join(", ") ||
-                (role.pages.length ? "Listed pages only" : "Any public site")}
-            </p>
+      {(!!roles.length || !!sectors.length || !!omissions.length) && (
+        <details className="gs-changes" open={roles.length > 0}>
+          <summary>
+            {roles.length} {roles.length === 1 ? "specialist" : "specialists"}
+            {omissions.length > 0 &&
+              " · " + omissions.length + " missing research steps"}
+          </summary>
+          {sectors.length > 0 && (
+            <>
+              <h3>GB registry scope</h3>
+              {sectors.map(({ code, label, uses }) => (
+                <p key={code}>
+                  {code} {label}
+                  <br />
+                  <small>{uses.join(" · ")}</small>
+                </p>
+              ))}
+            </>
           )}
-          {role.pages.length > 0 && <p>Pages · {role.pages.join(", ")}</p>}
-          {role.tools.length > 0 && <p>Tools · {role.tools.join(", ")}</p>}
-          {role.lookups.map(({ name, input, description }) => (
-            <p key={name}>
-              Lookup · {name} on {input} · {description}
-            </p>
+          {roles.map((role) => (
+            <details
+              className="gs-assignment"
+              key={role.graph + "/" + role.step}
+              ref={(card) => {
+                const key = role.graph + "/" + role.step;
+                if (card) cards.current.set(key, card);
+                else cards.current.delete(key);
+              }}
+            >
+              <summary>{role.title}</summary>
+              <small>
+                {role.graph} / {role.step}
+              </small>
+              <p>{role.goal}</p>
+              {role.site && <p>Site · {role.site}</p>}
+              {role.tools.includes("read-page") && (
+                <p>
+                  Sites ·{" "}
+                  {role.sites.join(", ") ||
+                    (role.pages.length
+                      ? "Listed pages only"
+                      : "Any public site")}
+                </p>
+              )}
+              {role.pages.length > 0 && <p>Pages · {role.pages.join(", ")}</p>}
+              {role.tools.length > 0 && <p>Tools · {role.tools.join(", ")}</p>}
+              {role.lookups.map(({ name, input, description }) => (
+                <p key={name}>
+                  Lookup · {name} on {input} · {description}
+                </p>
+              ))}
+              {role.skills.length > 0 && (
+                <p>Skills · {role.skills.join(", ")}</p>
+              )}
+              {role.inputs.length > 0 && (
+                <p>
+                  Inputs ·{" "}
+                  {role.inputs
+                    .map(
+                      (v) =>
+                        v.name +
+                        (v.type === v.name ? "" : " (" + v.type + ")") +
+                        (v.required ? "" : " optional"),
+                    )
+                    .join(", ")}
+                </p>
+              )}
+              {role.assumptions.map((assumption, index) => (
+                <p key={"assumption-" + index}>Assumption · {assumption}</p>
+              ))}
+              <dl
+                className="gs-handoffs"
+                aria-label={"Routes from " + role.title}
+              >
+                {role.handoffs.map(({ port, type, meaning, targets }) => (
+                  <div key={port}>
+                    <dt>
+                      {port} <small>{type === port ? "" : type}</small>
+                    </dt>
+                    {meaning && <dd>{meaning}</dd>}
+                    {targets.map((to) => {
+                      const key = role.graph + "/" + to.node;
+                      return (
+                        <dd key={to.node + "/" + to.port}>
+                          <span aria-hidden="true">→ </span>
+                          {keys.has(key) ? (
+                            <button
+                              type="button"
+                              aria-label={
+                                "Inspect " + to.title + " from " + port
+                              }
+                              onClick={() => inspect(key)}
+                            >
+                              {to.title}
+                            </button>
+                          ) : (
+                            to.title
+                          )}{" "}
+                          · {to.port}
+                        </dd>
+                      );
+                    })}
+                  </div>
+                ))}
+              </dl>
+              {role.stopConditions.map((stop, index) => (
+                <p key={index}>Stop · {stop}</p>
+              ))}
+              {role.spendingLimitCents !== null && (
+                <p>
+                  Card limit · ${(role.spendingLimitCents / 100).toFixed(2)}
+                  {role.maxSteps && " · " + role.maxSteps + " steps"}
+                </p>
+              )}
+            </details>
           ))}
-          {role.skills.length > 0 && <p>Skills · {role.skills.join(", ")}</p>}
-          {role.inputs.length > 0 && (
-            <p>
-              Inputs ·{" "}
-              {role.inputs
-                .map(
-                  (v) =>
-                    v.name +
-                    (v.type === v.name ? "" : " (" + v.type + ")") +
-                    (v.required ? "" : " optional"),
-                )
-                .join(", ")}
-            </p>
+          {omissions.length > 0 && (
+            <>
+              <h3>For a full market investigation</h3>
+              <ul>
+                {omissions.map((gap) => (
+                  <li key={gap}>{gap}</li>
+                ))}
+              </ul>
+            </>
           )}
-          {role.assumptions.map((assumption, index) => (
-            <p key={"assumption-" + index}>Assumption · {assumption}</p>
-          ))}
-          <dl className="gs-handoffs" aria-label={"Routes from " + role.title}>
-            {role.handoffs.map(({ port, type, meaning, targets }) => (
-              <div key={port}>
-                <dt>
-                  {port} <small>{type === port ? "" : type}</small>
-                </dt>
-                {meaning && <dd>{meaning}</dd>}
-                {targets.map((to) => {
-                  const key = role.graph + "/" + to.node;
-                  return (
-                    <dd key={to.node + "/" + to.port}>
-                      <span aria-hidden="true">→ </span>
-                      {keys.has(key) ? (
-                        <button
-                          type="button"
-                          aria-label={"Inspect " + to.title + " from " + port}
-                          onClick={() => inspect(key)}
-                        >
-                          {to.title}
-                        </button>
-                      ) : (
-                        to.title
-                      )}{" "}
-                      · {to.port}
-                    </dd>
-                  );
-                })}
-              </div>
-            ))}
-          </dl>
-          {role.stopConditions.map((stop, index) => (
-            <p key={index}>Stop · {stop}</p>
-          ))}
-          {role.spendingLimitCents !== null && (
-            <p>
-              Card limit · ${(role.spendingLimitCents / 100).toFixed(2)}
-              {role.maxSteps && " · " + role.maxSteps + " steps"}
-            </p>
+          {sectors.length > 0 && (
+            <small>A registry label alone cannot confirm company fit.</small>
           )}
         </details>
-      ))}
-      {omissions.length > 0 && (
-        <>
-          <h3>For a full market investigation</h3>
-          <ul>
-            {omissions.map((gap) => (
-              <li key={gap}>{gap}</li>
-            ))}
-          </ul>
-        </>
       )}
-      {sectors.length > 0 && (
-        <small>A registry label alone cannot confirm company fit.</small>
-      )}
-    </details>
+    </>
   );
 }
 
@@ -304,6 +350,7 @@ export function EveBar({
   reply,
   disabled,
   empty,
+  unavailable,
   addAgent,
   about,
   ask,
@@ -317,8 +364,9 @@ export function EveBar({
   disabled: boolean;
   about?: string;
   empty: boolean;
+  unavailable?: string;
   addAgent?: () => void;
-  ask: (goal: string, prior?: Proposal, agents?: boolean) => Promise<void>;
+  ask: (goal: string, prior?: Proposal) => Promise<void>;
   apply: () => Promise<void>;
   dismiss: () => void;
 }) {
@@ -326,8 +374,6 @@ export function EveBar({
   const [editing, setEditing] = useState<Proposal | null>(null);
   const [revision, setRevision] = useState("");
   const [busy, setBusy] = useState(false);
-  const [mode, setMode] = useState<"Workflow" | "Agent graph">("Workflow");
-  const agentGraph = mode === "Agent graph";
   return (
     <section
       className="gs-eve"
@@ -380,7 +426,7 @@ export function EveBar({
                 if (busy || revision.trim().length < 3) return;
                 setBusy(true);
                 try {
-                  await ask(revision.trim(), proposal, empty && agentGraph);
+                  await ask(revision.trim(), proposal);
                 } finally {
                   setBusy(false);
                 }
@@ -391,7 +437,7 @@ export function EveBar({
                 <textarea
                   rows={3}
                   disabled={busy}
-                  maxLength={agentGraph && empty ? 465 : 500}
+                  maxLength={500}
                   value={revision}
                   onChange={(e) => setRevision(e.target.value)}
                 />
@@ -457,24 +503,17 @@ export function EveBar({
         <>
           {empty && (
             <>
-              <h2>What should Eve build?</h2>
-              <div className="gs-intent" role="group" aria-label="Graph type">
-                {(["Workflow", "Agent graph"] as const).map((item) => (
-                  <button
-                    key={item}
-                    disabled={busy}
-                    aria-pressed={mode === item}
-                    onClick={() => {
-                      if (item === mode) return;
-                      dismiss();
-                      setMode(item);
-                    }}
-                  >
-                    {item}
-                  </button>
-                ))}
-              </div>
+              <h2>What do you want to achieve?</h2>
+              <p className="gs-prompt-hint">
+                Eve will propose an editable agent graph. For research, Eve
+                chooses sources and explains why.
+              </p>
             </>
+          )}
+          {unavailable && (
+            <p className="gs-offline" role="status">
+              {unavailable}
+            </p>
           )}
           {reply && <p role="status">{reply}</p>}
           {busy ? (
@@ -485,10 +524,11 @@ export function EveBar({
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              if (goal.trim().length < 3) return;
+              if (busy || disabled || unavailable || goal.trim().length < 3)
+                return;
               setBusy(true);
               try {
-                await ask(goal, undefined, empty && agentGraph);
+                await ask(goal.trim());
               } finally {
                 setBusy(false);
               }
@@ -497,14 +537,11 @@ export function EveBar({
             {empty ? (
               <textarea
                 rows={3}
-                aria-label="Ask Eve to change this graph"
-                placeholder={
-                  agentGraph
-                    ? "Describe the decision, the sources agents can use and what should change the handoff."
-                    : "Describe a workflow or sketch an idea. What starts it, what decisions matter and what should it return?"
-                }
+                aria-label="Goal for Eve"
+                placeholder="Describe the outcome you want and any constraints."
+                disabled={busy}
                 value={goal}
-                maxLength={agentGraph && empty ? 465 : 500}
+                maxLength={500}
                 onChange={(e) => setGoal(e.target.value)}
                 onKeyDown={(e) => {
                   if (
@@ -513,7 +550,7 @@ export function EveBar({
                     !e.nativeEvent.isComposing
                   ) {
                     e.preventDefault();
-                    if (!busy && !disabled)
+                    if (!busy && !disabled && !unavailable)
                       e.currentTarget.form?.requestSubmit();
                   }
                 }}
@@ -526,10 +563,10 @@ export function EveBar({
                   placeholder={
                     about
                       ? "Say what this step should do"
-                      : "Describe a change to this workflow"
+                      : "Describe a change to this graph"
                   }
                   value={goal}
-                  maxLength={agentGraph && empty ? 465 : 500}
+                  maxLength={500}
                   onChange={(e) => setGoal(e.target.value)}
                 />
               </>
@@ -538,39 +575,32 @@ export function EveBar({
               className="gs-icon"
               aria-label="Ask Eve"
               disabled={
-                busy ||
-                disabled ||
-                goal.trim().length < 3 ||
-                (empty && agentGraph && goal.length > 465)
+                busy || disabled || !!unavailable || goal.trim().length < 3
               }
             >
               <ArrowUp size={14} />
             </button>
           </form>
-          {empty && agentGraph && (
-            <p>
-              Use your own records or approved sources. Edit each agent, its
-              tools and its connections before running.
-            </p>
-          )}
-          {empty && addAgent && (
+          {empty && (
             <div className="gs-manual">
-              <button
-                type="button"
-                disabled={busy || disabled}
-                onClick={addAgent}
-              >
-                <Bot size={16} aria-hidden /> Add agent
-              </button>
-              <span>
-                Start by hand. Set a goal, connect a source and choose what to
-                pass on.
-              </span>
+              {addAgent && (
+                <button
+                  type="button"
+                  disabled={busy || disabled}
+                  onClick={addAgent}
+                >
+                  <Bot size={16} aria-hidden /> Add agent
+                </button>
+              )}
+              <Link prefetch={false} href="/ingest?new&manual">
+                Set up sources manually
+              </Link>
             </div>
           )}
           <p>
-            Planning uses Vercel AI Gateway and costs up to $1 per request.
-            Review changes before applying.
+            {unavailable
+              ? "No request sent. You can still edit the graph by hand."
+              : "Planning costs up to $1 per request. Review the proposal before applying. Nothing runs automatically."}
           </p>
         </>
       )}

@@ -4,6 +4,19 @@ import { dashboardProposal } from "../../workflow/dashboard";
 import { dataDefinition } from "../../workflow/data";
 import { graphPatch } from "./patch";
 
+// A new canvas is ephemeral until the operator explicitly saves it.
+export function blankDefinition(): z.infer<typeof graphDefinition> {
+  return {
+    schemaVersion: 1,
+    id: "graph-" + crypto.randomUUID(),
+    name: "Untitled agent graph",
+    inputs: {},
+    outputs: {},
+    nodes: [],
+    edges: [],
+  };
+}
+
 // Pinned run references belong to the Studio operator. A new graph from
 // Eve may describe a view but may never preselect historical runs.
 const proposedBody = graphDefinition.extend({

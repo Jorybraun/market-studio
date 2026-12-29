@@ -50,20 +50,27 @@ test("Studio opens a general unsaved workflow without preloaded graphs and saves
   const selector = page.getByLabel("Graph", { exact: true });
   const eve = page.getByRole("region", { name: "Eve", exact: true });
   await expect(selector.locator("option:checked")).toHaveText(
-    "Untitled workflow",
+    "Untitled agent graph",
   );
   const id = await selector.inputValue();
   await expect(page.getByLabel("Save state")).toHaveText("Unsaved draft");
   await expect(
     page.getByRole("button", { name: "Run", exact: true }),
   ).toBeDisabled();
+  await expect(eve.getByRole("group", { name: "Graph type" })).toHaveCount(0);
   await expect(
-    eve.getByRole("button", { name: "Workflow", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
-  await expect(eve.getByRole("textbox")).toHaveAttribute(
-    "placeholder",
-    /workflow/,
-  );
+    eve.getByRole("button", { name: /^(Workflow|Agent graph)$/ }),
+  ).toHaveCount(0);
+  const goal = eve.getByRole("textbox", { name: "Goal for Eve" });
+  await expect(goal).toHaveValue("");
+  await expect(eve.getByRole("status")).toContainText("Eve is offline");
+  await goal.fill("Which organisations should we research further and why?");
+  await goal.press("Enter");
+  await expect(eve.getByRole("button", { name: "Ask Eve" })).toBeDisabled();
+  await expect(goal).toHaveValue(/organisations/);
+  await expect(
+    call("ask_eve", { goal: "Design a review graph" }),
+  ).rejects.toThrow("model.call grant");
   await expect(page.getByLabel("Open example")).toHaveCount(0);
   await expect(eve.getByRole("button", { name: "Samples" })).toHaveCount(0);
   expect(JSON.parse(await call("list_graphs"))).toEqual([]);
@@ -84,7 +91,7 @@ test("Studio opens a general unsaved workflow without preloaded graphs and saves
         animations: "disabled",
       });
   }
-  await expect(eve.getByRole("textbox")).toHaveValue("");
+  await expect(goal).toHaveValue(/organisations/);
   expect(writes).toEqual([]);
   expect(JSON.parse(await call("list_graphs"))).not.toContainEqual(
     expect.objectContaining({ graph: id }),
@@ -1616,7 +1623,7 @@ test("a card can search supplied records without public access and keeps that ch
   await page.goto("/");
   const selector = page.getByLabel("Graph", { exact: true });
   await expect(selector.locator("option:checked")).toHaveText(
-    "Untitled workflow",
+    "Untitled agent graph",
   );
   const id = await selector.inputValue();
   await page.getByRole("button", { name: "Graph settings" }).click();

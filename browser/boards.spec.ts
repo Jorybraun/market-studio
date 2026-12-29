@@ -12,7 +12,7 @@ test("employer evidence opens inside the source map without polling or discardin
     )
       calls.push(req.postDataJSON().op);
   });
-  await page.goto("/ingest?new");
+  await page.goto("/ingest?new&manual");
   await page.getByRole("button", { name: "Web search", exact: true }).click();
   const draft = page.getByLabel("Market question");
   await draft.fill("Keep my unsent notes");
@@ -40,7 +40,7 @@ test("employer evidence opens inside the source map without polling or discardin
   await page.getByRole("button", { name: "Plan options" }).click();
   await page.getByRole("button", { name: "Edit as form" }).click();
   await expect(draft).toHaveValue("Keep my unsent notes");
-  await expect(page).toHaveURL(/\/ingest\?new$/);
+  await expect(page).toHaveURL(/\/ingest\?new&manual$/);
   expect(calls).toContain("boardIndex");
   expect(calls).not.toContain("boardPoll");
   expect(calls).not.toContain("save");

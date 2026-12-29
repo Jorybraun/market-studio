@@ -56,6 +56,7 @@ export type SavedGraph = {
 export type BuildRequest = {
   runInspection?: import("../../workflow/run-inspection").RunInspection;
   goal: string;
+  sourceAccess?: import("./source-review").SourceAccess;
   composingAgents?: boolean;
   previous?: GraphProposal;
   current: SavedGraph;

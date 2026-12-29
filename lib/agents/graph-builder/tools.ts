@@ -1,3 +1,4 @@
+import { sourceReview } from "./source-review";
 import { reviewMarketDraft } from "./market-review";
 import {
   classificationProblems,
@@ -24,6 +25,7 @@ import {
 
 export type StudioDraft = {
   inspectedRun?: boolean;
+  inspectedCapabilities?: boolean;
   inspectedPrior?: boolean;
   seenCodes?: Set<string>;
   valid?: {
@@ -59,6 +61,15 @@ export function observeInspections(request: BuildRequest, draft: StudioDraft) {
               digest(part.output) === prior
             )
               draft.inspectedPrior = true;
+            if (
+              part.toolName === "list_capabilities" &&
+              part.output &&
+              typeof part.output === "object" &&
+              "sourceAccess" in part.output &&
+              request.sourceAccess &&
+              digest(part.output.sourceAccess) === digest(request.sourceAccess)
+            )
+              draft.inspectedCapabilities = true;
             if (part.toolName === "lookup_industries") {
               const result = z
                 .object({
@@ -166,7 +177,7 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
     }),
     list_capabilities: defineTool({
       description:
-        "List operations, specialist skills, data types and reusable workspace graph revisions. Large catalogues list schema summaries. Pass record with id and revision to inspect its exact fields. Use next as offset on the same query for more.",
+        "Inspect installed operations, sourceAccess (configured adapters only), specialist skills, data types and reusable workspace graph revisions. Large catalogues list schema summaries. Pass record with id and revision to inspect its exact fields. Use next as offset on the same query for more.",
       inputSchema: z.strictObject({
         offset: z.int().nonnegative().default(0),
         record: z.strictObject({ id, revision: z.int().positive() }).optional(),
@@ -193,6 +204,7 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
         }
         const { graphs, operations } = choices;
         const catalogue = {
+          sourceAccess: request.sourceAccess,
           skills: skillCatalogue,
           models: request.models ?? { specialists: [] },
           operations: [...operations.values()].map(
@@ -260,7 +272,9 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
                 unrepresentable: "any",
               }),
               // Manual editor examples are not the operator's research scope.
-              ...(["define-market", "define-sources"].includes(operation)
+              ...(["define-market", "define-sources", "tool"].includes(
+                operation,
+              )
                 ? {
                     configuration:
                       "Choose from the brief, lookup_industries and list_capabilities.",
@@ -280,6 +294,16 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
       execute(proposal) {
         signal.throwIfAborted();
         draft.valid = undefined;
+        if (
+          !request.runInspection &&
+          request.sourceAccess &&
+          !draft.inspectedCapabilities
+        ) {
+          draft.problems = [
+            "Read list_capabilities and consider the installed sources and operations before validating.",
+          ];
+          return { valid: false, problems: draft.problems };
+        }
         if (request.runInspection && !draft.inspectedRun) {
           draft.problems = [
             "Read inspect_run and consider the recorded routes before proposing an edit.",
@@ -298,10 +322,16 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
           graphs,
           library: combined,
         } = validateProposal(request, proposal);
+        const original = draftGraphs(current.definition, library);
+        const review =
+          preview && !problems.length && request.sourceAccess
+            ? sourceReview(graphs, request.sourceAccess, original)
+            : undefined;
         if (preview && !problems.length)
           problems.push(
+            ...(review?.problems ?? []),
             ...classificationProblems(
-              draftGraphs(current.definition, library),
+              original,
               graphs,
               proposal.assumptions,
               draft.seenCodes ?? new Set(),
@@ -311,7 +341,12 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
         if (!preview || problems.length)
           return { valid: false, problems: draft.problems };
         const token = digest(proposal).slice(0, 16);
-        const marketReview = reviewMarketDraft(preview, combined, catalog);
+        const marketReview = reviewMarketDraft(
+          preview,
+          combined,
+          catalog,
+          review?.sources,
+        );
         draft.valid = {
           token,
           result: {
