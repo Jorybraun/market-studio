@@ -21,6 +21,7 @@ import {
   Workflow,
 } from "lucide-react";
 import { useMemo, useState, useSyncExternalStore } from "react";
+import { nestedAgents } from "./nested-agents";
 import { stepLayout } from "./step-layout";
 import type {
   GraphDefinition,
@@ -54,6 +55,7 @@ type CardData = {
   open?: () => void;
   boundary: boolean;
   overview?: boolean;
+  agents?: ReturnType<typeof nestedAgents>;
 };
 type Card = Node<CardData, "card">;
 
@@ -86,6 +88,59 @@ export function Status({ value }: { value: NodeStatus }) {
   );
 }
 
+function AgentLink({ data }: { data: CardData }) {
+  if (!data.agents) return null;
+  const { titles, revision } = data.agents;
+  const count =
+    titles.length + " " + (titles.length === 1 ? "agent" : "agents");
+  const text =
+    (data.status ? "" : "r" + revision + " · ") + count + " · " + titles[0];
+  const label =
+    data.title + " · r" + revision + " · " + count + " · " + titles.join(", ");
+  const content = (
+    <>
+      <Bot size={14} aria-hidden />
+      <span>{text}</span>
+    </>
+  );
+  if (!data.status || !data.open)
+    return (
+      <>
+        <span className="gs-team" title={label}>
+          {content}
+        </span>
+        {data.open && (
+          <button
+            className="gs-open nodrag nopan"
+            aria-label={"Open latest draft of " + data.title}
+            onKeyDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              data.open?.();
+            }}
+          >
+            Open latest draft <ArrowRight size={12} aria-hidden />
+          </button>
+        )}
+      </>
+    );
+  return (
+    <button
+      className="gs-team nodrag nopan"
+      aria-label={"Open " + label}
+      title={label}
+      onKeyDown={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.stopPropagation();
+        data.open?.();
+      }}
+    >
+      {content}
+      <ArrowRight size={13} aria-hidden />
+    </button>
+  );
+}
+
 function CardView({ data, selected }: NodeProps<Card>) {
   const Icon = icons[data.icon];
   const { inputs, outputs } = data.ports;
@@ -94,6 +149,7 @@ function CardView({ data, selected }: NodeProps<Card>) {
       <article
         className="gs-step"
         data-icon={data.icon}
+        data-team={data.agents ? "yes" : undefined}
         data-status={data.status}
         aria-label={data.title}
       >
@@ -110,8 +166,9 @@ function CardView({ data, selected }: NodeProps<Card>) {
             {data.status && <> · {statusLabel[data.status]}</>}
           </small>
           <h3>{data.title}</h3>
+          <AgentLink data={data} />
         </div>
-        {data.open && (
+        {data.open && !data.agents && (
           <button
             aria-label={"Open " + data.title}
             className="gs-icon gs-quiet nodrag"
@@ -148,7 +205,8 @@ function CardView({ data, selected }: NodeProps<Card>) {
       </header>
       <h3>{data.title}</h3>
       {data.line && <p>{data.line}</p>}
-      {data.open && (
+      <AgentLink data={data} />
+      {data.open && !data.agents && (
         <button className="gs-open nodrag" onClick={data.open}>
           Open graph <ArrowRight size={12} aria-hidden />
         </button>
@@ -241,6 +299,7 @@ type Props = {
   marks: { nodes: Set<string>; added: Set<string>; removed: Set<string> };
   selected: Selection;
   locked: boolean;
+  previewing: boolean;
   onReady: (flow: ReactFlowInstance<Card, Edge>) => void;
   onSelect: (selection: Selection) => void;
   onMove: (moves: GraphLayout, starting: boolean) => void;
@@ -265,7 +324,7 @@ const subscribe = (update: () => void) => {
 export function GraphCanvas(props: Props) {
   const { definition, layout, context, events, marks, selected, locked } =
     props;
-  const { issues, onOpen } = props;
+  const { issues, onOpen, previewing } = props;
   const [measured, setMeasured] = useState<
     Record<string, { width: number; height: number }>
   >({});
@@ -326,6 +385,7 @@ export function GraphCanvas(props: Props) {
         deletable: !!node && !locked,
         data: {
           ...about,
+          agents: node && nestedAgents(node, context),
           title: titleOf(id, definition),
           ports: portsOf(id, definition, context.ports),
           line: event?.summary || about.line,
@@ -340,7 +400,7 @@ export function GraphCanvas(props: Props) {
           mark: marks.nodes.has(id) ? "added" : undefined,
           boundary: !node,
           open:
-            node && node.kind !== "operation" && !marks.nodes.size
+            node && node.kind !== "operation" && !previewing
               ? () => onOpen(id)
               : undefined,
         },
@@ -356,6 +416,7 @@ export function GraphCanvas(props: Props) {
     marks,
     measured,
     onOpen,
+    previewing,
     selected,
     taken,
   ]);

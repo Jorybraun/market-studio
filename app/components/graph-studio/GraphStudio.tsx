@@ -40,9 +40,9 @@ import {
   terminal,
 } from "./model";
 import { RunPanel } from "./RunPanel";
+import { changePart, companyPart, recordedPart, type Crumb } from "./run-trail";
 import { pathTitles, Trace } from "./Trace";
 
-type Crumb = { node: string; run?: string };
 type History = { now: Draft; past: Draft[]; merge?: string };
 type Notice = { text: string; action?: { label: string; run: () => void } };
 
@@ -203,20 +203,28 @@ export function GraphStudio() {
       current = definition && { definition, layout: {} };
     } else current = draftOf(root);
     const path: string[] = [];
+    // Only a keyed company iteration can narrow a recorded handoff. Keep
+    // unresolved keys scoped, even when a nested body has no recorded work.
+    let companyKey: string | null | undefined;
     const crumbs: { title: string; run?: string; options: string[] }[] = [];
     for (const c of trail) {
       const node = current?.definition.nodes.find((n) => n.id === c.node);
       if (!node || node.kind === "operation") break;
       path.push(c.node);
       const options = pinned ? runsUnder(run.trace, path) : [];
-      const chosen: string | undefined =
-        c.run ?? (node.kind === "loop" ? options.at(-1) : options[0]);
+      const chosen = recordedPart(options, c.run, node.kind === "loop");
       if (pinned && node.kind !== "subgraph")
         path.push(chosen ?? (node.kind === "loop" ? "pass:1" : "item:"));
       crumbs.push({ title: node.title, run: chosen, options });
       const definition: GraphDefinition | undefined = pinned
         ? workspace.revisions[graphKey(node.body.graph, node.body.revision)]
         : undefined;
+      if (node.kind === "foreach")
+        companyKey = companyPart(
+          companyKey,
+          definition?.inputs.item?.type,
+          chosen,
+        );
       current = pinned
         ? definition && { definition, layout: {} }
         : draftOf(node.body.graph);
@@ -235,6 +243,7 @@ export function GraphStudio() {
       saved,
       path,
       crumbs,
+      companyKey,
       graph,
     };
   }, [workspace, viewing, run, root, trail, draftOf]);
@@ -321,7 +330,8 @@ export function GraphStudio() {
     );
   }, [viewing, run, scope]);
 
-  const previewing = proposal?.graph === scope?.graph ? proposal : null;
+  const previewing =
+    !viewing && proposal?.graph === scope?.graph ? proposal : null;
   useEffect(() => {
     if (!previewing) return;
     let frame = 0;
@@ -962,7 +972,22 @@ export function GraphStudio() {
             ].join("/")}
             definition={preview?.definition ?? definition}
             layout={preview?.layout ?? layout}
-            context={workspace}
+            context={
+              previewing
+                ? {
+                    ...workspace,
+                    revisions: {
+                      ...workspace.revisions,
+                      ...Object.fromEntries(
+                        previewing.proposal.subgraphs.map((g) => [
+                          graphKey(g.id, 1),
+                          g,
+                        ]),
+                      ),
+                    },
+                  }
+                : workspace
+            }
             issues={
               viewing
                 ? {}
@@ -971,6 +996,7 @@ export function GraphStudio() {
                   )
             }
             events={events}
+            previewing={!!previewing}
             marks={preview?.marks ?? noMarks}
             selected={selected}
             locked={locked}
@@ -1041,11 +1067,7 @@ export function GraphStudio() {
                     aria-label={`Shown part of ${c.title}`}
                     value={c.run}
                     onChange={(e) =>
-                      setTrail(
-                        trail.map((t, j) =>
-                          j === i ? { ...t, run: e.target.value } : t,
-                        ),
-                      )
+                      setTrail(changePart(trail, i, e.target.value))
                     }
                   >
                     {c.options.map((o) => (
@@ -1162,6 +1184,7 @@ export function GraphStudio() {
             {tab === "agents" ? (
               <AgentRoster
                 run={viewing ? run : undefined}
+                companyKey={scope.companyKey}
                 graph={definition}
                 workspace={workspace}
                 viewing={viewing}

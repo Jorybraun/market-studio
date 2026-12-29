@@ -16,6 +16,7 @@ type Card = {
 export function AgentRoster({
   graph,
   run,
+  companyKey,
   workspace,
   resolve,
   open,
@@ -23,6 +24,7 @@ export function AgentRoster({
 }: {
   graph: GraphDefinition;
   run?: RunSnapshot;
+  companyKey?: string | null;
   workspace: Workspace;
   resolve: (id: string, revision: number) => GraphDefinition | undefined;
   open: (path: string[], id: string) => void;
@@ -53,7 +55,11 @@ export function AgentRoster({
     }
   }
   collect(graph, [], []);
-  const handoffs = run?.specialistHandoffs ?? [];
+  const all = run?.specialistHandoffs ?? [];
+  const handoffs =
+    companyKey === undefined
+      ? all
+      : all.filter((h) => companyKey !== null && h.accountId === companyKey);
   return (
     <section className="gs-trace" aria-label="Agent cards">
       <div>
@@ -72,7 +78,7 @@ export function AgentRoster({
             suggestions for review
           </small>
           {handoffs.map((h, index) => (
-            <details key={index}>
+            <details key={JSON.stringify([h.accountId, h.specialist, index])}>
               <summary>
                 {h.company} · {words(h.specialist)} →{" "}
                 {h.route ? words(h.route) : "Abstained"}

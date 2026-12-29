@@ -55,17 +55,17 @@ The December 29 operator decision supersedes the LangGraph instructions in G1, G
 | 03 · Recovery | Execution owner · RS-12 | Retire LangGraph, retain durable outcomes and restart without duplicate calls | 32 local checks and 60 browser tests passed on the integrated runtime |
 | 04 · Framework | Eve integrator · RS-13 | Demonstrate an official framework turn and a registered tool | Planner merged in #77, synthetic model |
 | 05 · Tool contracts | Tool designer · G4, G8 | Expose scoped inspect, propose and validate operations via conversation and MCP | Merged in #77, no live provider check |
-| 06 · Canvas | Studio editor · G3 | Edit specialist goals, inputs, outputs and subgraphs, save and reopen a revision | Editor merged, specialist journey in review |
-| 07 · Delegation | Specialist designer · RS-01, RS-10 | A new brief changes the assigned roles or tools for a justified reason | Paired scripted cases passing locally, independent labels pending |
+| 06 · Canvas | Studio editor · G3 | Edit specialist goals, inputs, outputs and subgraphs, save and reopen a revision | Specialist editing and replay merged in #79. Nested role visibility under review |
+| 07 · Delegation | Specialist designer · RS-01, RS-10 | A new brief changes the assigned roles or tools for a justified reason | Native skills merged in #81. Scripted cases pass, independent labels pending |
 | 08 · Market coverage | Discovery researcher · RS-02 | Start without an account list, record every resolution, exclusion and hold | Queued after 05 |
 | 09 · Operations | Company researcher · RS-03 | See dated customer, site, team, system and handoff evidence by company | Queued after 08 |
-| 10 · Evidence | Independent verifier · RS-04 | Reject a wrong-site claim and surface disproof and unanswered questions | Queued after 09 |
-| 11 · Improvement | Experiment designer · RS-05 | Propose, criticize and stop bounded experiments without executing them | Local pilot awaits Eve |
-| 12 · Identity and memory | Account owner · RS-14 | A seller correction persists, unauthorized attachment access fails | Static authority review complete, persistence pending |
+| 10 · Evidence | Independent verifier · RS-04 | Reject a wrong-site claim and surface disproof and unanswered questions | Company-level handoffs merged in #78. Cited scope checks for challenges merged in #81 |
+| 11 · Improvement | Experiment designer · RS-05 | Propose, criticize and stop bounded experiments without executing them | Two native Eve study cards merged in #80. Plans require human review |
+| 12 · Identity and memory | Account owner · RS-14 | A seller correction persists, unauthorized attachment access fails | Business brief under review in #82. Automatic model recall remains off |
 | 13 · CRM | Record designer · RS-06 | Open reviewed history and list membership across revisions | Company history merged in #75, cross-list membership pending |
 | 14 · Analytics | Analytics designer · RS-09 | Reconcile a dashboard with underlying eligible records, including unknowns | Queued after 13 |
 | 15 · Task queue | Schedule owner · RS-11 | Redelivery, cancellation and no-change wakes have no duplicate effects | Queued after 07 |
-| 16 · Evals | Evaluation owner · RS-07 | Score held-out cases, changed evidence, explicit abstention and replay | Synthetic evaluator awaiting integration |
+| 16 · Evals | Evaluation owner · RS-07 | Score held-out cases, changed evidence, explicit abstention and replay | Native receipt checks merged in #80. Independent evaluation pending |
 | 17 · Permissions | Boundary reviewer · G6 | Prove denied tools, budget, tenant and review checks before effects | Queue per slice |
 | 18 · Spec review | Product reviewer · RS-08 | Walk the operator journey against the decision log, flag missing links | Review found provenance, metric and exclusion issues |
 | 19 · Standards review | Quality reviewer · RS-08 | Verify current head, regression checks, compatibility and recovery | Queue per slice |
@@ -82,7 +82,7 @@ The December 29 operator decision supersedes the LangGraph instructions in G1, G
 
 - [x] Establish a reviewed base from the existing local research work, primary and secondary surfaces, and corrected project instructions. Preserve existing history.
 - [x] Remove LangGraph and exercise the saved Studio pilots, holds, budgets and replay.
-- [ ] Route Studio and MCP through the official Eve framework, then integrate visible specialists and graph editing.
+- [x] Route Studio and MCP through the official Eve framework, then integrate visible specialists and graph editing.
 - [ ] Integrate account memory, prospect history and evidence-linked analytics in Studio.
 - [ ] Exercise the whole system on unfamiliar cases and controlled evidence changes. Record current-head checks, review decisions, CI links, release gaps and rollback.
 
@@ -96,6 +96,14 @@ The merge owner updates the checklist and records actual PR links as heads becom
 | [Company history, editable specialists and evaluation](https://github.com/Jorybraun/market-studio/pull/75) | [1683820](https://github.com/Jorybraun/market-studio/actions/runs/52490771842) | `116ba88` |
 | [Journal recovery and LangGraph removal](https://github.com/Jorybraun/market-studio/pull/76) | [f8ba837](https://github.com/Jorybraun/market-studio/actions/runs/52490782575) | `17ca75d` |
 | [Vercel Eve in Studio and MCP](https://github.com/Jorybraun/market-studio/pull/77) | [2c6d3e2](https://github.com/Jorybraun/market-studio/actions/runs/52490792011) | `aed7f8d` |
+| [Specialist decisions with scoped evidence](https://github.com/Jorybraun/market-studio/pull/78) | [8462d3d](https://github.com/Jorybraun/market-studio/actions/runs/52492548693) | `3188b36` |
+| [Agent editing, replay and fixture provenance](https://github.com/Jorybraun/market-studio/pull/79) | [8621547](https://github.com/Jorybraun/market-studio/actions/runs/52494947265) | `0d89420` |
+| [Eve study designer and critic](https://github.com/Jorybraun/market-studio/pull/80) | [fd8b9a5](https://github.com/Jorybraun/market-studio/actions/runs/52495682523) | `640a6fc` |
+| [Pinned research skills in Studio and MCP](https://github.com/Jorybraun/market-studio/pull/81) | [5ebea8e](https://github.com/Jorybraun/market-studio/actions/runs/52496052570) | `7ff3f0f` |
+
+The offline operator check at `8621547` covered two newly assembled market investigations and two existing pilots. Eight fictional evaluations matched their expected labels. Both new specialist investigations replayed without additional calls. The `STUDIO_TEST_DATA` path now identifies its own synthetic documents even when no fixture server is set.
+
+The paired evaluation in `tests/workflow/evaluate-planning.test.ts` exercises both the earlier planner and the native Eve study cards. A single negated passage changes the next investigation from a staffing role to an existing solution. The evaluator withholds adaptation credit when the earlier choice is still defensible or when the new priority is wrong. These development fixtures test the scoring rules. Live model quality and independent held-out labels remain open.
 
 The merge owner checked the two parents and compared each merged tree with the reviewed head. Each comparison was identical. In a separate local upgrade test a worker at `1683820` wrote a nested hold and checkpoint rows to a synthetic SQLite workspace. A second process at `f8ba837` resumed the same workspace, retained those rows, finished and replayed with zero repeat calls. Keep the pre-upgrade workspace and code revision together for rollback. Hosted data recovery, independent model quality and deployment remain unverified.
 

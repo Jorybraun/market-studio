@@ -1314,9 +1314,107 @@ test("a scripted Eve specialist handoff is editable, reviewed and replayed on a 
   await expect(exception).toContainText("automatically sync revised orders");
   await expect(exception).toContainText("Check which exceptions");
   await expect(exception).toContainText("Fixture");
+  if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1") {
+    await exception.scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: test.info().outputPath("synthetic-handoffs.png"),
+      animations: "disabled",
+    });
+  }
+  const nested = page.getByRole("button", {
+    name: /^Open Research each company · r2 · 4 agents · Process triage, Exception reviewer/,
+  });
+  await expect(nested).toBeVisible();
+  await nested.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.locator(".gs-card").filter({ hasText: "Process triage" }),
+  ).toBeVisible();
+  await expect(
+    page.locator(".gs-card").filter({ hasText: "Exception reviewer" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "Graph path" }),
+  ).toContainText("Research each company");
+  const company = page.getByLabel("Shown part of Research each company");
+  await company.selectOption("item:GB:00000011");
+  await expect(handoffs).toContainText("Drift Ice Cream");
+  await expect(handoffs).not.toContainText("Glacier Kitchen");
+  await company.selectOption("item:GB:00000012");
+  await expect(handoffs).not.toContainText("Drift Ice Cream");
+  await expect(handoffs).not.toContainText("Summit Scoops");
+  await exception.locator("summary").click();
+  await expect(exception).toContainText("automatically sync revised orders");
+  if (process.env.STUDIO_CAPTURE_SYNTHETIC_PREVIEW === "1") {
+    await page.screenshot({
+      path: test.info().outputPath("synthetic-specialists.png"),
+      animations: "disabled",
+    });
+  }
   const completed = JSON.parse(await call("list_runs")).find(
     (r: { graph: string }) => r.graph === root.id,
   );
   const replay = JSON.parse(await call("replay_run", { run: completed.run }));
   expect(replay).toMatchObject({ status: "same", changes: [], missing: [] });
+});
+
+test("the canvas distinguishes a pinned specialist from the latest editable draft by keyboard", async ({
+  page,
+  baseURL,
+}) => {
+  const call = await agent(baseURL);
+  const {
+    definitions: [body, root],
+  } = JSON.parse(
+    await call("plan_enrichment", {
+      prefix: "clay-" + crypto.randomUUID().slice(0, 8),
+      market: "Ceramics",
+      goal: "Compare kiln dispatch evidence.",
+      rounds: 1,
+    }),
+  );
+  body.nodes[0].title = "Kiln researcher";
+  await call("save_graph", { definition: body, baseRevision: 0 });
+  await call("save_graph", { definition: root, baseRevision: 0 });
+  body.nodes[0].title = "Shift investigator";
+  await call("save_graph", { definition: body, baseRevision: 1 });
+  await open(page, root.id);
+  const parent = page
+    .locator(".gs-card")
+    .filter({ hasText: "Design better enrichment tests" });
+  await expect(parent).toContainText("r1 · 2 agents · Kiln researcher");
+  await parent
+    .getByRole("button", { name: /Open latest draft/ })
+    .press("Enter");
+  await expect(
+    page.locator(".gs-card").filter({ hasText: "Shift investigator" }),
+  ).toBeVisible();
+  await open(page, root.id);
+  await run(page);
+  await page.getByRole("button", { name: "Back to editing" }).click();
+  const question = page.getByRole("textbox", {
+    name: "Ask Eve to change this graph",
+  });
+  await question.fill("Unapplied study title");
+  await question.press("Enter");
+  await expect(
+    page.locator(".gs-card").filter({ hasText: "Unapplied study title" }),
+  ).toBeVisible();
+  await expect(page.locator(".gs-card button")).toHaveCount(0);
+  await page.getByLabel("Runs", { exact: true }).selectOption({ index: 1 });
+  await expect(
+    page.locator(".gs-card").filter({ hasText: "Unapplied study title" }),
+  ).toHaveCount(0);
+  await expect(parent).toBeVisible();
+
+  const pinned = page.getByRole("button", {
+    name: /Open Design better enrichment tests · r1 · 2 agents · Kiln researcher/,
+  });
+  await pinned.press("Enter");
+  await expect(
+    page.locator(".gs-card").filter({ hasText: "Kiln researcher" }),
+  ).toBeVisible();
+  await expect(
+    page.locator(".gs-card").filter({ hasText: "Shift investigator" }),
+  ).toHaveCount(0);
 });

@@ -77,6 +77,7 @@ export function agentHandoffs(input: unknown) {
         return [];
       return [
         {
+          accountId: row.accountId,
           company: row.name,
           specialist,
           route,
