@@ -26,7 +26,9 @@ it("opens empty and keeps a user graph even when a former starter had the same i
       { op: "open", workspace: crypto.randomUUID() },
       new AbortController().signal,
     )) as Workspace;
-  expect((await open()).graphs).toEqual([]);
+  const empty = await open();
+  expect(empty.graphs).toEqual([]);
+  expect(empty.planningUnavailable).toContain("Eve is offline");
   expect(await server.storage.graphs()).toEqual([]);
   const definition = graph("market-plan", {}, {}, [], []);
   const ref = await server.workflow.save(definition, 0);

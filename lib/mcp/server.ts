@@ -3,7 +3,10 @@ import {
   industryDescription,
   lookupIndustries,
 } from "../agents/graph-builder/market-catalogue";
-import { previousPreview } from "../agents/graph-builder/proposal";
+import {
+  blankDefinition,
+  previousPreview,
+} from "../agents/graph-builder/proposal";
 import {
   checkMcpDefinition,
   mcpGraphProblems,
@@ -374,10 +377,10 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
     "ask_eve",
     {
       description:
-        "Use Eve to propose a checked workflow or revise a draft, including reusable subgraphs. For a runtime review, supply reviewRun with the unchanged latest saved definition. Include selected to limit the edit to that observed root card. To revise a preview, send previous with baseDigest and proposal instead. Requires model.call and can spend up to $1 on planning. No saves, research runs or grants.",
+        "Give Eve a goal alone for a new editable agent graph. Eve chooses sources and proposes a checked preview. For an edit supply definition. For a runtime review, supply reviewRun with the unchanged latest saved definition. Include selected to limit the edit to that observed root card. To revise a preview, send previous with baseDigest and proposal instead. Requires model.call and can spend up to $1 on planning. No saves, research runs or grants.",
       inputSchema: z.strictObject({
         goal: z.string().trim().min(3).max(500),
-        definition: graphDefinition,
+        definition: graphDefinition.optional(),
         reviewRun: z.string().min(1).max(80).optional(),
         selected: id.optional(),
         previous: previousPreview.optional(),
@@ -386,22 +389,26 @@ export function createMcpServer(server: Server, signal: AbortSignal) {
     async ({ goal, definition, selected, previous, reviewRun }, extra) => {
       if (!allowedGrants().includes("model.call"))
         throw Error("Eve planning requires the model.call grant");
-      return text(
-        await handle(
-          server,
-          {
-            op: "propose",
-            reviewRun,
-            previous,
-            goal,
-            definition,
-            selected,
-            layout: {},
-            workspace: randomUUID(),
-          },
-          AbortSignal.any([signal, extra.signal]),
-        ),
+      if (!definition && (selected || previous || reviewRun))
+        throw Error(
+          "Include the original graph definition for a revision or run review.",
+        );
+      const base = definition ?? blankDefinition();
+      const result = await handle(
+        server,
+        {
+          op: "propose",
+          reviewRun,
+          previous,
+          goal,
+          definition: base,
+          selected,
+          layout: {},
+          workspace: randomUUID(),
+        },
+        AbortSignal.any([signal, extra.signal]),
       );
+      return text(definition ? result : { ...result, base });
     },
   );
   mcp.registerTool(

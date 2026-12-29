@@ -1,3 +1,4 @@
+import { sourceReview } from "../../lib/agents/graph-builder/source-review";
 import { expect, it } from "vitest";
 import {
   draftGraphs,
@@ -289,5 +290,223 @@ it("the v3 agent preview reports the effective schema defaults, read limits and 
       pages: [page],
       routes: ["fact (data:loan@1)", "unanswered"],
     },
+  ]);
+});
+
+const access = {
+  collection: true,
+  registryCollection: false,
+  companiesHouse: false,
+  pageReader: true,
+};
+const searches = {
+  kind: "search",
+  id: "archive",
+  queries: ["accession reversals"],
+  results: 4,
+  read: 3,
+  exclude: ["omitted.example"],
+  account: false,
+};
+const pages = {
+  kind: "website",
+  id: "exhibits",
+  seeds: ["https://archive.example/catalogue/a"],
+  path: "/catalogue",
+  depth: 2,
+  pages: 5,
+};
+function inspectSources(
+  items: Record<string, import("../../lib/workflow/contract").Json>[],
+  brief = "Check catalogue entries against independent withdrawals.",
+) {
+  return {
+    ...sources,
+    nodes: [
+      market,
+      {
+        ...op("find", "define-sources", {
+          clues: ["accession"],
+          against: ["withdrawn"],
+          sources: items,
+        }),
+        brief,
+      },
+    ],
+  };
+}
+it("a pinned source preview identifies each independent scope, its rationale, limits and contrary terms", () => {
+  const nested = inspectSources([
+    searches,
+    pages,
+    { ...searches, id: "undo", queries: ["returned loans"] },
+  ]);
+  const parent = graph(
+    "parent",
+    {},
+    sources.outputs,
+    [body("nested", "subgraph", "scope")],
+    ["nested.result > output.result"],
+  );
+  const checked = sourceReview(
+    draftGraphs(parent, [
+      { revision: 1, definition: nested },
+      { revision: 2, definition: sources },
+    ]),
+    access,
+    new Map(),
+  );
+  expect(checked.problems).toEqual([]);
+  const result = reviewMarketDraft(
+    parent,
+    [{ revision: 1, definition: nested }],
+    catalog,
+    checked.sources,
+  );
+  expect(result?.sources).toEqual([
+    {
+      graph: "scope@1",
+      step: "find",
+      title: "find",
+      why: "Check catalogue entries against independent withdrawals.",
+      against: ["withdrawn"],
+      selections: [
+        {
+          name: "Web search · archive",
+          scope: [
+            "accession reversals",
+            "4 results per query · read up to 3 pages",
+            "Exclude omitted.example",
+          ],
+        },
+        {
+          name: "Website · exhibits",
+          scope: [
+            "https://archive.example/catalogue/a",
+            "Path /catalogue · up to 5 pages · depth 2",
+          ],
+        },
+        {
+          name: "Web search · undo",
+          scope: [
+            "returned loans",
+            "4 results per query · read up to 3 pages",
+            "Exclude omitted.example",
+          ],
+        },
+      ],
+    },
+  ]);
+});
+it("new choices need concrete scope, available adapters and reasons while inherited scopes survive unrelated revisions", () => {
+  const check = (target: GraphDefinition, prior = root) =>
+    sourceReview(draftGraphs(target, []), access, draftGraphs(prior, []));
+  expect(check(inspectSources([searches], "")).problems.join()).toContain(
+    "card brief",
+  );
+  expect(
+    check(inspectSources([{ ...searches, queries: [] }])).problems.join(),
+  ).toContain("exact searches");
+  expect(
+    check(inspectSources([{ ...searches, account: true }])).problems.join(),
+  ).toContain("Paid search");
+  expect(
+    check(inspectSources([{ ...pages, path: "/other" }])).problems.join(),
+  ).toContain("within");
+  expect(check(inspectSources([registry])).problems.join()).toContain(
+    "unavailable",
+  );
+  const existing = inspectSources([registry]);
+  expect(check({ ...existing, name: "Renamed" }, existing).problems).toEqual(
+    [],
+  );
+  expect(
+    check(
+      inspectSources([{ ...registry, records: 30 }]),
+      existing,
+    ).problems.join(),
+  ).toContain("unavailable");
+  const unsupported = check(
+    inspectSources([
+      {
+        id: "linked",
+        kind: "monid",
+        provider: "hidden",
+        endpoint: "/private",
+        input: '{"x":"never display"}',
+        records: 2,
+        maxUsd: 1,
+      },
+    ]),
+  );
+  expect(unsupported.problems.join()).toContain("unsupported");
+  expect(JSON.stringify(unsupported)).not.toMatch(/private|never display/);
+  expect(check(root)).toEqual({ sources: [], problems: [] });
+});
+
+it("new page-reader pins expose exact scope, reject broad reads and flag run-time targets for review", () => {
+  const parent = graph(
+    "parent",
+    {},
+    { result: port("documents") },
+    [body("nested", "subgraph", "pages")],
+    ["nested.result > output.result"],
+  );
+  function check(card: GraphDefinition["nodes"][number]) {
+    const child = graph(
+      "pages",
+      {},
+      parent.outputs,
+      [{ ...card, brief: "Look for dated contrary evidence." }],
+      ["read.found > output.result"],
+    );
+    return sourceReview(
+      draftGraphs(parent, [{ revision: 1, definition: child }]),
+      access,
+      new Map(),
+    );
+  }
+  const page = (value: string) =>
+    op("read", "tool", {
+      tool: "read-page",
+      inputs: [],
+      settings: [{ name: "url", value }],
+    });
+  expect(check(page("https://public.example/access")).sources[0]).toMatchObject(
+    {
+      graph: "pages@1",
+      selections: [{ scope: ["url · https://public.example/access"] }],
+    },
+  );
+  expect(
+    check(page("{item.url}")).sources[0].selections[0].scope.join(),
+  ).toMatch(/review/i);
+  expect(check(page("")).problems.join()).toContain("HTTPS");
+  const repeated = check(
+    op("read", "tool", {
+      tool: "read-page",
+      inputs: [],
+      settings: [
+        { name: "url", value: "https://wrong.example/" },
+        { name: "url", value: "https://actual.example/" },
+      ],
+    }),
+  );
+  expect(repeated.problems.join()).toContain("only once");
+  expect(repeated.sources[0].selections[0].scope).toEqual([
+    "url · https://actual.example/",
+  ]);
+  const reader = {
+    ...op("read", "agent", { tools: ["read-page"], sites: [] }),
+    revision: 4,
+  };
+  expect(check(reader).problems.join()).toContain("specific sites");
+  const scoped = {
+    ...op("read", "agent", { tools: ["read-page"], sites: ["public.example"] }),
+    revision: 4,
+  };
+  expect(check(scoped).problems).toEqual([]);
+  expect(check(scoped).sources[0].selections[0].scope).toEqual([
+    "Site · public.example",
   ]);
 });

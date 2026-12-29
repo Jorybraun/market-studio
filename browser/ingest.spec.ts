@@ -24,7 +24,7 @@ const button = (page: Page, name: string) =>
 const history = (page: Page) => page.getByLabel("Plans and run history");
 
 async function newSearch(page: Page, name: string) {
-  await page.goto("/ingest?new");
+  await page.goto("/ingest?new&manual");
   await expect(history(page)).toBeEnabled();
   await history(page).selectOption("0");
   await button(page, "Web search").click();
@@ -1023,7 +1023,63 @@ test("a saved rate limit keeps the plan and requires fresh approval after the re
   expect(calls).toEqual([]);
 });
 
-test("a new source plan waits for an explicit choice and keeps Eve in Graph Studio", async ({
+test("a research goal opens the same agent graph without selecting sources or sending the brief", async ({
+  page,
+}, info) => {
+  const attempts = await preventAcquisition(page);
+  const operations: string[] = [];
+  const goal =
+    "Check operational gaps across organisations using independent evidence";
+  page.on("request", (request) => {
+    if (request.method() !== "POST") return;
+    const url = new URL(request.url());
+    if (url.pathname === "/api/ingest" || url.pathname === "/api/workflow")
+      operations.push(request.postDataJSON().op);
+  });
+  await page.goto("/ingest?new");
+  await expect(page).toHaveURL(/\/graph-studio$/);
+  const eve = page.getByRole("region", { name: "Eve", exact: true });
+  const field = eve.getByRole("textbox", { name: "Goal for Eve" });
+  await expect(field).toHaveValue("");
+  await expect(eve.getByRole("status")).toContainText("Eve is offline");
+  await field.fill(goal);
+  await field.press("Enter");
+  await expect(field).toHaveValue(goal);
+  await expect(eve.getByRole("button", { name: "Ask Eve" })).toBeDisabled();
+  await expect(page.locator(".source-choice, .grant, .gs-intent")).toHaveCount(
+    0,
+  );
+  const manual = eve.getByRole("link", { name: "Set up sources manually" });
+  for (const [width, height] of [
+    [1360, 864],
+    [375, 812],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(field).toBeInViewport({ ratio: 1 });
+    await expect(manual).toBeInViewport({ ratio: 1 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await page.screenshot({
+      path: info.outputPath("one-goal-" + width + ".png"),
+      animations: "disabled",
+    });
+  }
+  await expect(page).toHaveURL(/\/graph-studio$/);
+  expect(operations).toContain("open");
+  expect(operations.filter((op) => op !== "open" && op !== "check")).toEqual(
+    [],
+  );
+  await manual.click();
+  await expect(
+    page.getByRole("region", { name: "Set up sources manually" }),
+  ).toBeVisible();
+  expect(attempts).toEqual([]);
+});
+
+test("manual sources remain optional and require explicit permission", async ({
   page,
 }, info) => {
   const attempts = await preventAcquisition(page);
@@ -1032,8 +1088,8 @@ test("a new source plan waits for an explicit choice and keeps Eve in Graph Stud
     if (r.url().endsWith("/api/ingest") && r.method() === "POST")
       ops.push(r.postDataJSON().op);
   });
-  await page.goto("/ingest?new");
-  const start = page.getByRole("region", { name: "Choose your first source" });
+  await page.goto("/ingest?new&manual");
+  const start = page.getByRole("region", { name: "Set up sources manually" });
   await expect(start).toBeVisible();
   await expect(
     start.getByRole("link", { name: "Build an agent graph with Eve" }),
@@ -1220,7 +1276,7 @@ test("dragging a source map card to the canvas edge keeps the viewport, drawer a
   page,
 }, info) => {
   await page.setViewportSize({ width: 1024, height: 803 });
-  await page.goto("/ingest?new");
+  await page.goto("/ingest?new&manual");
   await button(page, "Web search").click();
   await button(page, "Source map").click();
   const flow = page.locator(".study-canvas .react-flow");
@@ -1273,7 +1329,7 @@ test("narrow source map keeps card actions and the ordered steps accessible", as
   page,
 }, info) => {
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto("/ingest?new");
+  await page.goto("/ingest?new&manual");
   await button(page, "Web search").click();
   await button(page, "Source map").click();
   await expect(page.locator(".workflow-viewport")).toBeHidden();
@@ -1294,7 +1350,7 @@ test("narrow source map keeps card actions and the ordered steps accessible", as
 test("keyboard focus brings a panned-away card back without dragging", async ({
   page,
 }) => {
-  await page.goto("/ingest?new");
+  await page.goto("/ingest?new&manual");
   await button(page, "Web search").click();
   await button(page, "Source map").click();
   const flow = page.locator(".workflow-viewport");
@@ -1313,7 +1369,7 @@ test("keyboard focus brings a panned-away card back without dragging", async ({
 });
 
 test("box-selected cards move together before release", async ({ page }) => {
-  await page.goto("/ingest?new");
+  await page.goto("/ingest?new&manual");
   await button(page, "Web search").click();
   await button(page, "Source map").click();
   const nodes = page.locator(".workflow-viewport .react-flow__node");

@@ -121,6 +121,9 @@ export function reviewMarketDraft(
   root: GraphDefinition,
   library: Library,
   catalog: OperationCatalog,
+  sources: ReturnType<
+    typeof import("./source-review").sourceReview
+  >["sources"] = [],
 ) {
   const seen = new Set<string>();
   const operations = new Set<string>();
@@ -168,7 +171,7 @@ export function reviewMarketDraft(
     "companies-from-sources",
     "freeze-cohort",
   ].some((id) => operations.has(id));
-  if (!market && !roles.length && !sectors.length) return;
+  if (!market && !roles.length && !sectors.length && !sources.length) return;
   const omissions: string[] = [];
   if (market) {
     if (
@@ -208,6 +211,7 @@ export function reviewMarketDraft(
   }
   return {
     market,
+    sources,
     sectors,
     roles,
     omissions,

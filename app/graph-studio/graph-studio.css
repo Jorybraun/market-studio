@@ -291,26 +291,21 @@
   box-shadow: 0 2px 4px #00000008;
   padding: 10px 12px 9px;
 }
-.gs-intent {
-  display: flex;
-  gap: 3px;
-  padding: 3px;
-  margin: 10px 0;
-  background: var(--tint);
-  border: 1px solid var(--line);
-  border-radius: 9px;
-}
-.gs-intent button {
-  flex: 1;
-  box-shadow: none;
-  border: none;
+.gs-eve[data-stage="start"] > p.gs-prompt-hint {
+  padding: 0 0 14px;
+  font-size: 14px;
   color: var(--muted);
-  background: transparent;
 }
-.gs-intent button[aria-pressed="true"] {
-  background: var(--card);
-  color: var(--ink);
-  box-shadow: 0 1px 3px #0002;
+.gs-eve > p.gs-offline[role="status"] {
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  border-left: 3px solid var(--muted);
+  background: var(--tint);
+  line-height: 1.5;
+}
+.gs-manual a {
+  color: inherit;
+  text-underline-offset: 3px;
 }
 .gs-card[data-roster] {
   width: 266px;
@@ -760,6 +755,7 @@
 }
 .gs-manual {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
   margin-top: 12px;
@@ -996,10 +992,6 @@
   }
   .gs-eve[data-stage="start"] {
     padding: 14px;
-  }
-  .gs .gs-intent button {
-    padding-inline: 4px;
-    font-size: 12px;
   }
 }
 .gs-eve [role="alert"] {

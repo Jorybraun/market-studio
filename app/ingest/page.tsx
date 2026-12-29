@@ -1,6 +1,14 @@
 "use client";
 
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { redirect, useSearchParams } from "next/navigation";
+import {
+  Suspense,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
 import {
   Activity,
@@ -154,10 +162,10 @@ function ChooseSource({
     <section className="source-choice" aria-labelledby="source-choice-title">
       <div>
         <span className="eyebrow">New source plan</span>
-        <h1 id="source-choice-title">Choose your first source</h1>
+        <h1 id="source-choice-title">Set up sources manually</h1>
         <p>
-          Set the scope, save your plan, then approve each source for one
-          preview or run.
+          Add one or more sources. Save your plan, then approve each source for
+          one preview or run.
         </p>
         {(
           [
@@ -250,6 +258,25 @@ function HistoricalNotes({ config }: { config: Plan }) {
 }
 
 export default function DataIngestion() {
+  return (
+    <Suspense>
+      <IngestEntry />
+    </Suspense>
+  );
+}
+
+function IngestEntry() {
+  const query = useSearchParams();
+  // Go straight to the same blank canvas before opening a manual plan.
+  if (
+    query.has("new") &&
+    !["manual", "watch", "boards", "run", "plan"].some((key) => query.has(key))
+  )
+    redirect("/graph-studio");
+  return <ManualPlans />;
+}
+
+function ManualPlans() {
   const [watch, setWatch] = useState<"research">();
   const [dark, setDark] = useState(false);
   const [mode, setMode] = useState<"graph" | "manual">("manual");
@@ -562,7 +589,7 @@ export default function DataIngestion() {
               previous
                 ? "/ingest?run=" + previous.id
                 : choice === "0"
-                  ? "/ingest?new"
+                  ? "/ingest?new&manual"
                   : "/ingest?plan=" + choice,
             );
             load(

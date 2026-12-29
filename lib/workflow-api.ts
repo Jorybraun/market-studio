@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { hosted } from "./hosted";
+import { hosted, spendCapMicros } from "./hosted";
 import { isRetired } from "./workflow-templates/origin";
 import { loadLibrary, pinnedAuthorityProblems } from "./workflow/graph";
 import { authorable, historyOnlyGraphs } from "./workflow/model-authority";
@@ -353,7 +353,13 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
         ),
       );
       const connected = planningModels(server.dependencies).specialists;
+      const planningUnavailable = !models.graphBuilderModel
+        ? "Eve is offline. This workspace needs Vercel AI Gateway and model pricing configured before it can plan."
+        : spendCapMicros() === 0
+          ? "Eve planning is disabled. This workspace has a zero spending limit."
+          : null;
       return {
+        planningUnavailable,
         graphs: graphs.map((g) =>
           historyOnly.has(graphKey(g.definition.id, g.revision))
             ? { ...g, historyOnly: true }
@@ -519,6 +525,19 @@ export async function handle(server: Server, c: Command, signal: AbortSignal) {
       const result = await buildGraph(
         {
           goal: c.goal,
+          sourceAccess: {
+            pageReader: !!server.dependencies.readPage,
+            companiesHouse:
+              !!server.dependencies.searchRegister &&
+              !!process.env.COMPANIES_HOUSE_KEY,
+            collection:
+              !!server.dependencies.ingest &&
+              !!server.dependencies.driveSources,
+            registryCollection:
+              !!server.dependencies.ingest &&
+              !!server.dependencies.driveSources &&
+              !!process.env.COMPANIES_HOUSE_KEY,
+          },
           runInspection: review?.report,
           previous: c.previous?.proposal,
           models: planningModels(server.dependencies),

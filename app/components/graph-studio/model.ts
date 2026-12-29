@@ -109,6 +109,7 @@ export type RunSnapshot = {
   data: { path: readonly string[]; port: string; value: Json }[];
 };
 export type Workspace = {
+  planningUnavailable?: string | null;
   data: SavedData[];
   // Built-in type names.
   types: string[];

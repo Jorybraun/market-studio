@@ -225,6 +225,29 @@ test("preflight checks the pinned agent and its selected tools without writing o
   expect(await storage.runs()).toEqual([]);
 });
 
+test("goal-only MCP planning checks access and refuses disconnected Eve before saving or running", async () => {
+  const { client, storage } = await setup();
+  const ask = async (extra = {}) => {
+    const result = await client.callTool({
+      name: "ask_eve",
+      arguments: { goal: "Research a potential audience", ...extra },
+    });
+    expect(result.isError).toBe(true);
+    return JSON.stringify(result.content);
+  };
+  expect(await ask()).toContain("model.call grant");
+  vi.stubEnv("STUDIO_MCP_GRANTS", "model.call");
+  expect(await ask()).toContain("Eve is not connected");
+  expect(await ask({ selected: "absent" })).toContain(
+    "original graph definition",
+  );
+  expect(await ask({ reviewRun: "unknown" })).toContain(
+    "original graph definition",
+  );
+  expect(await storage.graphs()).toEqual([]);
+  expect(await storage.runs()).toEqual([]);
+});
+
 test("MCP planning refuses an ungranted model before invoking Eve", async () => {
   const { client, storage } = await setup();
   const response = await client.callTool({

@@ -30,7 +30,7 @@ test("watch continues with the inspector closed; retries and review survive relo
     date: "2024-02-01",
     quote: "We build longlists.",
   });
-  await page.goto("/ingest?new");
+  await page.goto("/ingest?new&manual");
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   await button("Signal watch").click();
