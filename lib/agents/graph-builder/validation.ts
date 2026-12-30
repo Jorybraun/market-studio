@@ -11,6 +11,7 @@ import type {
 import type { DataDefinition, SavedData } from "../../workflow/data";
 import { findGraph, graphKey, type Library } from "../../workflow/graph";
 import { applyPatch } from "./patch";
+import { bindRecordPorts } from "./record-ports";
 import type { GraphProposal } from "./proposal";
 import { digest } from "../../workflow/json";
 import { modelProblems } from "../../workflow/model-authority";
@@ -111,8 +112,9 @@ export function draftGraphs(
 
 export function validateProposal(
   request: BuildRequest,
-  proposal: GraphProposal,
+  candidate: GraphProposal,
 ) {
+  let proposal = candidate;
   const problems: string[] = [];
   const known = new Set(request.library.map((g) => g.definition.id));
   known.add(request.current.definition.id);
@@ -126,13 +128,21 @@ export function validateProposal(
     if (saved.has(id)) problems.push("Data ID already in use: " + id);
     saved.add(id);
   }
-  const library = [
-    ...request.library,
-    ...proposal.subgraphs.map((definition) => ({ revision: 1, definition })),
-  ];
   let preview: GraphDefinition;
   try {
-    preview = applyPatch(request.current.definition, proposal.changes);
+    if (request.runInspection) {
+      preview = applyPatch(request.current.definition, proposal.changes);
+    } else {
+      const bound = bindRecordPorts(
+        request.current.definition,
+        candidate,
+        request.data,
+      );
+      if (bound.problems.length)
+        return { problems: [...problems, ...bound.problems] };
+      proposal = bound.proposal;
+      preview = bound.preview;
+    }
   } catch (error) {
     problems.push(error instanceof Error ? error.message : "Invalid change");
     return { problems };
@@ -143,6 +153,10 @@ export function validateProposal(
     );
     return { problems };
   }
+  const library = [
+    ...request.library,
+    ...proposal.subgraphs.map((definition) => ({ revision: 1, definition })),
+  ];
   const graphs = draftGraphs(preview, library, proposal.subgraphs);
   for (const [key, graph] of graphs) {
     if (graph === preview) continue;
@@ -172,5 +186,11 @@ export function validateProposal(
   problems.push(
     ...(team ? agentGraphProblems(preview) : agentHandoffProblems(preview)),
   );
-  return { problems: [...new Set(problems)], preview, graphs, library };
+  return {
+    problems: [...new Set(problems)],
+    preview,
+    graphs,
+    library,
+    proposal,
+  };
 }

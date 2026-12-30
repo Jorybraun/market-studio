@@ -1,3 +1,4 @@
+import { applyPatch } from "../../lib/agents/graph-builder/patch";
 import { expect, it } from "vitest";
 import { authoringTools } from "../../lib/agents/graph-builder/agent";
 import {
@@ -11,7 +12,7 @@ import { createAgentModels } from "../../lib/agents/workflow-models/agents";
 import { checkGraph } from "../../lib/workflow/graph";
 import { createOperationCatalog } from "../../lib/workflow-operations";
 import { researchModelRefs } from "../../lib/workflow-operations/models";
-import { graph, op, port } from "./fixture";
+import { body, graph, op, port } from "./fixture";
 
 // Use installed model contracts for graph checking only. No agent is started.
 const agentModels = createAgentModels({});
@@ -115,7 +116,11 @@ function sourced(linked: boolean) {
   });
 }
 
-function session(pageReader = true, previous?: BuildRequest["previous"]) {
+function session(
+  pageReader = true,
+  previous?: BuildRequest["previous"],
+  data: BuildRequest["data"] = [],
+) {
   const draft: StudioDraft = {
     inspectedCapabilities: true,
     inspectedPrior: !!previous,
@@ -125,7 +130,7 @@ function session(pageReader = true, previous?: BuildRequest["previous"]) {
       current: { definition: graph("blank", {}, {}, [], []), revision: 0 },
       catalog: createOperationCatalog({ agentModels }),
       goal,
-      data: [],
+      data,
       library: [],
       previous,
       sourceAccess: {
@@ -142,7 +147,10 @@ function session(pageReader = true, previous?: BuildRequest["previous"]) {
           createOperationCatalog({
             agentModels,
             findData: (id, revision) =>
-              revision === 1 ? types.find((t) => t.id === id) : undefined,
+              data.find(
+                (d) => d.definition.id === id && d.revision === revision,
+              )?.definition ??
+              (revision === 1 ? types.find((t) => t.id === id) : undefined),
           }),
         ),
     },
@@ -158,6 +166,7 @@ function session(pageReader = true, previous?: BuildRequest["previous"]) {
       Reflect.apply(execute, undefined, [input]);
   return {
     draft,
+    inspect: invoke(tools.inspect_operations.execute),
     compose: invoke(tools.compose_agent_graph.execute),
     validate: invoke(tools.validate_workflow.execute),
     present: invoke(tools.propose_workflow.execute),
@@ -270,4 +279,223 @@ it("a composed team cannot be replaced with a source-only preview", () => {
     valid: false,
     problems: [expect.stringMatching(/at least two connected agent cards/)],
   });
+});
+
+function resultDraft(type: string) {
+  const proposal = sourced(true);
+  for (const edit of proposal.changes) {
+    if (edit.type === "setPorts") edit.outputs.result.type = "$wire";
+    if (edit.type !== "addNode" || edit.node.kind !== "operation") continue;
+    if (edit.node.id === "reader")
+      edit.node.config.outputs = [{ name: "finding", type }];
+    if (edit.node.id === "review")
+      edit.node.config.inputs = [
+        { name: "claim", type: "$wire", required: true },
+      ];
+  }
+  return proposal;
+}
+
+it("inspection exposes legal agent and function result pins and leaves built-in source ports intact", () => {
+  const { inspect } = session();
+  const contract = {
+    resultContract: expect.stringMatching(
+      /data:<id>@<revision>.*Item<.*\$wire/,
+    ),
+  };
+  expect(
+    inspect({
+      steps: [
+        { operation: "agent", revision: 4 },
+        { operation: "function", revision: 1 },
+        { operation: "tool", revision: 1 },
+      ],
+    }),
+  ).toMatchObject([
+    contract,
+    contract,
+    { ports: { outputs: { found: { type: "documents" } } } },
+  ]);
+});
+
+it.each([
+  "documents",
+  "company",
+  "change",
+  "ItemResult<data:change@1>[]",
+  "data:change@7",
+])(
+  "names the invalid result port for %s and accepts the repaired record through a mixed draft",
+  (type) => {
+    const { validate, draft, present } = session();
+    expect(validate(resultDraft(type))).toMatchObject({
+      valid: false,
+      problems: expect.arrayContaining([
+        expect.stringMatching(
+          /reader\.finding.*data:change@1.*Item<data:change@1>\[\]/,
+        ),
+      ]),
+    });
+    expect(draft.valid).toBeUndefined();
+    const corrected = resultDraft("Item<data:change@1>[]");
+    const before = structuredClone(corrected);
+    expect(validate(corrected)).toMatchObject({ valid: true });
+    expect(corrected).toEqual(before);
+    expect(present({ draft: draft.valid!.token })).toEqual({ presented: true });
+    const { preview, proposal } = draft.valid!.result;
+    expect(preview.nodes.find((n) => n.id === "review")).toMatchObject({
+      config: {
+        inputs: [
+          { name: "claim", type: "Item<data:change@1>[]", required: true },
+        ],
+      },
+    });
+    expect(preview.outputs.result).toEqual(port("data:change@1", false));
+    expect(preview.edges).toEqual(
+      corrected.changes.flatMap((c) => (c.type === "connect" ? [c.edge] : [])),
+    );
+    expect(JSON.stringify(proposal)).not.toContain("$wire");
+    expect(proposal.data).toEqual(team.data);
+  },
+);
+
+it("exact saved revisions feed functions without choosing the latest or inventing a record", () => {
+  const saved = { ...team.data[0], id: "archived" };
+  const { validate, draft } = session(
+    true,
+    undefined,
+    [2, 4].map((revision) => ({ definition: saved, revision })),
+  );
+  const proposal = resultDraft("data:archived@2");
+  for (const edit of proposal.changes) {
+    if (
+      edit.type !== "addNode" ||
+      edit.node.kind !== "operation" ||
+      edit.node.id !== "review"
+    )
+      continue;
+    const { inputs } = edit.node.config;
+    edit.node = op("review", "function", {
+      inputs,
+      outputs: [{ name: "finding", type: "data:archived@3" }],
+      code: "return {output:'finding', value:input.claim}",
+    });
+  }
+  proposal.changes = proposal.changes.filter(
+    (c) =>
+      c.type !== "connect" ||
+      c.edge.from.node !== "review" ||
+      c.edge.from.port !== "unanswered",
+  );
+  const ports = proposal.changes.find((c) => c.type === "setPorts")!;
+  delete ports.outputs.unanswered2;
+  proposal.data = [];
+  expect(validate(proposal)).toMatchObject({
+    valid: false,
+    problems: expect.arrayContaining([
+      expect.stringMatching(/review\.finding.*archived@2.*archived@4/),
+    ]),
+  });
+  const edit = proposal.changes.find(
+    (c) => c.type === "addNode" && c.node.id === "review",
+  );
+  if (edit?.type !== "addNode" || edit.node.kind !== "operation")
+    throw Error("Missing function");
+  edit.node.config.outputs = [{ name: "finding", type: "data:archived@2" }];
+  expect(validate(proposal)).toMatchObject({ valid: true });
+  const result = draft.valid!.result;
+  expect(result.proposal.data).toEqual([]);
+  expect(result.preview.outputs.result.type).toBe("data:archived@2");
+  expect(result.preview.nodes.find((n) => n.id === "review")).toMatchObject({
+    config: { inputs: [{ type: "data:archived@2" }] },
+  });
+});
+
+it("wire binding never guesses across conflicting types, overwrites an explicit type or bypasses source access", () => {
+  const proposal = resultDraft("data:change@1");
+  const { validate } = session();
+  const review = proposal.changes.find(
+    (c) => c.type === "addNode" && c.node.id === "review",
+  );
+  if (review?.type !== "addNode" || review.node.kind !== "operation")
+    throw Error("Missing agent");
+  const other = graph("links", {}, {}, [], ["page.found > review.claim"])
+    .edges[0];
+  proposal.changes.push({ type: "connect", edge: { ...other, id: "extra" } });
+  expect(validate(proposal)).toMatchObject({
+    valid: false,
+    problems: [
+      expect.stringMatching(/review\.claim.*reader\.finding.*page\.found/),
+    ],
+  });
+  proposal.changes.pop();
+  expect(session(false).validate(proposal)).toMatchObject({
+    valid: false,
+    problems: expect.arrayContaining([
+      expect.stringMatching(/page reader is unavailable/),
+    ]),
+  });
+  review.node.config.inputs = [
+    { name: "claim", type: "documents", required: true },
+  ];
+  expect(validate(proposal)).toMatchObject({
+    valid: false,
+    problems: expect.arrayContaining([
+      expect.stringContaining("cannot connect data:change@1 to documents"),
+    ]),
+  });
+});
+
+it("binds within the proposed body before checking its parent and preserves its saved pin", () => {
+  const nested = (type: string) => {
+    const draft = resultDraft(type);
+    const child = applyPatch(graph("body", {}, {}, [], []), draft.changes);
+    const parent = graph(
+      "parent",
+      {},
+      { result: port("data:change@1", false) },
+      [body("work", "subgraph", child.id)],
+      ["work.result > output.result"],
+    );
+    return graphProposal.parse({
+      ...draft,
+      subgraphs: [child],
+      changes: [
+        { type: "setPorts", inputs: parent.inputs, outputs: parent.outputs },
+        { type: "addNode", node: parent.nodes[0] },
+        { type: "connect", edge: parent.edges[0] },
+      ],
+    });
+  };
+  const { validate, draft } = session();
+  expect(validate(nested("documents"))).toMatchObject({
+    valid: false,
+    problems: expect.arrayContaining([
+      expect.stringMatching(/body \/ reader.finding.*data:change@1/),
+    ]),
+  });
+  expect(validate(nested("data:change@1"))).toMatchObject({ valid: true });
+  const { preview, proposal } = draft.valid!.result;
+  expect(preview.nodes[0]).toMatchObject({
+    body: { graph: "body", revision: 1 },
+  });
+  expect(proposal.subgraphs[0].outputs.result.type).toBe("data:change@1");
+  expect(JSON.stringify(proposal)).not.toContain("$wire");
+});
+
+it("requires an explicit record definition and never echoes a malformed type or reuses a stale preview", () => {
+  const { validate, draft, present } = session();
+  expect(validate(resultDraft("data:change@1"))).toMatchObject({ valid: true });
+  const prior = draft.valid!.token;
+  const broken = resultDraft("PRIVATE_INVALID_TYPE");
+  broken.data = [];
+  const response = validate(broken);
+  expect(response).toMatchObject({
+    valid: false,
+    problems: expect.arrayContaining([
+      expect.stringMatching(/reader.finding.*Define a record in data/),
+    ]),
+  });
+  expect(JSON.stringify(response)).not.toContain("PRIVATE_INVALID_TYPE");
+  expect(present({ draft: prior })).toMatchObject({ presented: false });
 });
