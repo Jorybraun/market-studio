@@ -2,7 +2,7 @@
 
 ## Product
 
-**29 December 2026 · Platform direction.** Market Studio is a visual agent workflow platform. One conversational Eve can design, inspect and revise systems through the same primitives as an MCP client. Start with a blank diagram, a saved graph or a sample. A user can build research, enrichment, outreach preparation, outbound operations or an unrelated automation without a code change for each scenario.
+**29 December 2026 · Platform direction.** Market Studio is a visual agent workflow platform. One conversational Eve can design, inspect and revise systems through the same primitives as an MCP client. Start with a blank diagram or a saved graph. A user can build research, enrichment, outreach preparation, outbound operations or an unrelated automation without a code change for each scenario.
 
 The unit of work is an editable agent with a goal, scoped tools, typed inputs, routes, limits and an explicit way to decline. Directed edges and reusable subgraphs describe possible handoffs. The source results and agent decisions determine which eligible work actually happens. Preserve the diagram, run logs, costs, citations and revision history together. Separate drafting, execution and deployment authority. A diagram can be useful before a source or model is connected.
 
