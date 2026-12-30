@@ -3,6 +3,7 @@ import { z } from "zod";
 import { runJournaledEve } from "../agents/workflow-models/journal";
 import type { Json, OperationContext } from "../workflow/contract";
 import type { AgentModel } from "./agent";
+import { modelBudgetSummary } from "./eve-budget";
 import { documentView } from "./eve-input";
 import {
   type bindInputs,
@@ -187,7 +188,7 @@ export async function runEveCard({
       outcome.port,
       result.steps + " steps",
       reads + " reads",
-      "$" + (result.spent / 1e6).toFixed(4),
+      modelBudgetSummary(result.spent),
     ].join(" · "),
   };
 }

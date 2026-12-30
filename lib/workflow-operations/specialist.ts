@@ -7,6 +7,7 @@ import { eveVersion, runJournaledEve } from "../agents/workflow-models/journal";
 import { digest } from "../workflow/json";
 import { defineOperation } from "./define";
 import { need, type OperationDependencies } from "./dependencies";
+import { modelBudgetSummary } from "./eve-budget";
 import { corroborated } from "./claim-proof";
 import { currentDecisions } from "./packet";
 import { choices } from "./routing";
@@ -431,7 +432,7 @@ export function specialistOperation(
           ...company,
           decisions: { ...company.decisions, [c.name]: outcome },
         },
-        summary: `${port} · ${outcome.evidence.length} citations · ${result.steps} steps · $${(result.spent / 1e6).toFixed(4)}`,
+        summary: `${port} · ${outcome.evidence.length} citations · ${result.steps} steps · ${modelBudgetSummary(result.spent)}`,
       };
     },
   });
