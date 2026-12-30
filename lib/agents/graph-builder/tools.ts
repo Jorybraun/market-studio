@@ -10,6 +10,7 @@ import { skillCatalogue } from "../eve-skills";
 import { defineTool } from "eve/tools";
 import { defineHarness } from "eve/experimental/harness";
 import { applyPatch } from "./patch";
+import { resultContract } from "./record-ports";
 import { z } from "zod";
 import { id, operationKey } from "../../workflow/contract";
 import { authorable, historyOnlyGraphs } from "../../workflow/model-authority";
@@ -267,6 +268,9 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
               operation,
               revision,
               description: o.description,
+              ...((operation === "agent" || operation === "function") && {
+                resultContract,
+              }),
               config: z.toJSONSchema(o.config, {
                 io: "input",
                 unrepresentable: "any",
@@ -291,7 +295,7 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
       description:
         "Check a complete proposal against the current graph, available types and pinned subgraphs. Revise by supplying a corrected proposal from the original base. Returns a draft ID for a valid preview.",
       inputSchema: graphProposal,
-      execute(proposal) {
+      execute(candidate) {
         signal.throwIfAborted();
         draft.valid = undefined;
         if (
@@ -317,11 +321,12 @@ export function studioTools(request: BuildRequest, draft: StudioDraft) {
           return { valid: false, problems: draft.problems };
         }
         const {
+          proposal,
           problems,
           preview,
           graphs,
           library: combined,
-        } = validateProposal(request, proposal);
+        } = validateProposal(request, candidate);
         const original = draftGraphs(current.definition, library);
         const review =
           preview && !problems.length && request.sourceAccess
