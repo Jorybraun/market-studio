@@ -2,7 +2,8 @@ import {
   agentGraphProblems,
   agentHandoffProblems,
   connectedAgents,
-} from "./agent-graph";
+  teamAgent,
+} from "./agent-routes";
 import type {
   GraphDefinition,
   OperationCatalog,
@@ -163,13 +164,7 @@ export function validateProposal(
   const team =
     blank &&
     (request.composingAgents ||
-      (preview.nodes.length > 1 &&
-        preview.nodes.every(
-          (n) =>
-            n.kind === "operation" &&
-            n.operation === "agent" &&
-            (n.revision === 3 || n.revision === 4),
-        )) ||
+      (preview.nodes.length > 1 && preview.nodes.every(teamAgent)) ||
       (request.previous &&
         connectedAgents(
           applyPatch(request.current.definition, request.previous.changes),
